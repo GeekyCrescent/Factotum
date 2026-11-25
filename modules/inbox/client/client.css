@@ -353,3 +353,886 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* =============================================================================================
+ * The pile (latest.tsx, pile.tsx, card.tsx): the mockup's «Fichero» — index cards, a DONE stamp, a
+ * folded corner, trays with tabs — in Grafito's tokens. Motion lives in motion.ts; what is here is the
+ * resting state of each piece and the transitions of the cards rising in the pile.
+ * ============================================================================================= */
+
+.i-screen:has(.i-pile-screen) {
+  --i-card-h: 236px;
+  --i-card-pad: var(--space-5);
+  --i-rise: 260ms;
+}
+
+.i-pile-screen {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.i-col-main,
+.i-col-side {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.i-col-side {
+  gap: 0;
+}
+
+/* The side list is the laptop's: on a phone the pile is the list. */
+.i-todo-list {
+  display: none;
+}
+
+/* --- The status line and its trays -------------------------------------------- */
+
+.i-status {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'main trays' 'lines lines';
+  align-items: end;
+  column-gap: var(--space-3);
+}
+
+.i-status-main {
+  grid-area: main;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.i-count-big {
+  display: inline-block;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.i-count-label {
+  font-size: var(--text-input);
+  font-weight: 600;
+}
+
+.i-status-lines {
+  grid-area: lines;
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-1);
+}
+
+.i-status-sub {
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.i-urgent {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.i-since {
+  font-size: var(--text-caption);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.i-trays {
+  grid-area: trays;
+  display: flex;
+  gap: var(--space-1h);
+  align-items: flex-end;
+}
+
+.i-tray {
+  position: relative;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: var(--radius-6) var(--radius-6) 0 0;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.i-tray b {
+  display: inline-block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.i-tray-later {
+  border-bottom-color: var(--ask);
+}
+
+.i-tray-later b {
+  color: var(--ask);
+}
+
+.i-tray-tasks {
+  border-bottom-color: var(--accent);
+  cursor: pointer;
+}
+
+.i-tray-tasks:disabled {
+  cursor: default;
+}
+
+.i-tray-tabs {
+  position: absolute;
+  left: var(--space-1h);
+  right: var(--space-1h);
+  bottom: 100%;
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.i-tray-tab {
+  display: block;
+  height: 3px;
+  margin: 0 2px 1px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--bg);
+}
+
+/* --- Filters ------------------------------------------------------------------ */
+
+.i-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.i-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1h);
+}
+
+.i-chip {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.i-chip span {
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.i-chip[aria-pressed='true'] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+
+.i-chip[aria-pressed='true'] span {
+  color: var(--bg);
+}
+
+.i-sender {
+  flex: 1 1 140px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-small);
+}
+
+/* --- The pile and its cards ----------------------------------------------------- */
+
+.i-pile {
+  position: relative;
+  min-height: calc(var(--i-card-h) + 26px);
+  padding-bottom: 26px;
+}
+
+.i-pile.has-filter {
+  padding-bottom: 44px;
+}
+
+.i-card {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--i-card-h);
+  padding: var(--i-card-pad);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-16);
+  background: var(--surface);
+  color: var(--text);
+  transform-origin: 50% 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  transition-property: transform, opacity;
+  transition-duration: var(--i-rise);
+  transition-timing-function: var(--ease-out);
+}
+
+.i-card.is-top {
+  position: relative;
+  z-index: 4;
+  border-color: var(--line-strong);
+  cursor: grab;
+  touch-action: none;
+}
+
+.i-card.is-open {
+  height: auto;
+  cursor: default;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.i-card[data-depth='1'] {
+  z-index: 3;
+  transform: translate(4px, 6px) rotate(1deg);
+}
+
+.i-card[data-depth='2'] {
+  z-index: 2;
+  transform: translate(-3px, 12px) rotate(-1.2deg);
+}
+
+.i-card[data-depth='3'] {
+  z-index: 1;
+  transform: translate(0, 16px) rotate(0.6deg);
+  opacity: 0;
+}
+
+/* The stamp and the corner are not content: the motions own their opacity, never the depth. */
+.i-card > :not(.i-stamp, .i-fold) {
+  transition-property: opacity;
+  transition-duration: var(--i-rise);
+  transition-timing-function: ease-out;
+}
+
+.i-card[data-depth='1'] > :not(.i-stamp, .i-fold),
+.i-card[data-depth='2'] > :not(.i-stamp, .i-fold),
+.i-card[data-depth='3'] > :not(.i-stamp, .i-fold) {
+  opacity: 0.35;
+}
+
+.i-card.is-out {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  transition: none;
+}
+
+.i-card.is-out-filter {
+  z-index: 0;
+}
+
+.i-card.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.i-card-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.i-due {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.i-due.i-late {
+  color: var(--err);
+}
+
+.i-new {
+  margin-left: auto;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--accent-text);
+  border-radius: 999px;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.i-card-ask {
+  margin: var(--space-3) 0 var(--space-1h);
+  font-size: var(--text-input);
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.i-card-ask .i-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.i-ink {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.i-card-from {
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.i-card-why {
+  margin-top: var(--space-1h);
+  font-size: var(--text-body);
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.i-card.is-open .i-card-why {
+  display: block;
+}
+
+.i-card-foot {
+  position: absolute;
+  left: var(--i-card-pad);
+  bottom: var(--space-3);
+  font-size: var(--text-small);
+  color: var(--text-3);
+}
+
+.i-detail {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--line-strong);
+}
+
+.i-label {
+  display: block;
+  font-size: var(--text-caption);
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.i-detail-subject {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.i-draft-edit {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.i-draft-edit textarea {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.i-draft-edit textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.i-detail-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.i-detail-acts .btn.sm {
+  min-height: var(--hit);
+}
+
+.btn.i-copied {
+  color: var(--ok);
+}
+
+/* The DONE stamp and the folded corner: hidden until a motion or a drag shows them. */
+.i-stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  padding: var(--space-1h) 14px;
+  border: 3px solid var(--ok);
+  border-radius: var(--radius-6);
+  color: var(--ok);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-8deg);
+}
+
+.i-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  border-bottom-left-radius: var(--radius-6);
+  background: linear-gradient(225deg, var(--bg) 50%, var(--surface-2) 50%);
+}
+
+/* The divider a filter files cards behind. */
+.i-divider {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  bottom: 0;
+  z-index: 6;
+  height: 34px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-6) var(--radius-6);
+  background: var(--surface-2);
+}
+
+.i-divider-tab {
+  position: absolute;
+  left: var(--space-4);
+  bottom: 100%;
+  margin-bottom: -1px;
+  padding: 2px var(--space-3);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-6) var(--radius-6) 0 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.i-empty {
+  position: absolute;
+  inset: 0 0 26px 0;
+  display: grid;
+  place-content: center;
+  gap: var(--space-4);
+  text-align: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-16);
+  color: var(--text-2);
+}
+
+.i-zero-stamp {
+  justify-self: center;
+  padding: var(--space-2) 18px;
+  border: 3px solid var(--ok);
+  border-radius: var(--radius-6);
+  color: var(--ok);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+}
+
+.i-balance {
+  font-size: var(--text-body);
+  color: var(--text-2);
+}
+
+/* --- The decide bar --------------------------------------------------------------- */
+
+.i-decide {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-2h);
+}
+
+.i-decide-btn {
+  width: 100%;
+  min-height: var(--hit-decide);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  font-size: var(--text-body);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+  transition-property: transform, background-color;
+  transition-duration: var(--dur-press);
+  transition-timing-function: var(--ease-out);
+}
+
+.i-decide-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.i-decide-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.i-btn-later {
+  color: var(--ask);
+}
+
+.i-btn-tasks {
+  color: var(--accent-text);
+}
+
+.i-btn-done {
+  color: var(--ok);
+}
+
+.i-later-wrap {
+  position: relative;
+}
+
+.i-later-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-1h));
+  z-index: 12;
+  width: 200px;
+  padding: var(--space-1);
+  display: grid;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-10);
+  background: var(--bg);
+}
+
+.i-later-menu button {
+  min-height: var(--hit);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.i-later-menu .i-cancel {
+  color: var(--text-3);
+}
+
+.i-hint {
+  text-align: center;
+  font-size: var(--text-small);
+  color: var(--text-3);
+}
+
+.i-hint-keys {
+  display: none;
+}
+
+/* --- Sections under the pile, and their batches ----------------------------------- */
+
+.i-sections {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.i-sections > .i-sec,
+.i-todo-list {
+  border-bottom: 1px solid var(--line);
+}
+
+.i-sec-head {
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2h);
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.i-sec-empty {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2h);
+}
+
+.i-count {
+  display: inline-block;
+}
+
+.i-caret.is-open {
+  rotate: 0deg;
+}
+
+.i-batch-rows,
+.i-todo-rows {
+  list-style: none;
+  padding: 0 0 var(--space-2);
+}
+
+.i-batch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+
+.i-batch-pick {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--hit);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.i-batch-pick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.i-batch-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding-block: var(--space-1h);
+}
+
+.i-batch-label {
+  position: relative;
+  justify-self: start;
+  font-size: var(--text-small);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.i-batch-detail {
+  font-size: var(--text-caption);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.i-strike {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 52%;
+  height: 2px;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.i-sec-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+}
+
+.i-sec-foot .btn.sm {
+  min-height: var(--hit);
+}
+
+.i-todo-row {
+  padding: var(--space-2h) 0;
+  border-top: 1px solid var(--line);
+}
+
+.i-todo-row:first-child {
+  border-top: 0;
+}
+
+.i-todo-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.i-todo-row.is-settled .i-todo-title {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.i-todo-meta {
+  margin-top: 2px;
+  font-size: var(--text-caption);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.i-st {
+  font-weight: 600;
+}
+
+.i-st-done {
+  color: var(--ok);
+}
+
+.i-st-later {
+  color: var(--ask);
+}
+
+.i-st-tasks {
+  color: var(--accent-text);
+}
+
+/* --- The toast ---------------------------------------------------------------------- */
+
+.i-toast {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.i-toast-box {
+  width: min(380px, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-1h) var(--space-1h) var(--space-1h) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  border-radius: var(--radius-10);
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--text-small);
+  pointer-events: auto;
+}
+
+.i-toast-box span {
+  flex: 1;
+}
+
+.i-toast-box button {
+  min-height: var(--hit);
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* --- A laptop: the same pile, bigger, with the whole list beside it ----------------- */
+
+@media (hover: hover) and (pointer: fine) {
+  .i-hint-touch {
+    display: none;
+  }
+
+  .i-hint-keys {
+    display: block;
+  }
+
+  .i-card.is-top:not(.is-open):not(.is-dragging) {
+    transition-property: transform, opacity;
+    transition-duration: 160ms, var(--i-rise);
+  }
+
+  .i-card.is-top:not(.is-open):not(.is-dragging):hover {
+    transform: translateY(-2px);
+  }
+
+  .i-decide-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .i-later-menu button:hover {
+    background: var(--surface);
+  }
+}
+
+@media (min-width: 1000px) {
+  .i-screen:has(.i-pile-screen) {
+    --i-card-h: 264px;
+    --i-card-pad: var(--space-6);
+    max-width: 70rem;
+  }
+
+  .i-pile-screen {
+    grid-template-columns: minmax(0, 540px) minmax(0, 420px);
+    justify-content: center;
+    align-items: start;
+    gap: 56px;
+  }
+
+  .i-card-ask {
+    font-size: 19px;
+  }
+
+  .i-todo-list {
+    display: block;
+    border-top: 1px solid var(--line);
+  }
+
+  .i-todo-list + .i-sections {
+    border-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .i-card,
+  .i-card > :not(.i-stamp, .i-fold),
+  .i-card.is-top:not(.is-open):not(.is-dragging) {
+    transition: opacity 120ms linear;
+  }
+
+  .i-card.is-top:not(.is-open):not(.is-dragging):hover {
+    transform: none;
+  }
+}
+
+/* The pile's sections draw their own line below each one; the past view's line above is not doubled. */
+.i-sections > .i-sec + .i-sec,
+.i-todo-list + .i-sections > .i-sec:first-child {
+  border-top: 0;
+}

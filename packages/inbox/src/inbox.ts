@@ -21,6 +21,7 @@ import type { Verdict } from './classify/schema.ts'
 import { parseInboxConfig, type InboxConfig } from './config.ts'
 import { assemble, keyOf, type AccountOutcome, type BatchTally } from './digest/assemble.ts'
 import { openDigestStore, type DigestStore } from './digest/store.ts'
+import { openMarksStore, type MarksStore } from './marks/store.ts'
 import { connectImapFlow, readPassword } from '@factotum/mail'
 import { fetchAccount, type FetchedMail } from './mail/fetch.ts'
 import type { AccountStatus, AccountView, CreateInboxResult, Inbox, InboxDeps, InboxStatus, Progress } from './types.ts'
@@ -51,14 +52,16 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
   const config = parsed.config
   const runDir = join(deps.stateDir, 'run')
   const digestsDir = join(deps.stateDir, 'digests')
+  const marksDir = join(deps.stateDir, 'marks')
 
   let store: DigestStore
+  let marks: MarksStore
   let lastAccounts: readonly AccountStatus[] | undefined
   try {
     // Without these, the first spawn fails with ENOENT for its cwd.
     // 0700: subjects and drafts live in there (the files themselves are 0600).
     // `mode` only applies to a directory mkdir creates, so one left by an earlier build is tightened too.
-    for (const dir of [runDir, digestsDir]) {
+    for (const dir of [runDir, digestsDir, marksDir]) {
       await mkdir(dir, { recursive: true, mode: 0o700 })
       await chmod(dir, 0o700)
     }
@@ -66,6 +69,8 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
     const pruned = await store.prune(config.keepDays, deps.now())
     if (pruned > 0) deps.log.info(`pruned ${pruned} digest${pruned === 1 ? '' : 's'} older than ${config.keepDays} days`)
     lastAccounts = (await store.latest())?.accounts
+    marks = await openMarksStore(marksDir, deps.log, deps.now)
+    await marks.prune(config.keepDays, deps.now())
   } catch (error) {
     return { ok: false, reason: `the inbox state could not be prepared (${codeOf(error)})` }
   }
@@ -116,6 +121,7 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
     await store.write(digest)
     lastAccounts = digest.accounts
     await store.prune(config.keepDays, deps.now())
+    await marks.prune(config.keepDays, deps.now())
 
     // Criterion 27: counts, tokens, cost and time. Never a sender, a subject or a body.
     const perAccount = digest.accounts.map((account) => `${account.id} ${account.state === 'ok' ? `${account.eligible} mails` : 'failed'}`)
@@ -175,6 +181,10 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
     latest: () => store.latest(),
     list: (limit) => store.list(limit),
     get: (id) => store.get(id),
+    marks: () => marks.view(),
+    mark: (input) => marks.mark(input),
+    unmark: (input) => marks.unmark(input),
+    saveDraft: (input) => marks.saveDraft(input),
 
     stop: async () => {
       try {

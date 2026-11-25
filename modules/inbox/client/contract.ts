@@ -15,4 +15,11 @@ export interface ViewProps {
   /** What follows `/m/inbox/`: `''`, `history`, or a digest id. */
   readonly rest: string
   readonly navigate: (rest: string, options?: { readonly replace?: boolean }) => void
+  /**
+   * Another module's api on a host, `undefined` when the serving server does not run it: how a to-do
+   * becomes a card on the board (ADR-0021). Never an import of `modules/tasks`.
+   */
+  readonly peerModule: (id: string, host: string | undefined) => Api | undefined
+  /** Another module's screen: the Tasks tray opens the board. */
+  readonly openModule: (id: string, rest: string) => void
 }

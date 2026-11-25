@@ -104,6 +104,35 @@ export interface InboxStatus {
   readonly accounts: readonly AccountView[]
 }
 
+export type MarkState = 'done' | 'later' | 'tasks' | 'unsubscribed' | 'spam'
+
+/** What the owner decided about one mail, by `markKey` (docs/inbox.md §8). Never reaches Gmail. */
+export interface Mark {
+  readonly key: string
+  readonly state: MarkState
+  readonly at: string
+  /** Only `later`: hidden until then. */
+  readonly until?: string
+  /** Only `tasks`: the card it became, when the board answered with one. */
+  readonly taskId?: string
+}
+
+/** A draft as the owner edited it; the model's draft stays in the digest. */
+export interface DraftEdit {
+  readonly key: string
+  readonly text: string
+  readonly at: string
+}
+
+export interface Marks {
+  readonly marks: readonly Mark[]
+  readonly drafts: readonly DraftEdit[]
+}
+
+export type MarksResult =
+  | { readonly ok: true; readonly marks: Marks }
+  | { readonly ok: false; readonly code: 'invalid' | 'io'; readonly reason: string }
+
 export type RunOutcome = { readonly outcome: 'started'; readonly id: string } | { readonly outcome: 'busy' }
 
 export interface Inbox {
@@ -114,6 +143,11 @@ export interface Inbox {
   readonly latest: () => Promise<Digest | undefined>
   readonly list: (limit: number) => Promise<readonly DigestSummary[]>
   readonly get: (id: string) => Promise<Digest | undefined>
+  readonly marks: () => Marks
+  /** Raw bodies, parsed on the side that knows the limits. */
+  readonly mark: (input: unknown) => Promise<MarksResult>
+  readonly unmark: (input: unknown) => Promise<MarksResult>
+  readonly saveDraft: (input: unknown) => Promise<MarksResult>
   /** Kills claude, closes IMAP, waits for the run to end. Never throws. */
   readonly stop: () => Promise<void>
 }

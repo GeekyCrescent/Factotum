@@ -11,7 +11,7 @@
 
 import type { FactotumModule, ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
 import { inboxConfigSchema } from './config.ts'
-import { DIGEST_ID, type CreateInbox, type Inbox } from './types.ts'
+import { DIGEST_ID, type CreateInbox, type Inbox, type MarksResult } from './types.ts'
 
 /** Never cached: senders, subjects and drafts must not stay on the device's disk (as `sessions`). */
 const NO_STORE: Readonly<Record<string, string>> = { 'cache-control': 'no-store' }
@@ -35,6 +35,13 @@ function invalid(message: string): ModuleResponse {
 
 function notFound(message: string): ModuleResponse {
   return { status: 404, headers: NO_STORE, body: { error: { code: 'not-found', message } } }
+}
+
+/** 400 for a body the inbox refused, 500 for a write that failed; the marks as they are now otherwise. */
+function marked(result: MarksResult): ModuleResponse {
+  if (result.ok) return ok(result.marks)
+  if (result.code === 'invalid') return invalid(result.reason)
+  return { status: 500, headers: NO_STORE, body: { error: { code: 'module-error', message: result.reason } } }
 }
 
 interface Holder {
@@ -73,6 +80,12 @@ function routeTable(holder: Holder): RouteTable {
       const digest = await inbox.get(id)
       return digest === undefined ? notFound('there is no such digest') : ok(digest)
     }),
+
+    // What the owner decided about each mail, kept across checks. Nothing here reaches Gmail (ADR-0018).
+    'GET /marks': withInbox((inbox) => ok(inbox.marks())),
+    'POST /marks': withInbox(async (inbox, req) => marked(await inbox.mark(req.body))),
+    'POST /marks/clear': withInbox(async (inbox, req) => marked(await inbox.unmark(req.body))),
+    'POST /drafts': withInbox(async (inbox, req) => marked(await inbox.saveDraft(req.body))),
 
     // 202 AT ONCE: the run goes on in the daemon, and the screen follows it through GET /status
     // (criteria 17, 18). 409 while one runs (criterion 19).
