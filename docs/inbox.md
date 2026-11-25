@@ -135,15 +135,39 @@ costs about $0.10 per batch of 40 and Sonnet about $0.23 (measured with syntheti
 
 ## 7. The screen
 
-`/m/inbox` puts what asks for you first. **To do** opens; **Unsubscribe**, **Info** and **Spam** start
-folded, and a tap on any heading folds or opens it. Each has its own colour: to do red, unsubscribe
-orange, info teal, spam pink. A red dot marks an urgent to-do, and a due date that is today or past
-is red too.
+`/m/inbox` is the latest check as a **pile of to-do cards**. On top, one line says how many are left,
+how many are urgent (high priority, or due today or before), how many are new, and — against the
+previous check that did not fail — how many to-dos are gone and how many became urgent.
 
-Each to-do is its ask and one line: when it is due, who sent it, the source, and "seen last time".
-The two icons copy the draft (it turns into a check for two seconds) and open the mail in Gmail. A
-tap on the text shows the subject, why it is a to-do, and the whole draft.
+Each card says when it is due, the account or source, «New», what it asks (figures inked), who sent it
+and why it is a to-do. A tap opens it in place: the subject, the draft to **edit** and copy, and Open in
+Gmail. The top card is decided three ways, each with its own motion:
 
-The spec asked for a screen with text only (D9). Copy and Open in Gmail became icons after the
-screen was tried on the phone, each with its own label for a screen reader. Nothing else on the
-screen is a glyph but the caret that folds a section.
+| Decision | Phone | Laptop | What it does |
+|---|---|---|---|
+| Done | swipe right, or **Done →** | `→` | a DONE stamp, and out |
+| Later | swipe left, or **← Later** (hold it for other times) | `←` | the corner folds into the Later tray; back on the pile tomorrow at 9:00 |
+| Tasks | swipe up, or **↑ To Tasks** | `↑` | a card in the board's **Backlog** with the ask, the sender, the subject, the reason, the Gmail link and the draft |
+
+Every action has **Undo** in its toast (`Z` on a laptop); undoing a Tasks card removes it from the board.
+The chips and the sender search filter the pile and every count. **Unsubscribe**, **Spam** and **Info**
+are folded under the pile; the first two take a batch («Mark unsubscribed», «Mark spam»). Each sender
+in Unsubscribe opens its newest mail in Gmail, where the real unsubscribe link is. On a laptop the
+whole to-do list sits beside the pile. With «reduce motion», every motion is the change itself.
+
+A past check from the history is shown read-only, as sections, with nothing to decide.
+
+## 8. What the screen keeps
+
+Decisions and edited drafts live in `~/.factotum/<env>/modules/inbox/marks/marks.json` (`0600` in a
+`0700` folder), **by Message-ID**, so a to-do marked done does not come back with the next check. They
+are pruned with the digests (`keepDays`). A file that does not pass its schema is kept aside as
+`marks.json.bad-<date>` and the screen starts with no marks: the mails just show again.
+
+**Nothing reaches Gmail.** Done, later, unsubscribed and spam only hide a mail here; ADR-0018 holds. A
+card goes to Backlog, not Triage, because Triage is where the AI's cards wait. When `tasks` runs as a
+relay, the screen asks it where the board is and writes there through the proxy.
+
+Routes: `GET marks`, `POST marks` (`{ keys, state, until?, taskId? }`), `POST marks/clear` (`{ keys }`,
+the undo), `POST drafts` (`{ key, text }`, an empty text forgets the edit). Bodies are strict and refused,
+never clipped.

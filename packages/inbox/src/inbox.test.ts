@@ -104,18 +104,31 @@ test('a bad config is ok:false with a reason that does not carry the value (crit
   assert.match(created.ok ? '' : created.reason, /^inbox\.model: /)
 })
 
-test('an empty stateDir: run/ and digests/ are made, and the first run does not meet ENOENT', async () => {
+test('an empty stateDir: run/, digests/ and marks/ are made, and the first run does not meet ENOENT', async () => {
   const { created, stateDir } = await rig()
   const inbox = inboxOf(created)
-  assert.deepEqual((await readdir(stateDir)).sort(), ['digests', 'run', 'secret'])
+  assert.deepEqual((await readdir(stateDir)).sort(), ['digests', 'marks', 'run', 'secret'])
   // `run` existed already (the rig made it 0755 by umask): tightened all the same.
-  for (const dir of ['digests', 'run']) assert.equal((await stat(join(stateDir, dir))).mode & 0o777, 0o700, dir)
+  for (const dir of ['digests', 'marks', 'run']) assert.equal((await stat(join(stateDir, dir))).mode & 0o777, 0o700, dir)
   const started = inbox.runNow()
   assert.equal(started.outcome, 'started')
   await finished(inbox)
   const latest = await inbox.latest()
   assert.equal(latest?.state, 'ok')
   assert.equal(latest?.id, started.outcome === 'started' ? started.id : '')
+})
+
+test('a mark is kept across checks, by the facade, and never touches a digest', async () => {
+  const { created } = await rig()
+  const inbox = inboxOf(created)
+  const marked = await inbox.mark({ keys: ['<m@x>'], state: 'done' })
+  assert.equal(marked.ok, true)
+  assert.equal((await inbox.unmark({ keys: [] })).ok, false)
+  assert.equal((await inbox.saveDraft({ key: '<m@x>', text: 'Hola' })).ok, true)
+  inbox.runNow()
+  await finished(inbox)
+  assert.deepEqual(inbox.marks().marks.map((mark) => mark.key), ['<m@x>'])
+  assert.deepEqual(inbox.marks().drafts.map((draft) => draft.text), ['Hola'])
 })
 
 test('an old digest is pruned when the inbox is created (criterion 23)', async () => {

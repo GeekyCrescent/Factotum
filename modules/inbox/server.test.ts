@@ -29,6 +29,10 @@ function fakeInbox(over: Partial<Inbox> = {}): Inbox {
     latest: async () => DIGEST,
     list: async (limit) => [{ id: DIGEST.id, state: 'ok', startedAt: DIGEST.startedAt, todo: limit, high: 0 }],
     get: async (id) => (id === DIGEST.id ? DIGEST : undefined),
+    marks: () => ({ marks: [], drafts: [] }),
+    mark: async () => ({ ok: true, marks: { marks: [], drafts: [] } }),
+    unmark: async () => ({ ok: true, marks: { marks: [], drafts: [] } }),
+    saveDraft: async () => ({ ok: true, marks: { marks: [], drafts: [] } }),
     stop: async () => undefined,
     ...over,
   }
@@ -155,4 +159,29 @@ test('stop is the inbox’s stop', async () => {
   const handle = await module.start!(context())
   await handle.stop()
   assert.equal(stopped, 1)
+})
+
+test('the marks routes hand the body over as it came, and answer 400 / 500 by the inbox’s code', async () => {
+  const bodies: unknown[] = []
+  const marks = { marks: [{ key: '<1@x>', state: 'done' as const, at: '2026-10-06T07:12:00.000Z' }], drafts: [] }
+  const { routes } = await started(
+    fakeInbox({
+      marks: () => marks,
+      mark: async (body) => (bodies.push(body), { ok: true, marks }),
+      unmark: async () => ({ ok: false, code: 'invalid', reason: 'keys: Too small' }),
+      saveDraft: async () => ({ ok: false, code: 'io', reason: 'the marks could not be saved' }),
+    }),
+  )
+  const read = await call(routes, 'GET /marks')
+  assert.deepEqual([read.status, read.body], [200, marks])
+  const body = { keys: ['<1@x>'], state: 'done' }
+  const marked = await call(routes, 'POST /marks', { body })
+  assert.deepEqual([marked.status, marked.body, bodies], [200, marks, [body]])
+  const refused = await call(routes, 'POST /marks/clear', { body: {} })
+  assert.deepEqual([refused.status, refused.body], [400, { error: { code: 'invalid-request', message: 'keys: Too small' } }])
+  const failed = await call(routes, 'POST /drafts', { body: {} })
+  assert.equal(failed.status, 500)
+  for (const key of ['GET /marks', 'POST /marks', 'POST /marks/clear', 'POST /drafts']) {
+    assert.equal((await call(routes, key)).headers?.['cache-control'], 'no-store', key)
+  }
 })
