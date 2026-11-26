@@ -12,8 +12,27 @@
 import type { BoardView } from '../types.ts'
 import { ProjectTag } from './card.tsx'
 import { Icon } from './icon.tsx'
-import { filterCount, projectKey, projectOf, type Filter } from './model.ts'
+import { filterCount, parseFilter, projectKey, projectOf, serializeFilter, type Filter } from './model.ts'
 import { Sheet } from './sheet.tsx'
+
+/** On this device only (criterion 13). */
+const FILTER_KEY = 'factotum.tasks.filter'
+
+export function readFilter(): Filter {
+  try {
+    return parseFilter(localStorage.getItem(FILTER_KEY))
+  } catch {
+    return {}
+  }
+}
+
+export function writeFilter(filter: Filter): void {
+  try {
+    localStorage.setItem(FILTER_KEY, serializeFilter(filter))
+  } catch {
+    // Private mode or a full disk: the filter still applies, it just will not survive a reload.
+  }
+}
 
 type Key = keyof Filter
 

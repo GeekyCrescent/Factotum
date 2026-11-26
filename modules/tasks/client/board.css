@@ -1,0 +1,50 @@
+/*
+ * The board's page and its bar, direction «b · Grafito con peso» (spec 2026-11-25, design D3). The
+ * tasks board is the one exception to Grafito's flatness (direccion-visual, «Excepción: el tablero de
+ * tareas»): cards with --shadow on a page one step darker in light, one step lighter in dark.
+ *
+ * Two local properties name the page and the card, each a token by name: no colour value here.
+ */
+
+.t-screen {
+  --t-page: var(--surface);
+  --t-card: var(--bg);
+  background: var(--t-page);
+}
+
+@media (prefers-color-scheme: dark) {
+  .t-screen {
+    --t-page: var(--bg);
+    --t-card: var(--surface-2);
+  }
+}
+
+/* The bar sits on the page, so the page reads as one surface under it. */
+.t-screen > .t-bar {
+  background: var(--t-page);
+}
+
+/* The cycle gives way before the pill and the buttons on a 390 px phone: the week ellipsizes, the name clips. */
+.t-bar .t-cycle {
+  overflow: hidden;
+}
+
+.t-bar .t-cycle-name {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.t-late::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.t-late::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
+}

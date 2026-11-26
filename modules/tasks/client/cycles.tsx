@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { ClosedCycle, CycleSummary, Task } from '../types.ts'
 import { PageBar } from './bar.tsx'
-import { ErrorNotice } from './board.tsx'
+import { ErrorNotice } from './notice.tsx'
 import type { ViewProps } from './contract.ts'
 import { cycleTitle, messageOf, statusOf } from './model.ts'
 

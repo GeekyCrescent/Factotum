@@ -81,20 +81,21 @@
   flex: 1;
 }
 
+/* «N overdue»: a pill beside the cycle, in both widths (crit. 1.3); the ::after keeps 44 px to tap. */
 .t-late {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 32px;
+  gap: var(--space-1h);
+  height: 24px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--radius-10);
+  border-radius: 999px;
   background: var(--err-bg);
   color: var(--err);
-  font: inherit;
-  font-size: var(--text-small);
-  font-weight: 500;
+  font: 500 var(--text-caption) / 1 var(--font-mono);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -396,64 +397,21 @@
   background: var(--chip-on);
 }
 
-/* --- Phone: overdue strip and tabs ---------------------------------------- */
-
-.t-strip {
-  width: 100%;
-  min-height: var(--hit);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-2) 0 var(--space-4);
-  border: 0;
-  border-bottom: 1px solid var(--err-border);
-  background: var(--err-bg);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-small);
-  text-align: left;
-  cursor: pointer;
-}
-
-.t-strip > .icon,
-.t-strip b,
-.t-strip-go {
-  color: var(--err);
-}
-
-.t-strip b {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.t-strip-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.t-strip-go {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-weight: 500;
-}
+/* --- Phone: the tabs, as capsules (design D3) ------------------------------ */
 
 .t-tabs-wrap {
   position: sticky;
   top: 56px;
   z-index: 9;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
+  background: var(--t-page, var(--bg));
 }
 
 .t-tabs {
   display: flex;
   overflow-x: auto;
+  gap: var(--space-1);
   scrollbar-width: none;
-  padding: 0 var(--space-2);
+  padding: var(--space-1) var(--space-3);
 }
 
 .t-tabs-more {
@@ -462,13 +420,15 @@
   mask-image: linear-gradient(to right, var(--text) calc(100% - 72px), transparent calc(100% - 44px));
 }
 
+/* 36 px tall in a 44 px strip: the ::after keeps the finger's 44 px. */
 .t-tab {
+  position: relative;
   flex: none;
-  min-height: var(--hit);
-  padding: 0 var(--space-2h);
+  height: 36px;
+  padding: 0 var(--space-3);
   border: 0;
+  border-radius: 999px;
   background: none;
-  box-shadow: inset 0 -2px 0 transparent;
   color: var(--text-2);
   font: inherit;
   font-size: var(--text-small);
@@ -477,17 +437,26 @@
   cursor: pointer;
 }
 
+.t-tab::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--space-1) * -1) 0;
+}
+
 .t-tab .num {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
   color: var(--text-3);
 }
 
-.t-tab-on {
-  color: var(--text);
-  box-shadow: inset 0 -2px 0 var(--accent);
+.t-tab-on,
+.t-tab-on .num {
+  color: var(--accent-text);
 }
 
-.t-tab-on .num {
-  color: var(--text-2);
+.t-tab-on {
+  background: var(--t-card, var(--surface));
+  box-shadow: var(--shadow);
 }
 
 .t-tab-empty {

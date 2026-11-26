@@ -169,7 +169,7 @@ export function weekLine(week: Week): string {
   return [week.today, left, ...done].join(' · ')
 }
 
-/** What is late, the oldest first: the one the overdue strip opens. */
+/** What is late, the oldest first: the one the overdue pill opens. */
 export function overdueOf(tasks: readonly Task[], today: string): readonly Task[] {
   return tasks
     .filter((t) => isOverdue(t, today))

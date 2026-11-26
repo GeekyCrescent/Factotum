@@ -11,6 +11,7 @@
 
 import './client.css'
 import './cards.css'
+import './board.css'
 import './sheets.css'
 import './triage.css'
 import './next.css'

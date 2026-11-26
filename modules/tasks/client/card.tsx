@@ -8,9 +8,10 @@
  */
 
 import type { Task } from '../types.ts'
+import type { Dragging } from './drag.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
-import { isOverdue, progressOf, shortDay } from './model.ts'
+import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
 
 /** A project keeps one of the six project hues, chosen by its name so it is the same on every screen. */
 export function hueOf(siteId: string): number {
@@ -57,6 +58,8 @@ export function Card({
   readonly dragged: boolean
 }) {
   const overdue = isOverdue(task, today)
+  // Due today reads in --ask, overdue in --err: they stand out without a border or a fill (design D3).
+  const dueClass = overdue ? 't-overdue' : task.due === today ? 't-due-today' : undefined
   const finished = task.status === 'done' || task.status === 'canceled'
   const classes = ['t-card', dragged ? 't-dragged' : '', finished ? 't-finished' : '', grip === undefined ? '' : 't-has-grip']
   return (
@@ -66,7 +69,7 @@ export function Card({
         <span class="t-card-meta">
           <PriorityGlyph priority={task.priority} labelled />
           {task.due === null ? null : (
-            <span class={overdue ? 't-overdue' : undefined}>
+            <span class={dueClass}>
               <Icon name={overdue ? 'warning' : 'calendar-blank'} size={13} />
               {overdue ? <span class="sr-only">Overdue, due </span> : null}
               {shortDay(task.due)}
@@ -91,5 +94,41 @@ export function Card({
         </button>
       )}
     </li>
+  )
+}
+
+/**
+ * One column's cards, in order, with the drop line where a dragged card would land. The dragged card
+ * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards.
+ */
+export function ColumnList({
+  status,
+  cards,
+  today,
+  open,
+  dragging,
+  grip,
+}: {
+  readonly status: Column
+  readonly cards: readonly Task[]
+  readonly today: string
+  readonly open: (id: string) => void
+  readonly dragging: Dragging | undefined
+  /** Only on the desktop: where a drag starts. */
+  readonly grip?: (id: string, event: PointerEvent) => void
+}) {
+  const drop = dragging?.drop?.status === status ? dragging.drop.index : undefined
+  const others = cards.filter((task) => task.id !== dragging?.id)
+  const items = cards.map((task) => (
+    <Card key={task.id} task={task} today={today} open={open} dragged={task.id === dragging?.id} {...(grip === undefined ? {} : { grip })} />
+  ))
+  const anchor = drop === undefined ? undefined : others[drop]
+  const at = anchor === undefined ? items.length : cards.indexOf(anchor)
+  const shown = drop === undefined ? items : [...items.slice(0, at), <li key="drop" class="t-drop-line" aria-hidden="true" />, ...items.slice(at)]
+  return (
+    <ul class="t-list" aria-label={labelOf(status)}>
+      {shown}
+      {cards.length === 0 && drop === undefined ? <li class="t-empty dim-2">No cards in {labelOf(status)}.</li> : null}
+    </ul>
   )
 }

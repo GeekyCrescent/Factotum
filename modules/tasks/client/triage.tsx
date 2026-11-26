@@ -12,7 +12,7 @@
 
 import { useCallback } from 'preact/hooks'
 import { PageBar } from './bar.tsx'
-import { ErrorNotice } from './board.tsx'
+import { ErrorNotice } from './notice.tsx'
 import type { ViewProps } from './contract.ts'
 import { useBoardEdge } from './edge.ts'
 import { todayIn } from './model.ts'

@@ -7,18 +7,19 @@
  * `desktop.tsx`. A card is dragged by its grip to another column and place (criterion 7), Done and
  * Canceled rails included.
  *
- * PHONE: the overdue strip, tabs with the count of each column, one column at a time, and the capture
- * fixed at the bottom. No dragging: a card opens as a sheet, and «Move to…» is in it. The filters are a
- * sheet behind the funnel in the bar.
+ * PHONE: `phone-board.tsx` — tabs with the count of each column, one column at a time, and the capture
+ * fixed at the bottom. The filters are a sheet behind the funnel in the bar.
+ *
+ * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
  */
 
-import type { ComponentChildren } from 'preact'
 import { useCallback, useRef, useState } from 'preact/hooks'
+import type { Task } from '../types.ts'
 import { TopBar } from './bar.tsx'
-import { Card } from './card.tsx'
+import { ColumnList } from './card.tsx'
 import { QuickCapture, useCaptureKey, type Target } from './capture.tsx'
 import { CloseCycle } from './close-cycle.tsx'
 import type { ViewProps } from './contract.ts'
@@ -27,19 +28,16 @@ import { useBoardEdge } from './edge.ts'
 import { NextSheet } from './next.tsx'
 import { TriageCards, TriageColumn } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
-import { FilterMenus, FilterSheet } from './filters.tsx'
-import { Icon } from './icon.tsx'
+import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
+import { BoardHeader } from './header.tsx'
 import {
   columnsOf,
-  cycleTitle,
   filterCount,
   isSamePlace,
   labelOf,
   matches,
   neighbours,
   overdueOf,
-  parseFilter,
-  serializeFilter,
   todayIn,
   weekLine,
   weekOf,
@@ -47,29 +45,11 @@ import {
   type Filter,
   type Pinned,
 } from './model.ts'
-import { OverdueStrip, Tabs } from './phone.tsx'
+import { ErrorNotice } from './notice.tsx'
+import { PhoneBoard } from './phone-board.tsx'
 import { TaskSheet } from './task-sheet.tsx'
 import { useBoard, useWide } from './use-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
-
-/** On this device only (criterion 13). */
-const FILTER_KEY = 'factotum.tasks.filter'
-
-function readFilter(): Filter {
-  try {
-    return parseFilter(localStorage.getItem(FILTER_KEY))
-  } catch {
-    return {}
-  }
-}
-
-function writeFilter(filter: Filter): void {
-  try {
-    localStorage.setItem(FILTER_KEY, serializeFilter(filter))
-  } catch {
-    // Private mode or a full disk: the filter still applies, it just will not survive a reload.
-  }
-}
 
 export function Board({
   props,
@@ -155,20 +135,14 @@ export function Board({
     void board.act(`tasks/${encodeURIComponent(id)}/move`, { status: drop.status, ...neighbours(ids, drop.index) })
   })
 
-  const bar = (children: ComponentChildren) => (
-    <TopBar pendingTotal={pendingTotal} onMenu={openDrawer}>
-      {children}
-    </TopBar>
-  )
-
   if (view === undefined) {
     return (
       <>
-        {bar(
+        <TopBar pendingTotal={pendingTotal} onMenu={openDrawer}>
           <div class="title">
             <h1>Tasks</h1>
-          </div>,
-        )}
+          </div>
+        </TopBar>
         <div class="t-screen t-pad">
           {board.error === undefined ? (
             <div class="t-loading dim-3" role="status">
@@ -191,100 +165,31 @@ export function Board({
     )
   }
 
-  const list = (status: Column, withGrip: boolean) => {
-    const cards = columns[status]
-    const drop = dragging?.drop?.status === status ? dragging.drop.index : undefined
-    const others = cards.filter((task) => task.id !== dragging?.id)
-    const items = cards.map((task) => (
-      <Card key={task.id} task={task} today={today} open={open} dragged={task.id === dragging?.id} {...(withGrip ? { grip: start } : {})} />
-    ))
-    if (drop !== undefined) {
-      const anchor = others[drop]
-      const at = anchor === undefined ? items.length : cards.indexOf(anchor)
-      items.splice(at, 0, <li key="drop" class="t-drop-line" aria-hidden="true" />)
-    }
-    return (
-      <ul class="t-list" aria-label={labelOf(status)}>
-        {items}
-        {cards.length === 0 && drop === undefined ? <li class="t-empty dim-2">No cards in {labelOf(status)}.</li> : null}
-      </ul>
-    )
-  }
-
   const closing = view.needsClose && !closeLater && openTask === undefined && !asking
   const late = overdueOf(view.tasks, today)
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
-  const counts: Record<Column, number> = {
-    backlog: columns.backlog.length,
-    todo: columns.todo.length,
-    in_progress: columns.in_progress.length,
-    blocked: columns.blocked.length,
-    done: columns.done.length,
-    canceled: columns.canceled.length,
+  // On the phone the card's tab comes first, as the overdue strip did: closing the sheet shows it.
+  const openLate = (task: Task): void => {
+    if (!wide && task.status !== 'triage') setTab(task.status)
+    open(task.id)
   }
-  const phoneTarget: Target = tab === 'backlog' ? 'backlog' : 'todo'
-  const filters = filterCount(filter)
 
   return (
     <div class="t-screen">
-      {bar(
-        <>
-          <h1 class="sr-only">Tasks</h1>
-          <button type="button" class="t-cycle" aria-label={`${cycleTitle(view.openCycle, view.openRange)}, ${week}. Past cycles`} onClick={() => navigate('cycles')}>
-            <span class="t-cycle-name">
-              {cycleTitle(view.openCycle, view.openRange)}
-              <Icon name="caret-down" size={14} />
-            </span>
-            <span class="t-week num">{week}</span>
-          </button>
-          {wide && late.length > 0 ? (
-            <button type="button" class="t-late" onClick={() => open(late[0]?.id ?? '')}>
-              <Icon name="warning" size={14} />
-              {late.length} overdue
-            </button>
-          ) : null}
-          <span class="t-bar-gap" />
-          {wide ? (
-            <button type="button" class="btn sm quiet t-next-open" onClick={() => navigate('next')}>
-              <Icon name="lightbulb" size={16} />
-              What's next?
-            </button>
-          ) : (
-            <button type="button" class="icon-btn" aria-label="What's next?" onClick={() => navigate('next')}>
-              <Icon name="lightbulb" size={20} />
-            </button>
-          )}
-          {/* On a wide screen Triage is the board's first column: the chip is the phone's way in. */}
-          {view.triage > 0 && !(wide && triageTasks !== undefined && triageTasks.length > 0) ? (
-            <button type="button" class="t-triage" onClick={() => navigate('triage')}>
-              <Icon name="tray" size={wide ? 16 : 20} />
-              <span class="sr-only">Triage, {view.triage} waiting</span>
-              {wide ? <span aria-hidden="true">Triage</span> : null}
-              <span class="count-ask num" aria-hidden="true">
-                {view.triage}
-              </span>
-            </button>
-          ) : null}
-          {wide ? null : (
-            <button type="button" class="icon-btn" aria-label={filters > 0 ? `Filter, ${filters} on` : 'Filter'} onClick={() => setFiltering(true)}>
-              <Icon name="funnel" size={20} />
-              {/* A dot in the accent, not the shell's amber badge: a filter is on, nothing waits for you. */}
-              {filters > 0 ? <span class="t-filter-dot" aria-hidden="true" /> : null}
-            </button>
-          )}
-        </>,
-      )}
-
-      {wide ? null : (
-        <OverdueStrip
-          late={late}
-          open={(id) => {
-            const card = late.find((task) => task.id === id)
-            if (card !== undefined && card.status !== 'triage') setTab(card.status)
-            open(id)
-          }}
-        />
-      )}
+      <BoardHeader
+        view={view}
+        wide={wide}
+        week={week}
+        late={late}
+        onLate={openLate}
+        // On a wide screen Triage is the board's first column: the chip is the phone's way in.
+        showTriage={view.triage > 0 && !(wide && triageTasks !== undefined && triageTasks.length > 0)}
+        filters={filterCount(filter)}
+        onFilter={() => setFiltering(true)}
+        navigate={navigate}
+        pendingTotal={pendingTotal}
+        onMenu={openDrawer}
+      />
 
       {view.needsClose && closeLater ? (
         <div class="notice ask t-pad-x" role="status">
@@ -332,7 +237,7 @@ export function Board({
             columns={columns}
             opened={opened}
             toggle={toggle}
-            list={(status) => list(status, true)}
+            list={(status) => <ColumnList status={status} cards={columns[status]} today={today} open={open} dragging={dragging} grip={start} />}
             addTo={addTo}
             dropOn={dragging?.drop?.status}
             rootRef={root}
@@ -358,18 +263,7 @@ export function Board({
           </p>
         </>
       ) : (
-        <>
-          <Tabs tab={tab} setTab={setTab} counts={counts} />
-          <div class="t-phone-column">{list(tab, false)}</div>
-          <QuickCapture
-            sticky
-            target={phoneTarget}
-            label={labelOf(phoneTarget)}
-            add={add}
-            capture={capture}
-            {...(dictation === undefined ? {} : { dictation })}
-          />
-        </>
+        <PhoneBoard tab={tab} setTab={setTab} columns={columns} today={today} open={open} add={add} capture={capture} dictation={dictation} />
       )}
 
       {filtering && !wide ? (
@@ -392,28 +286,6 @@ export function Board({
       )}
       {asking ? <NextSheet api={api} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
-    </div>
-  )
-}
-
-export function ErrorNotice({
-  message,
-  action,
-}: {
-  readonly message: string
-  readonly action?: { readonly label: string; readonly run: () => void }
-}) {
-  return (
-    <div class="notice err" role="alert">
-      <div class="head">Something went wrong</div>
-      <p>{message}</p>
-      {action === undefined ? null : (
-        <div class="acts">
-          <button type="button" class="btn sm" onClick={action.run}>
-            {action.label}
-          </button>
-        </div>
-      )}
     </div>
   )
 }
