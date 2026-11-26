@@ -37,6 +37,9 @@ import { lineTarget, liftCopy, settle, type Lifted, type Point } from './drag-co
 import { liftScaleAt, liftTransform, sampled, tiltOf, velocityOf, type Dragging } from './drag-model.ts'
 import { dropAt, type CardBox, type Column, type ColumnBox, type Drop } from './model.ts'
 
+/** The copies a landing flight has taken: from then on the flight removes them, not the drag. */
+const flown = new WeakSet<HTMLElement>()
+
 export type { Dragging } from './drag-model.ts'
 
 /** How far the pointer moves before a press on the grip is a drag and not a tap. */
@@ -205,8 +208,9 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
       try {
         landWith(copy, drop)
       } catch {
-        // A throw here would leave `landing` set and every later grip ignored: the copy goes, the drag ends.
-        copy.copy.remove()
+        // A throw here would leave `landing` set and every later grip ignored: the drag ends, and the copy
+        // goes unless a flight already took it.
+        if (!flown.has(copy.copy)) copy.copy.remove()
         finish()
       }
     }
@@ -217,13 +221,18 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
       const target = drop === undefined || card === null ? undefined : lineTarget(board, card, copy, drop)
       const animate = (c: HTMLElement) => {
         animated = true
+        flown.add(copy.copy)
         return settle({ ...copy, copy: c }, target).finally(landed)
       }
       const sent = drop === undefined ? undefined : dropped.current(id, drop, { copy: copy.copy, animate })
-      // A drop that answers without ever animating must not leave the drag landing forever.
-      void sent?.finally(() => {
-        if (!animated) landed()
-      })
+      // A drop that answers without ever animating must not leave the drag landing forever, nor its copy on
+      // the page. Both outcomes are handled, so a rejected drop raises nothing here.
+      const unflown = () => {
+        if (animated) return
+        copy.copy.remove()
+        landed()
+      }
+      sent?.then(unflown, unflown)
       if (sent === undefined) {
         // The gap closes as the copy goes back; the flight's copy is not ours to remove, this one is.
         setDragging({ id, drop: undefined, landing: true, home: true, ...(shift === undefined ? {} : { shift }) })
