@@ -130,7 +130,7 @@ export function flyArc(card: Element, target: Element, ms: number): Promise<void
 }
 
 /** A shadow token as the current theme has it: read on every call, the theme can change. */
-function shadow(name: '--shadow' | '--shadow-lift'): string {
+export function shadow(name: '--shadow' | '--shadow-lift'): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   return value === '' ? 'none' : value
 }

@@ -26,6 +26,11 @@
   box-sizing: border-box;
 }
 
+/* A dragged card's copy, lifted (crit. 2.7): its shadow fades in from JS (`drag-copy.ts`). */
+.t-flyer.t-lift {
+  box-shadow: var(--shadow-lift);
+}
+
 @media (prefers-color-scheme: dark) {
   .t-screen,
   .t-flyer {

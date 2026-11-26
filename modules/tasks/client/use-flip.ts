@@ -5,7 +5,9 @@
  *
  * The tops are measured after EVERY render (layout, no paint), so a row that changed height without
  * a change of ids leaves no stale top behind; only a change of `key` animates. `offsetTop` is layout,
- * not paint, so a row still mid-spring is measured where it belongs, not where its transform has it.
+ * not paint, so a row still mid-spring is measured where it belongs, not where its transform has it —
+ * plus the gap a drag opened (`--t-shift`), which is where the row rests while the gap is open, so the
+ * frame the gap goes and the dropped card takes it, nothing jumps (design D5).
  * A row with no id is skipped. The first measure animates nothing, but a list that was measured empty
  * can still open a gap for a card that comes back.
  *
@@ -30,13 +32,18 @@ function idOf(row: HTMLElement): string | undefined {
   return id === undefined || id === '' ? undefined : id
 }
 
+/** The gap a drag opens (`--t-shift`, design D5): where the row rests, not where its transition has it. */
+function gapOf(row: HTMLElement): number {
+  return Number.parseFloat(row.style.getPropertyValue('--t-shift')) || 0
+}
+
 function topsOf(list: HTMLElement): ReadonlyMap<string, number> {
   // Both are offset from the same parent unless the list is that parent itself.
   const shift = (row: HTMLElement): number => (row.offsetParent === list ? 0 : list.offsetTop)
   const tops = new Map<string, number>()
   for (const row of rowsOf(list)) {
     const id = idOf(row)
-    if (id !== undefined) tops.set(id, row.offsetTop - shift(row))
+    if (id !== undefined) tops.set(id, row.offsetTop - shift(row) + gapOf(row))
   }
   return tops
 }
@@ -55,6 +62,8 @@ function animateMoves(list: HTMLElement, was: ReadonlyMap<string, number>, now: 
       delay: moved * FLIP_STAGGER_MS,
       // Held at the start while it waits its turn, or it would jump there first.
       fill: 'backwards',
+      // On top of a drag's gap (`--t-shift`), not instead of it: a row in the gap stays in the gap.
+      composite: 'add',
     })
     moved += 1
   }

@@ -11,11 +11,12 @@ import type { ComponentChild, RefObject } from 'preact'
 import { memo } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import type { Task } from '../types.ts'
-import type { Dragging } from './drag.ts'
+import { liveDrag, shiftStyleOf, type Dragging } from './drag-model.ts'
 import type { Source } from './flight-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
 import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
+import { easing, MS } from './motion.ts'
 import { useFlip } from './use-flip.ts'
 
 /** A project keeps one of the six project hues, chosen by its name so it is the same on every screen. */
@@ -58,6 +59,7 @@ export const Card = memo(function Card({
   open,
   grip,
   dragged,
+  shift,
   faceRef,
 }: {
   readonly task: Task
@@ -66,6 +68,8 @@ export const Card = memo(function Card({
   /** Only on the desktop: where a drag starts. */
   readonly grip?: (id: string, event: PointerEvent) => void
   readonly dragged: boolean
+  /** Only while a drag with a copy is on: the card's `--t-shift` and its transition (design D5). */
+  readonly shift?: string
   /**
    * Only inside a `SwipeRow`: the card is its moving face, a `div` with `data-card-face`, and the row is
    * the `<li data-card>` that `use-flip` and `cardIn` find.
@@ -119,7 +123,7 @@ export const Card = memo(function Card({
     )
   }
   return (
-    <li class={className} data-card={task.id} data-status={task.status}>
+    <li class={className} data-card={task.id} data-status={task.status} {...(shift === undefined ? {} : { style: shift })}>
       {body}
     </li>
   )
@@ -127,7 +131,9 @@ export const Card = memo(function Card({
 
 /**
  * One column's cards, in order, with the drop line where a dragged card would land. The dragged card
- * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards. A card in
+ * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards. With a copy
+ * (not under reduced-motion), the cards from the line on open a gap of the dragged card's height,
+ * `--t-shift` with a transition set here (design D5); the boxes the drop is read from never move. A card in
  * flight is not drawn (design D1), and the others spring into its gap (`use-flip`). `isHidden` keeps
  * its identity while the same cards fly (`use-motion-board.ts`), and each `Card` is a `memo`.
  */
@@ -156,18 +162,33 @@ export function ColumnList({
   const cards = all.filter((task) => !isHidden(task.id, status))
   const list = useRef<HTMLUListElement>(null)
   useFlip(list, cards.map((task) => task.id).join(' '))
-  const drop = dragging?.drop?.status === status ? dragging.drop.index : undefined
-  const others = cards.filter((task) => task.id !== dragging?.id)
-  const items = cards.map((task) =>
-    row !== undefined ? (
-      row(task)
-    ) : (
-      <Card key={task.id} task={task} today={today} open={open} dragged={task.id === dragging?.id} {...(grip === undefined ? {} : { grip })} />
-    ),
-  )
+  // A landing drag paints only while its flight hides the card (`liveDrag`, crit. 1.6c).
+  const drag = liveDrag(dragging, (id) => isHidden(id, status))
+  const drop = drag?.drop?.status === status ? drag.drop.index : undefined
+  const others = cards.filter((task) => task.id !== drag?.id)
   const anchor = drop === undefined ? undefined : others[drop]
-  const at = anchor === undefined ? items.length : cards.indexOf(anchor)
-  const shown = drop === undefined ? items : [...items.slice(0, at), <li key="drop" class="t-drop-line" aria-hidden="true" />, ...items.slice(at)]
+  const at = anchor === undefined ? cards.length : cards.indexOf(anchor)
+  // With a copy, every card carries the transition, so one the gap leaves springs back too (D5).
+  const curve = drag?.shift === undefined ? '' : easing('--ease-spring')
+  const shiftOf = (i: number): string | undefined =>
+    drag?.shift === undefined ? undefined : shiftStyleOf(drop !== undefined && i >= at ? drag.shift : 0, MS.drag, curve)
+  const items = cards.map((task, i) => {
+    if (row !== undefined) return row(task)
+    const shift = shiftOf(i)
+    return (
+      <Card
+        key={task.id}
+        task={task}
+        today={today}
+        open={open}
+        dragged={task.id === drag?.id}
+        {...(grip === undefined ? {} : { grip })}
+        {...(shift === undefined ? {} : { shift })}
+      />
+    )
+  })
+  const line = <li key="drop" class="t-drop-line" data-drop-line aria-hidden="true" />
+  const shown = drop === undefined ? items : [...items.slice(0, at), line, ...items.slice(at)]
   return (
     <ul class="t-list" ref={list} aria-label={labelOf(status)}>
       {shown}

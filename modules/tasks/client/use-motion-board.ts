@@ -72,6 +72,8 @@ export interface MotionBoard {
   readonly inFlight: (source: Source) => boolean
   /** Animates `el` and sends `path` AT ONCE. Lets go when the daemon confirmed AND the copy landed. */
   readonly fly: <T = unknown>(id: string, source: Source, el: HTMLElement, animate: Animate, path: string, body?: Body) => Promise<SendResult<T>>
+  /** The same flight, of a copy already on `body` (the drag's, crit. 1.6b): it is removed as `fly`'s. */
+  readonly flyFrom: <T = unknown>(id: string, source: Source, copy: HTMLElement, animate: Animate, path: string, body?: Body) => Promise<SendResult<T>>
   /** A Complete for the first frame the board is in view again («Complete» from the view or the focus). */
   readonly after: (effect: PendingEffect) => void
   /** A Complete is still to go out: the redirect to the review waits for it (crit. 5.1). */
@@ -152,15 +154,9 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
     }
   }, [])
 
-  const fly = useCallback(
-    async <T = unknown>(id: string, source: Source, el: HTMLElement, animate: Animate, path: string, body?: Body): Promise<SendResult<T>> => {
-      let copy: HTMLElement
-      try {
-        copy = flyerOf(el)
-      } catch {
-        // Nothing could be measured or copied: the change still goes, with no animation.
-        return (await sendAndConfirm<T>(source, path, body)).result
-      }
+  /** The flight of a copy already on `body`: hide, animate and send at once (the order at the top). */
+  const flyFrom = useCallback(
+    async <T = unknown>(id: string, source: Source, copy: HTMLElement, animate: Animate, path: string, body?: Body): Promise<SendResult<T>> => {
       end(id)
       const token = ++tokens.current
       const guard = setTimeout(() => step(id, token, (f) => expire(f, performance.now())), FLIGHT_GUARD_MS + GUARD_PAST_MS)
@@ -184,6 +180,20 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
       return result
     },
     [end, step, sendAndConfirm],
+  )
+
+  const fly = useCallback(
+    async <T = unknown>(id: string, source: Source, el: HTMLElement, animate: Animate, path: string, body?: Body): Promise<SendResult<T>> => {
+      let copy: HTMLElement
+      try {
+        copy = flyerOf(el)
+      } catch {
+        // Nothing could be measured or copied: the change still goes, with no animation.
+        return (await sendAndConfirm<T>(source, path, body)).result
+      }
+      return flyFrom<T>(id, source, copy, animate, path, body)
+    },
+    [flyFrom, sendAndConfirm],
   )
 
   const undoing = useUndo(board.send)
@@ -285,5 +295,5 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
   const painted = useMemo(() => flights, [key])
   const isHidden = useCallback((id: string, source: Source): boolean => hiddenIn(painted, id, source), [painted])
   const inFlight = useCallback((source: Source): boolean => inFlightFrom(painted, source), [painted])
-  return { isHidden, inFlight, fly, after, hasPending: hasPendingEffects(pending), complete, undoing }
+  return { isHidden, inFlight, fly, flyFrom, after, hasPending: hasPendingEffects(pending), complete, undoing }
 }

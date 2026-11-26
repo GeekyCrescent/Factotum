@@ -33,6 +33,7 @@ import { useBoardEdge } from './edge.ts'
 import { NextSheet } from './next.tsx'
 import { DeskTriage } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
+import { moveOf } from './drag-model.ts'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
 import { acceptFlight, columnHead } from './fly-targets.ts'
 import { landCapture, type Landing } from './land-capture.ts'
@@ -40,10 +41,8 @@ import { BoardHeader } from './header.tsx'
 import {
   columnsOf,
   filterCount,
-  isSamePlace,
   labelOf,
   matches,
-  neighbours,
   overdueOf,
   todayIn,
   weekLine,
@@ -156,12 +155,12 @@ export function Board({
     captureInput.current?.focus()
   }
 
-  const { dragging, start } = useBoardDrag(root, (id, drop) => {
-    const card = shown.find((task) => task.id === id)
-    if (card === undefined || card.status === 'triage') return
-    if (isSamePlace(columns[card.status].map((task) => task.id), id, card.status, drop)) return
-    const ids = columns[drop.status].filter((task) => task.id !== id).map((task) => task.id)
-    void board.act(`tasks/${encodeURIComponent(id)}/move`, { status: drop.status, ...neighbours(ids, drop.index) })
+  // With a copy, the drop is a flight of D1 that lands on the line (crit. 1.6b); without, the act of before.
+  const { dragging, start } = useBoardDrag(root, (id, drop, flight) => {
+    const move = moveOf(shown, columns, id, drop)
+    if (move === undefined) return undefined
+    if (flight === undefined) return board.act(move.path, move.body)
+    return motion.flyFrom(id, move.from, flight.copy, flight.animate, move.path, move.body)
   })
 
   if (view === undefined) {

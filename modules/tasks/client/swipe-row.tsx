@@ -26,12 +26,10 @@ import { useSwipe } from '../../shared/swipe/use-swipe.ts'
 import type { Task } from '../types.ts'
 import { Card } from './card.tsx'
 import { easing, fade, HAPTIC_MS, MS, pulse, SWIPE_THRESHOLD } from './motion.ts'
+import { swipeOf } from './swipe-row-model.ts'
 
 /** How much the check swells as the gesture crosses. */
 const CHECK_PULSE_SCALE = 1.25
-/** Right completes. Left opens the snooze from phase 4 on (crit. 2.4): until then, off. */
-const TO_DONE: ReadonlySet<Direction> = new Set(['right'])
-const NOTHING: ReadonlySet<Direction> = new Set()
 
 /** Where the face is drawn: only towards a direction that is on, and resisting past the knee. */
 function shownOf(dx: number, enabled: ReadonlySet<Direction>): number {
@@ -57,7 +55,8 @@ export const SwipeRow = memo(function SwipeRow({
   const tick = useRef<SVGPathElement>(null)
   const width = useRef(0)
   const swiped = useRef(false)
-  const enabled = task.status === 'done' ? NOTHING : TO_DONE
+  // Only an open card swipes (`swipe-row-model.ts`); in Done and Canceled the row does not move.
+  const enabled = swipeOf(task.status)
 
   const paint = (dx: number, progress: number): void => {
     const [f, u, c, t] = [face.current, under.current, check.current, tick.current]
@@ -134,7 +133,7 @@ export const SwipeRow = memo(function SwipeRow({
   }
 
   return (
-    <li class="t-swipe" data-card={task.id} data-status={task.status} onPointerDown={down} onClickCapture={onClickCapture}>
+    <li class="t-swipe" data-card={task.id} data-status={task.status} {...(enabled.size === 0 ? {} : { onPointerDown: down })} onClickCapture={onClickCapture}>
       <div class="t-swipe-under" ref={under} aria-hidden="true">
         <svg class="t-swipe-check" ref={check} viewBox="0 0 24 24" width={28} height={28} focusable="false">
           <path ref={tick} d="M5 12.5l4.5 4.5L19 7.5" pathLength={1} />

@@ -33,6 +33,14 @@
   opacity: 0.4;
 }
 
+/*
+ * The gap a drag with a copy opens (design D5): `--t-shift` and its transition are set from JS
+ * (`ColumnList`), with the duration of `motion.ts`; here only where it goes.
+ */
+.t-list > .t-card {
+  transform: translateY(var(--t-shift, 0px));
+}
+
 .t-card-open {
   width: 100%;
   min-height: 56px;
