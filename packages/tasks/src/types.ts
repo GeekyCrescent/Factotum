@@ -127,6 +127,10 @@ export interface BoardView {
   readonly areas: readonly string[]
   readonly labels: readonly string[]
   readonly projects: readonly ProjectRef[]
+  /** `YYYY-MM-DD` by the daemon's clock, in the board's zone: the client never asks its own (crit. 4.0). */
+  readonly today: string
+  /** The last answer of What's next, as kept: one read paints the board and Today (crit. 3.3). */
+  readonly next: NextResult | null
 }
 
 export interface CycleSummary {

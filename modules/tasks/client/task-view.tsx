@@ -54,6 +54,8 @@ interface Props {
   readonly back: Back
   /** «Complete», and «Move to… Done»: the board flies the card once its columns are back (crit. 1.4). */
   readonly onComplete: (task: Task) => void
+  /** «Focus», on an open card: focus mode (`focus/<id>`, design D7). Without it, Focus does not show. */
+  readonly onFocus?: (task: Task) => void
   readonly pendingTotal: number
   readonly onMenu: () => void
   /** The edge to the sessions module: «Run agent» and the linked sessions. Without it, neither shows. */
@@ -142,7 +144,7 @@ function crumbOf(task: Task, readOnly: boolean): string {
 
 type EditorProps = Props & { readonly task: Task; readonly readOnly: boolean; readonly dirty: { current: boolean } }
 
-function Editor({ task, readOnly, view, today, act, error, back, onComplete, edge, hostProjects, dirty }: EditorProps) {
+function Editor({ task, readOnly, view, today, act, error, back, onComplete, onFocus, edge, hostProjects, dirty }: EditorProps) {
   const [edits, setEdits] = useState<Partial<Draft>>({})
   const [saving, setSaving] = useState(false)
   const draft: Draft = { ...draftOf(task), ...edits }
@@ -208,7 +210,7 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, edg
       {readOnly ? null : (
         <div class="t-view-foot">
           {changes === 0 ? (
-            <ViewActions task={task} act={act} edge={edge} onComplete={onComplete} onDecided={back.go} />
+            <ViewActions task={task} act={act} edge={edge} onComplete={onComplete} {...(onFocus === undefined ? {} : { onFocus })} onDecided={back.go} />
           ) : (
             <>
               <span class="t-changes num">{changes === 1 ? '1 change' : `${changes} changes`}</span>

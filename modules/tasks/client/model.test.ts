@@ -32,7 +32,6 @@ import {
   projectKey,
   reminderFrom,
   serializeFilter,
-  todayIn,
 } from './model.ts'
 
 function card(id: string, over: Partial<Task> = {}): Task {
@@ -113,11 +112,6 @@ test('subtasks show as done/total, and nothing without subtasks (criterion 12)',
   const subtasks = [true, false, true, false, true].map((done, i) => ({ id: `s${i}`, text: 't', done }))
   assert.equal(progressOf(card('a', { subtasks })), '3/5')
   assert.equal(progressOf(card('a')), undefined)
-})
-
-test('today is the calendar day in the board’s zone', () => {
-  assert.equal(todayIn('Australia/Sydney', new Date('2026-10-13T14:00:00Z')), '2026-10-14')
-  assert.equal(todayIn('UTC', new Date('2026-10-13T14:00:00Z')), '2026-10-13')
 })
 
 test('the cycle header: week and days, with the month once or twice', () => {

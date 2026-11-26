@@ -1,0 +1,64 @@
+/*
+ * Focus mode (spec 2026-11-25, design D7; crit. 3.4): one card on the page, as the mockup's
+ * `focus/[id]` — the title large, the countdown on the page's colour inside the card, the subtasks,
+ * and Complete the width of the screen. Tokens by name only; nothing here moves, so reduced motion
+ * has nothing to undo.
+ */
+
+.t-focus {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  outline: none;
+}
+
+.t-focus-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-16);
+  background: var(--t-card);
+  box-shadow: var(--shadow);
+}
+
+.t-focus-title {
+  margin: 0;
+  font-size: var(--text-page);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.t-focus-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+.t-timer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-10);
+  background: var(--t-page);
+}
+
+.t-clock {
+  font-family: var(--font-mono);
+  font-size: calc(2 * var(--text-heading));
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.t-focus-complete {
+  width: 100%;
+}

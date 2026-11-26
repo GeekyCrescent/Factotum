@@ -5,9 +5,12 @@
  * WHAT `rest` MEANS: `''` the board; `cycles` the history; `cycles/<id>` one closed cycle; anything
  * else a card id, opened as the task view in place of the columns, with `<Board>` still mounted — the
  * path a reminder's push opens (D6; spec 2026-11-25, D4). `triage` is the AI's inbox (E4), and
- * `triage/<id>` the task view of one of its cards, with «‹ Triage»; `next` is «What's
- * next?» as a sheet over the board (F2). A card id is a UUIDv7,
- * so it can never be one of these words.
+ * `triage/<id>` the task view of one of its cards, with «‹ Triage»; `next` is «What's next?» as a
+ * sheet over the board (F2); `focus/<id>` is one card in focus mode (spec 2026-11-25, D7), where a
+ * card of Today goes. `''`, `<id>`, `next` and `focus/<id>` all return `<Board>` IN THE SAME POSITION,
+ * so Preact keeps its state between them — `useMotionBoard` and the `after()` that flies a Complete
+ * from the view or the focus (D9). `cycles` and `triage` are components of their own and unmount it.
+ * A card id is a UUIDv7, so it can never be one of these words. A bare `focus` is not an id either.
  */
 
 import './client.css'
@@ -21,6 +24,8 @@ import './agent.css'
 import './view.css'
 import './swipe.css'
 import './keys.css'
+import './today.css'
+import './focus.css'
 import { Board } from './board.tsx'
 import type { ViewProps } from './contract.ts'
 import { CycleDetail, Cycles } from './cycles.tsx'
@@ -31,6 +36,7 @@ import { Triage } from './triage.tsx'
 const CYCLES = 'cycles'
 const TRIAGE = 'triage'
 const NEXT = 'next'
+const FOCUS = 'focus'
 
 function TasksView(props: ViewProps) {
   // Relay mode (crit. 29b): asked alongside the screen, and the owner is taken to the board.
@@ -44,6 +50,10 @@ function TasksView(props: ViewProps) {
 function Screen(props: ViewProps) {
   const { rest } = props
   if (rest === NEXT) return <Board props={props} openTask={undefined} asking />
+  // `focus`, `focus/` or an id that does not decode: no card, so the focus says it is gone (crit. 3.5).
+  if (rest === FOCUS || rest.startsWith(`${FOCUS}/`)) {
+    return <Board props={props} openTask={undefined} focusing={safeDecode(rest.slice(FOCUS.length + 1)) ?? ''} />
+  }
   if (rest === TRIAGE) return <Triage props={props} editing={undefined} />
   if (rest.startsWith(`${TRIAGE}/`)) return <Triage props={props} editing={safeDecode(rest.slice(TRIAGE.length + 1))} />
   if (rest === CYCLES) return <Cycles props={props} />

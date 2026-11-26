@@ -4,16 +4,18 @@
  * screen, not a heading under the shell's «Tasks».
  *
  * DESKTOP (≥ 900 px): a toolbar with the capture (`N` focuses it) and the filters, then the board of
- * `desktop.tsx`, with the shortcuts of `use-board-keys.ts` (j/k/x/0–4/e/Enter/z) on a selected card. A card is dragged by its grip to another column and place (criterion 7), Done and
- * Canceled rails included.
+ * `desktop.tsx`. `use-desk.ts` holds its hands: the selection and the shortcuts (j/k/x/0–4/e/Enter/z),
+ * and the drag of a card by its grip to another column and place (criterion 7), Done and Canceled rails
+ * included.
  *
  * PHONE: `phone-board.tsx` — tabs with the count of each column, one column at a time, and the capture
  * fixed at the bottom. The filters are a sheet behind the funnel in the bar.
  *
- * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3).
+ * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3). Under it,
+ * Today (`today-lane.tsx`, D7), painted from the same read.
  *
- * THE TASK VIEW (`<id>`, design D4) is drawn INSTEAD of the columns, with `<Board>` still mounted (D9).
- * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in the view goes back to the
+ * THE TASK VIEW (`<id>`, D4) and FOCUS (`focus/<id>`, D7) are drawn INSTEAD of the columns, `<Board>` still mounted (D9).
+ * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in either goes back to the
  * columns and the card flies to Done once they are there (`after`). A capture lands from the field
  * (`land-capture.ts`, crit. 1.7); a card accepted from the Triage column turns towards its column (1.8).
  *
@@ -32,8 +34,7 @@ import { DesktopBoard } from './desktop.tsx'
 import { useBoardEdge } from './edge.ts'
 import { NextSheet } from './next.tsx'
 import { DeskTriage } from './triage-card.tsx'
-import { useBoardDrag } from './drag.ts'
-import { moveOf } from './drag-model.ts'
+import { Focus } from './focus.tsx'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
 import { acceptFlight, columnHead } from './fly-targets.ts'
 import { landCapture, type Landing } from './land-capture.ts'
@@ -44,7 +45,6 @@ import {
   labelOf,
   matches,
   overdueOf,
-  todayIn,
   weekLine,
   weekOf,
   type Column,
@@ -54,10 +54,12 @@ import {
 import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
+import { TodayLane } from './today-lane.tsx'
+import { useTodayReturn } from './use-today-return.ts'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
-import { useBoardKeys } from './use-board-keys.ts'
+import { useDesk } from './use-desk.ts'
 import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
@@ -65,11 +67,14 @@ export function Board({
   props,
   openTask,
   asking = false,
+  focusing,
 }: {
   readonly props: ViewProps
   readonly openTask: string | undefined
   /** `/m/tasks/next`: «What's next?» open over the board. */
   readonly asking?: boolean
+  /** `/m/tasks/focus/<id>`: the card in focus mode, in place of the columns. */
+  readonly focusing?: string
 }) {
   const { api, navigate, openDrawer, pendingTotal, peerModule } = props
   // The microphone: the sessions module's dictation on the host serving the app (criterion 25).
@@ -79,11 +84,11 @@ export function Board({
   // the board is read again once (design D7). Mounting it reads nothing; the sheet's `begin` does.
   const next = useNext(api, () => void board.reload())
   const { edge, hostProjects } = useBoardEdge(props)
-  const wideNow = useWide()
+  const wide = useWide()
   // On a wide screen Triage is the first column of the board, so its cards are read here too — and
   // read again whenever the board's count of them moves (an agent, a capture, another device).
   const triageCount = board.view?.triage ?? 0
-  const triageOn = wideNow && triageCount > 0
+  const triageOn = wide && triageCount > 0
   const triage = useTriage(api, triageOn, triageCount)
   const { send: boardSend } = board
   const { reload: triageReload } = triage
@@ -97,7 +102,6 @@ export function Board({
     [boardSend, triageReload, triageOn],
   )
   const actAll = useCallback(async (path: string, body?: unknown): Promise<boolean> => (await sendAll(path, body)).ok, [sendAll])
-  const wide = wideNow
   const [tab, setTab] = useState<Column>('todo')
   const motion = useMotionBoard(board, {
     ...(wide ? {} : { phone: { tab, setTab } }),
@@ -121,10 +125,10 @@ export function Board({
   // A column's «+» points the capture at that column: until the field is left, Enter adds there by hand.
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  // Not while a card's view is open: the capture is not on screen, and N belongs to the page.
-  const onBoard = wide && board.view !== undefined && openTask === undefined
+  const fromToday = useTodayReturn(focusing, navigate)
+  // Not while a card's view or its focus is open: the capture is not on screen, and N belongs to the page.
+  const onBoard = wide && board.view !== undefined && openTask === undefined && focusing === undefined
   useCaptureKey(captureInput, onBoard)
-  const [selected, setSelected] = useState<string | undefined>(undefined)
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)
@@ -134,7 +138,7 @@ export function Board({
   const view = board.view
   const shown = view === undefined ? [] : view.tasks.filter((task) => matches(task, filter))
   const columns = columnsOf(shown)
-  const today = view === undefined ? '' : todayIn(view.timeZone)
+  const today = view?.today ?? ''
 
   const open = useCallback((id: string) => navigate(encodeURIComponent(id)), [navigate])
   const idOf = (sent: SendResult<Task>): string | undefined => (sent.ok ? sent.value.id : undefined)
@@ -144,26 +148,14 @@ export function Board({
     idOf(await sendAll<Task>('capture', hostProjects === undefined || hostProjects.length === 0 ? { text } : { text, projects: hostProjects }))
   const land = (landing: Landing): void => landCapture(landing, wide, tab)
   const toggle = (status: Pinned): void =>
-    setOpened((was) => {
-      const next = new Set(was)
-      if (next.has(status)) next.delete(status)
-      else next.add(status)
-      return next
-    })
+    setOpened((was) => (was.has(status) ? new Set([...was].filter((pinned) => pinned !== status)) : new Set([...was, status])))
   const addTo = (status: Target): void => {
     setTarget(status)
     setPointed(true)
     captureInput.current?.focus()
   }
 
-  // With a copy, the drop is a flight of D1 that lands on the line (crit. 1.6b); without, the act of before.
-  const { dragging, start } = useBoardDrag(root, (id, drop, flight) => {
-    const move = moveOf(shown, columns, id, drop)
-    if (move === undefined) return undefined
-    if (flight === undefined) return board.act(move.path, move.body)
-    return motion.flyFrom(id, move.from, flight.copy, flight.animate, move.path, move.body)
-  })
-  const keys = useBoardKeys({ enabled: onBoard && !asking, paused: dragging !== undefined, root, tasks: shown, selected, select: setSelected, open, act: board.act, complete: motion.complete, undo: motion.undoing.undo })
+  const { dragging, start, keys } = useDesk({ enabled: onBoard && !asking, root, shown, columns, open, act: board.act, motion })
 
   if (view === undefined) {
     const retry = (): void => {
@@ -181,13 +173,18 @@ export function Board({
     if (!wide && task.status !== 'triage') setTab(task.status)
     open(task.id)
   }
-  // «Complete» in the view: back to the columns, and the card flies to Done from there (crit. 1.4).
+  // «Complete» in the view or the focus: back to the columns, and the card flies to Done from there (crit. 1.4).
   const complete = (task: Task): void => {
     if (task.status === 'triage' || task.status === 'done') return
+    if (focusing !== undefined) fromToday.completed()
     motion.after({ kind: 'complete', id: task.id, status: task.status })
     navigate('')
   }
 
+  if (focusing !== undefined) {
+    const page = { view, today, act: actAll, error: board.error, back: () => navigate(''), onComplete: complete, pendingTotal, onMenu: openDrawer }
+    return <div class="t-screen"><Focus key={focusing} id={focusing} {...page} /></div>
+  }
   if (openTask !== undefined) {
     return (
       <div class="t-screen">
@@ -202,6 +199,7 @@ export function Board({
           error={board.error}
           back={{ label: 'Board', go: () => navigate('') }}
           onComplete={complete}
+          onFocus={(task) => navigate(`focus/${encodeURIComponent(task.id)}`)}
           pendingTotal={pendingTotal}
           onMenu={openDrawer}
           edge={edge}
@@ -227,6 +225,7 @@ export function Board({
         pendingTotal={pendingTotal}
         onMenu={openDrawer}
       />
+      <TodayLane view={view} focus={fromToday.open} ask={() => navigate('next')} active={!asking && !closing} />
 
       {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
 

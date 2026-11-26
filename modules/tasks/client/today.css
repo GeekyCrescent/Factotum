@@ -1,0 +1,87 @@
+/*
+ * Today, the lane under the bar (design D7; crit. 3.2): one row that scrolls sideways, as in the
+ * mockup's `.lane`. Its cards are pills on the board's card colour (`--t-card`), with its shadow.
+ */
+
+.t-today {
+  display: flex;
+  outline: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--hit);
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+}
+
+.t-today-label {
+  flex: none;
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.t-today-n {
+  margin-left: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.t-today-empty {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.t-today-empty + .btn {
+  margin-right: var(--space-4);
+}
+
+.t-today-list {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1h);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1) var(--space-4) var(--space-1h) var(--space-1);
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-1) var(--space-4);
+  scrollbar-width: none;
+  /* A mask reads only alpha: any opaque token fades the last cards into the page. */
+  mask-image: linear-gradient(to right, var(--text) 88%, transparent);
+}
+
+.t-today-list::-webkit-scrollbar {
+  display: none;
+}
+
+.t-today-list > li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.t-today-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  max-width: 180px;
+  height: 36px;
+  padding: 0 var(--space-3) 0 var(--space-2h);
+  border: 0;
+  border-radius: 999px;
+  background: var(--t-card, var(--surface));
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.t-today-title {
+  overflow: hidden;
+  font-size: var(--text-small);
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

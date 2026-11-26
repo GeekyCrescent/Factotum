@@ -4,8 +4,8 @@
  *   - a card of Triage: Accept to Todo, Accept to Backlog and Discard — the three of `useDecide`, sent
  *     with no animation (the card is in no list in view) and then back where the view came from. Never
  *     a `move`: the daemon answers `409` to one on Triage;
- *   - any other: Complete (while the card is open, as in the mockup) and Run agent (when it has a
- *     project). Focus and Snooze join in their phases.
+ *   - any other: Complete and Focus (while the card is open, as in the mockup; Focus opens
+ *     `focus/<id>`) and Run agent (when it has a project). Snooze joins in its phase.
  *
  * Delete, at the very end, asks first (S10): there is no undo, and no backup (requirements §2).
  */
@@ -16,6 +16,7 @@ import type { Task } from '../types.ts'
 import type { Edge } from './edge.ts'
 import { Icon } from './icon.tsx'
 import { RunAgentSheet } from './run-agent.tsx'
+import { isOpen } from './status-model.ts'
 import { decisionOf, type Decision } from './triage-model.ts'
 
 type Act = (path: string, body?: unknown) => Promise<boolean>
@@ -26,20 +27,21 @@ const DECISIONS: readonly { readonly what: Decision; readonly label: string; rea
   { what: 'discard', label: 'Discard', primary: false },
 ]
 
-/** A card that is still to do: Complete is offered for these, not for Done or Canceled. */
-const isOpen = (task: Task): boolean => task.status !== 'done' && task.status !== 'canceled'
 
 export function ViewActions({
   task,
   act,
   edge,
   onComplete,
+  onFocus,
   onDecided,
 }: {
   readonly task: Task
   readonly act: Act
   readonly edge: Edge | undefined
   readonly onComplete: (task: Task) => void
+  /** Focus mode on the card (`focus/<id>`). Without it, Focus does not show. */
+  readonly onFocus?: (task: Task) => void
   /** After a decision on a card of Triage went through: back where the view was opened. */
   readonly onDecided: () => void
 }) {
@@ -63,11 +65,16 @@ export function ViewActions({
     )
   }
   const canRun = edge !== undefined && task.project !== null
-  if (!isOpen(task) && !canRun) return null
+  if (!isOpen(task.status) && !canRun) return null
   return (
     <div class="t-view-acts">
       {canRun ? <RunAgent task={task} edge={edge} act={act} /> : null}
-      {isOpen(task) ? (
+      {isOpen(task.status) && onFocus !== undefined ? (
+        <button type="button" class="btn" onClick={() => onFocus(task)}>
+          Focus
+        </button>
+      ) : null}
+      {isOpen(task.status) ? (
         <button type="button" class="btn primary" onClick={() => onComplete(task)}>
           Complete
         </button>

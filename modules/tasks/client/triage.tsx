@@ -23,7 +23,6 @@ import { ErrorNotice } from './notice.tsx'
 import type { Task } from '../types.ts'
 import type { ViewProps } from './contract.ts'
 import { useBoardEdge } from './edge.ts'
-import { todayIn } from './model.ts'
 import { TaskView } from './task-view.tsx'
 import { acceptFlight, pageBack } from './fly-targets.ts'
 import { TriageCards } from './triage-card.tsx'
@@ -56,7 +55,7 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
   const back = { label: 'Board', go: () => navigate('') }
   const bar = <PageBar title="Triage" back={back} pendingTotal={pendingTotal} onMenu={openDrawer} />
   const view = board.view
-  const today = view === undefined ? '' : todayIn(view.timeZone)
+  const today = view?.today ?? ''
   const error = board.error ?? triage.error
   const dismiss = (): void => {
     board.clearError()

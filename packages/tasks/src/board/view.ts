@@ -4,9 +4,13 @@
  *
  * Triage is COUNTED, not carried: it is not a column, and the board shows «Triage (N)» (criterion 19).
  * The cards of a closed cycle live in its history, not on the board.
+ *
+ * `today` is the day by the DAEMON's clock (`now`, which the dev knob moves), so the client and the
+ * daemon agree on it (crit. 4.0); `next` is the last answer of What's next, so Today paints in the
+ * same read as the board (crit. 3.3).
  */
 
-import { compareCycles, cycleOf, rangeOf } from '../cycle.ts'
+import { compareCycles, cycleOf, localDate, rangeOf } from '../cycle.ts'
 import type { Board, BoardView, CycleId, CycleSummary, ProjectRef, Task } from '../types.ts'
 
 function sortedUnique(values: Iterable<string>): readonly string[] {
@@ -42,6 +46,8 @@ export function boardView(board: Board, now: Date, timeZone: string, filter: { r
     areas: sortedUnique(board.tasks.flatMap((t) => (t.area === null ? [] : [t.area]))),
     labels: sortedUnique(board.tasks.flatMap((t) => t.labels)),
     projects: projectsOf(board.tasks),
+    today: localDate(now, timeZone),
+    next: board.next,
   }
 }
 

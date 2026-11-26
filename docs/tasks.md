@@ -171,3 +171,28 @@ of up to 200 characters. `Enter` saves it, `Escape` or leaving the field cancels
 or only spaces, or unchanged, sends nothing. Because a click on the title waits a quarter of a second
 for a possible second click, it opens the card that much later; a click elsewhere on the card opens it
 at once.
+
+## 9. Today, snooze and the Monday review
+
+**Today** is the lane under the bar: one row that scrolls sideways, with its count. It holds two things,
+in this order, each card once: the cards of today's answer to **What's next?**, in the order Claude gave
+them, and then the cards due today. Only open cards that are on the board show: a card you completed,
+canceled or left in Triage drops out. «Today» is the board's day, in its `timeZone`, on the daemon's
+clock — an answer from yesterday does not count. Empty, it says «Nothing for today» and offers What's
+next. The lane comes in the same `GET /board` as the columns and asks for nothing of its own.
+
+When a new answer arrives, its cards are dealt into Today like a hand, **once per answer**. Today keeps
+that count apart from the sheet's, so dealing in one never turns the other off. If you close the sheet
+while Claude is still answering, Today fills in by itself when the run ends: the board is read once more.
+
+**Focus.** Tapping a card of Today opens `/m/tasks/focus/<id>`; an open card's view offers **Focus**
+too. The card fills the screen, with its subtasks to tick and a **25-minute countdown** that starts by
+itself, with **Pause** and **Resume**; at 00:00 it says «Time is up» and offers **Restart**. **Complete**
+completes it and goes back to the board, where the card flies to Done as from the view; **‹ Board** goes
+back without changing anything, to the card of Today you came from. **The focus timer is not saved**: it
+lives only on that screen, and reloading the page restarts it from 25 minutes. A card finished elsewhere
+shows without the timer and with its subtasks read-only. A card deleted or closed on another device (or
+a `focus/` link with no card) says «This card is no longer on the board», with the way back.
+
+The day the board is on is the daemon's (`today` in `GET /board`). A board left open past midnight is
+read again a little after the board's midnight, so Today and what is overdue move on by themselves.

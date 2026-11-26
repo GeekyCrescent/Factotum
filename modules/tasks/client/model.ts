@@ -91,11 +91,6 @@ export function serializeFilter(filter: Filter): string {
 
 // --- What a card shows ----------------------------------------------------------------------
 
-/** `YYYY-MM-DD` of `now` in the board's zone: what a due date is compared with. */
-export function todayIn(timeZone: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
-
 export function isOverdue(task: Task, today: string): boolean {
   return task.due !== null && task.due < today && task.status !== 'done' && task.status !== 'canceled'
 }
