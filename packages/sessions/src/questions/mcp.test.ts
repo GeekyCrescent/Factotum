@@ -4,6 +4,7 @@ import {
   CANCELLED_TEXT,
   EXPIRED_TEXT,
   handleMcp,
+  MAX_INSTRUCTIONS_CHARS,
   NOT_RUNNING,
   QUALIFIED_TOOL,
   resultFor,
@@ -67,6 +68,15 @@ test('initialize echoes the protocol version and declares tools', async () => {
   assert.equal(result.protocolVersion, '2025-11-25')
   assert.deepEqual(result.capabilities.tools, {})
   assert.equal(result.serverInfo.name, 'factotum')
+})
+
+test('initialize carries instructions that say when to reach for each tool', async () => {
+  const body = bodyOf(await handleMcp(deps().d, 's', { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }))
+  const { instructions } = body.result as { instructions: string }
+  for (const tool of ['ask_owner', 'start_service', 'create_task']) assert.match(instructions, new RegExp(tool), tool)
+  assert.match(instructions, /background/i)
+  // Claude Code truncates server instructions past 4 096 characters: the triggers must all fit.
+  assert.ok(instructions.length <= MAX_INSTRUCTIONS_CHARS, `${instructions.length} chars`)
 })
 
 test('tools/list gives the one tool, with the limits in its schema and when to use it', async () => {

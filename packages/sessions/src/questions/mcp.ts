@@ -41,6 +41,24 @@ export const TOOL_NAME = 'ask_owner'
 /** What the agent, the stream and the gate call it. */
 export const QUALIFIED_TOOL = `mcp__${SERVER_NAME}__${TOOL_NAME}`
 
+/** Claude Code cuts a server's instructions past this many characters; the test keeps them under it. */
+export const MAX_INSTRUCTIONS_CHARS = 4096
+
+/**
+ * The server's `instructions`, which Claude Code puts in the session's system prompt. A tool's
+ * description says HOW; this says WHEN, triggers first. `create_task` is named although another module
+ * serves it: it is listed only while `tasks` is on, and the line says so.
+ */
+const INSTRUCTIONS = [
+  'Factotum is the app that launched this session. The owner usually follows it from their phone, not a terminal.',
+  `- ${TOOL_NAME}: when you need a decision from the owner, ask it here with options instead of in plain text.`,
+  '- start_service: for anything that must outlive your turn (a dev server, a long copy). Background shells ' +
+    '(run_in_background) and background subagents die when the turn ends; run subagents in the foreground.',
+  '- create_task, when listed: whenever work for the owner comes up that this session will not finish ' +
+    '(a follow-up, a check only they can do, a deadline, "remind me"), add it to their board. It lands in ' +
+    'Triage for them to accept, so add it without asking and mention it in your reply.',
+].join('\n')
+
 /** What a client that names no version is told. */
 const DEFAULT_PROTOCOL = '2025-06-18'
 
@@ -237,6 +255,7 @@ export async function handleMcp(deps: McpDeps, sessionId: string, message: unkno
         protocolVersion: typeof asked === 'string' ? asked : DEFAULT_PROTOCOL,
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: '0.0.0' },
+        instructions: INSTRUCTIONS,
       })
     }
     case 'ping':

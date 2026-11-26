@@ -32,6 +32,11 @@ test('the tool: create_task, its limits in the schema, and the cap in the descri
   assert.equal(tool?.name, 'create_task')
   assert.match(tool?.description ?? '', /Triage/)
   assert.match(tool?.description ?? '', /At most 10 per session/)
+  // When, not only how: an agent calls a tool whose description names its moment (the description is
+  // all it reads before calling).
+  assert.match(tool?.description ?? '', /Use it when/)
+  assert.match(tool?.description ?? '', /remind me/)
+  assert.match(tool?.description ?? '', /no need to ask/i)
   const schema = tool?.inputSchema as { properties: Record<string, { maxLength?: number; maximum?: number }>; required: string[]; additionalProperties: boolean }
   assert.deepEqual(schema.required, ['title'])
   assert.equal(schema.properties.title?.maxLength, 200)

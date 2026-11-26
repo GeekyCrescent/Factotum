@@ -25,7 +25,12 @@ export const MAX_TASKS_PER_SESSION = 10
 const TOOL: AgentTool = {
   name: CREATE_TASK,
   description:
-    "Add a task to the owner's board. It lands in Triage for the owner to accept. " +
+    "Add a task to the owner's task board in Factotum. Use it when work for the OWNER comes up that this " +
+    'session will not finish: a follow-up they agreed to; something only they can check, decide or do ' +
+    '(on their phone, with a client, in production); a deadline you learned about; or when they say ' +
+    '"remind me", "later" or "add a task". Not for your own steps inside this session. ' +
+    'It lands in Triage for the owner to accept, so there is no need to ask first: add it, then say in your reply what you added. ' +
+    'Set `due` when a date is known. ' +
     `At most ${MAX_TASKS_PER_SESSION} per session; after that, stop and mention the rest in your reply.`,
   inputSchema: {
     type: 'object',
