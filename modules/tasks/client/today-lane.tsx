@@ -11,46 +11,70 @@
  * lane card is neither a place to fly to nor something to measure (design D1, D3).
  *
  * A NEW ANSWER OF TODAY IS DEALT as a hand of cards, once per answer, under its own key
- * (`DEALT_TODAY`): the sheet keeps its own, and neither turns the other off (crit. 1.9, 3.2).
+ * (`DEALT_TODAY`): the sheet keeps its own, and neither turns the other off (crit. 1.9, 3.2). ONLY
+ * WHILE IT IS SEEN (`todayDealAt`): not under a sheet (`active` from `<Board>`) nor with the tab hidden.
+ * Nothing is claimed meanwhile, so the hand is dealt when the lane is in view again.
+ *
+ * THE WAY BACK from focus (`use-today-return.ts`) looks for `data-today-card`, or for the row itself
+ * (`data-today-lane`, focusable by script only).
  */
 
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { BoardView } from '../types.ts'
 import { DEALT_TODAY, dealt } from './deal-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
 import { dealCards } from './motion.ts'
-import { answeredToday, todayLane } from './today-model.ts'
+import { todayDealAt, todayLane } from './today-model.ts'
+
+const isVisible = (): boolean => document.visibilityState !== 'hidden'
+
+/** Whether the tab is in view: a hand dealt in a hidden tab is a hand nobody saw. */
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(isVisible)
+  useEffect(() => {
+    const onChange = (): void => setVisible(isVisible())
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
+  }, [])
+  return visible
+}
 
 export function TodayLane({
   view,
   focus,
   ask,
+  active,
 }: {
   readonly view: BoardView
   /** Opens the card in focus (`focus/<id>`). */
   readonly focus: (id: string) => void
   /** Opens What's next. */
   readonly ask: () => void
+  /** False while a sheet covers the board: a new answer waits to be dealt. */
+  readonly active: boolean
 }) {
-  const lane = todayLane(view)
+  const lane = useMemo(() => todayLane(view), [view])
   const list = useRef<HTMLOListElement>(null)
-  const at = answeredToday(view) ? view.next?.at : undefined
-  // Before the first paint, so no card shows before it falls. Claimed only with cards to deal.
+  const heading = useId()
+  const hasCards = lane.length > 0
+  const visible = usePageVisible()
+  const at = useMemo(() => todayDealAt(view, active && visible, hasCards), [view, active, visible, hasCards])
+  // Before the first paint, so no card shows before it falls. Claimed only with cards to deal, in view.
   useLayoutEffect(() => {
     const cards = list.current === null ? [] : Array.from(list.current.children)
-    if (cards.length === 0 || !dealt.claim(DEALT_TODAY, at)) return
+    if (at === undefined || cards.length === 0 || !dealt.claim(DEALT_TODAY, at)) return
     list.current?.scrollTo({ left: 0 })
     // Decoration: a deal that could not run leaves the cards where they are, nothing to report.
     dealCards(cards).catch(() => undefined)
-  }, [at, lane.length > 0])
+  }, [at, hasCards])
 
   return (
-    <section class="t-today" aria-label="Today">
-      <h2 class="t-today-label">
+    <section class="t-today" aria-labelledby={heading} tabIndex={-1} data-today-lane>
+      <h2 class="t-today-label" id={heading}>
         Today <span class="t-today-n num">{lane.length}</span>
       </h2>
-      {lane.length === 0 ? (
+      {!hasCards ? (
         <>
           <p class="t-today-empty dim-3">Nothing for today</p>
           <button type="button" class="btn sm quiet" onClick={ask}>

@@ -156,7 +156,12 @@ while Claude is still answering, Today fills in by itself when the run ends: the
 
 **Focus.** Tapping a card of Today opens `/m/tasks/focus/<id>`; an open card's view offers **Focus**
 too. The card fills the screen, with its subtasks to tick and a **25-minute countdown** that starts by
-itself, with **Pause** and **Resume**. **Complete** completes it and goes back to the board, where the
-card flies to Done as from the view; **‹ Board** goes back without changing anything. The timer lives
-only on that screen: **nothing is stored**, and a reload starts it again from 25 minutes. A card deleted
-or closed on another device says «This card is no longer on the board», with the way back.
+itself, with **Pause** and **Resume**; at 00:00 it says «Time is up» and offers **Restart**. **Complete**
+completes it and goes back to the board, where the card flies to Done as from the view; **‹ Board** goes
+back without changing anything, to the card of Today you came from. **The focus timer is not saved**: it
+lives only on that screen, and reloading the page restarts it from 25 minutes. A card finished elsewhere
+shows without the timer and with its subtasks read-only. A card deleted or closed on another device (or
+a `focus/` link with no card) says «This card is no longer on the board», with the way back.
+
+The day the board is on is the daemon's (`today` in `GET /board`). A board left open past midnight is
+read again a little after the board's midnight, so Today and what is overdue move on by themselves.

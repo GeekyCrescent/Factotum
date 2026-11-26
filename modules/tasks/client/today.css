@@ -5,6 +5,7 @@
 
 .t-today {
   display: flex;
+  outline: none;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--hit);
@@ -45,7 +46,8 @@
   padding: var(--space-1) var(--space-4) var(--space-1h) var(--space-1);
   overflow-x: auto;
   list-style: none;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--space-1) var(--space-4);
   scrollbar-width: none;
   /* A mask reads only alpha: any opaque token fades the last cards into the page. */
   mask-image: linear-gradient(to right, var(--text) 88%, transparent);

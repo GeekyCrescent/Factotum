@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clockOf, FOCUS_MS, isRunning, pause, remainingMs, resume, startFocus } from './focus-model.ts'
+import { actionOf, clockOf, FOCUS_MS, isRunning, pause, press, remainingMs, resume, startFocus } from './focus-model.ts'
 
 const T0 = 1_000_000
 const MINUTE = 60_000
@@ -69,4 +69,19 @@ test('the clock reads mm:ss, rounding a part second up so it shows 00:00 only at
   assert.equal(clockOf(1), '00:01')
   assert.equal(clockOf(0), '00:00')
   assert.equal(clockOf(-5), '00:00')
+})
+
+test('crit. 3.4: the one button pauses a running focus, resumes a paused one, and restarts an ended one', () => {
+  const running = startFocus(T0)
+  assert.equal(actionOf(running, T0 + MINUTE), 'pause')
+  const paused = press(running, T0 + MINUTE)
+  assert.equal(isRunning(paused), false)
+  assert.equal(actionOf(paused, T0 + 2 * MINUTE), 'resume')
+  const resumed = press(paused, T0 + 2 * MINUTE)
+  assert.equal(remainingMs(resumed, T0 + 2 * MINUTE), 24 * MINUTE)
+  const end = T0 + FOCUS_MS + 5 * MINUTE
+  assert.equal(actionOf(running, end), 'restart', 'time is up')
+  const again = press(running, end)
+  assert.equal(remainingMs(again, end), FOCUS_MS, 'a new 25 minutes, running')
+  assert.equal(isRunning(again), true)
 })

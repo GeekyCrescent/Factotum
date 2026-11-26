@@ -10,7 +10,7 @@
  * card of Today goes. `''`, `<id>`, `next` and `focus/<id>` all return `<Board>` IN THE SAME POSITION,
  * so Preact keeps its state between them — `useMotionBoard` and the `after()` that flies a Complete
  * from the view or the focus (D9). `cycles` and `triage` are components of their own and unmount it.
- * A card id is a UUIDv7, so it can never be one of these words.
+ * A card id is a UUIDv7, so it can never be one of these words. A bare `focus` is not an id either.
  */
 
 import './client.css'
@@ -48,9 +48,9 @@ function TasksView(props: ViewProps) {
 function Screen(props: ViewProps) {
   const { rest } = props
   if (rest === NEXT) return <Board props={props} openTask={undefined} asking />
-  if (rest.startsWith(`${FOCUS}/`)) {
-    const focusing = safeDecode(rest.slice(FOCUS.length + 1))
-    return <Board props={props} openTask={undefined} {...(focusing === undefined ? {} : { focusing })} />
+  // `focus`, `focus/` or an id that does not decode: no card, so the focus says it is gone (crit. 3.5).
+  if (rest === FOCUS || rest.startsWith(`${FOCUS}/`)) {
+    return <Board props={props} openTask={undefined} focusing={safeDecode(rest.slice(FOCUS.length + 1)) ?? ''} />
   }
   if (rest === TRIAGE) return <Triage props={props} editing={undefined} />
   if (rest.startsWith(`${TRIAGE}/`)) return <Triage props={props} editing={safeDecode(rest.slice(TRIAGE.length + 1))} />

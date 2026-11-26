@@ -16,6 +16,7 @@ import type { Task } from '../types.ts'
 import type { Edge } from './edge.ts'
 import { Icon } from './icon.tsx'
 import { RunAgentSheet } from './run-agent.tsx'
+import { isOpen } from './today-model.ts'
 import { decisionOf, type Decision } from './triage-model.ts'
 
 type Act = (path: string, body?: unknown) => Promise<boolean>
@@ -26,8 +27,6 @@ const DECISIONS: readonly { readonly what: Decision; readonly label: string; rea
   { what: 'discard', label: 'Discard', primary: false },
 ]
 
-/** A card that is still to do: Complete is offered for these, not for Done or Canceled. */
-const isOpen = (task: Task): boolean => task.status !== 'done' && task.status !== 'canceled'
 
 export function ViewActions({
   task,

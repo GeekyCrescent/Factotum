@@ -8,27 +8,38 @@
  */
 
 import type { BoardView, Status, Task } from '../types.ts'
-import { todayIn } from './model.ts'
+import { todayIn } from './day-model.ts'
 
 const OPEN: ReadonlySet<Status> = new Set<Status>(['backlog', 'todo', 'in_progress', 'blocked'])
+
+/**
+ * A card still to do: Backlog, Todo, In progress or Blocked. The one test of «open» for the lane, the
+ * focus (Complete, the timer, ticking subtasks) and the task view's actions.
+ */
+export function isOpen(task: Task): boolean {
+  return OPEN.has(task.status)
+}
 
 /**
  * Whether a card may be in Today. The single place the lane says who is in: phase 4 adds «and not
  * snoozed» HERE, once the field exists (crit. 3.1).
  */
 function belongs(task: Task): boolean {
-  return OPEN.has(task.status)
-}
-
-/** The day `at` fell on in `timeZone`, or `undefined` for a time that cannot be read. */
-function dayOfTime(at: string, timeZone: string): string | undefined {
-  const time = new Date(at)
-  return Number.isNaN(time.getTime()) ? undefined : todayIn(timeZone, time)
+  return isOpen(task)
 }
 
 /** Whether the last answer of What's next was asked today, in the board's zone: then Today deals it (crit. 3.2). */
 export function answeredToday(view: BoardView): boolean {
-  return view.next !== null && dayOfTime(view.next.at, view.timeZone) === view.today
+  return view.next !== null && todayIn(view.timeZone, new Date(view.next.at)) === view.today
+}
+
+/**
+ * The answer Today deals now, if any (crit. 1.9, 3.2): one of today, with cards to deal, and only while
+ * the lane is in view (`isActive`: no sheet over it, the tab not hidden). While it is not, nothing is
+ * claimed, so the hand is dealt once the lane is in view again.
+ */
+export function todayDealAt(view: BoardView, isActive: boolean, hasCards: boolean): string | undefined {
+  return isActive && hasCards && answeredToday(view) ? view.next?.at : undefined
 }
 
 function suggestedToday(view: BoardView): readonly string[] {

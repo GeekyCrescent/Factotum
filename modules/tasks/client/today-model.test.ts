@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { BoardView, NextResult, Task } from '../types.ts'
-import { answeredToday, todayLane } from './today-model.ts'
+import { answeredToday, isOpen, todayDealAt, todayLane } from './today-model.ts'
 
 const ZONE = 'Australia/Sydney'
 
@@ -109,4 +109,20 @@ test('crit. 3.2: only an answer of today is dealt in Today; one of yesterday, or
   assert.equal(answeredToday(view([], answer('2026-10-13T23:00:00.000Z', ['a']))), true)
   assert.equal(answeredToday(view([], answer('2026-10-12T23:00:00.000Z', ['a']))), false)
   assert.equal(answeredToday(view([], null)), false)
+})
+
+test('crit. 3.2: Today deals an answer of today only while it is in view and has cards', () => {
+  const at = '2026-10-13T23:00:00.000Z'
+  const answered = view([card('a')], answer(at, ['a']))
+  assert.equal(todayDealAt(answered, true, true), at)
+  assert.equal(todayDealAt(answered, false, true), undefined, 'under the sheet, or with the tab hidden, nothing is dealt')
+  assert.equal(todayDealAt(answered, true, false), undefined, 'no cards to deal')
+  assert.equal(todayDealAt(view([card('a')], answer('2026-10-12T23:00:00.000Z', ['a'])), true, true), undefined, 'yesterday')
+  assert.equal(todayDealAt(view([card('a')], null), true, true), undefined)
+})
+
+test('crit. 3.1: an open card is in Backlog, Todo, In progress or Blocked', () => {
+  const open = (status: Task['status']): boolean => isOpen(card('x', { status }))
+  assert.deepEqual(['backlog', 'todo', 'in_progress', 'blocked'].map((s) => open(s as Task['status'])), [true, true, true, true])
+  assert.deepEqual(['triage', 'done', 'canceled'].map((s) => open(s as Task['status'])), [false, false, false])
 })

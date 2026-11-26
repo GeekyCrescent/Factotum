@@ -57,6 +57,7 @@ import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
 import { TodayLane } from './today-lane.tsx'
+import { useTodayReturn } from './use-today-return.ts'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
@@ -124,6 +125,7 @@ export function Board({
   // A column's «+» points the capture at that column: until the field is left, Enter adds there by hand.
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const fromToday = useTodayReturn(focusing, navigate)
   // Not while a card's view or its focus is open: the capture is not on screen, and N belongs to the page.
   useCaptureKey(captureInput, wide && board.view !== undefined && openTask === undefined && focusing === undefined)
 
@@ -179,6 +181,7 @@ export function Board({
   // «Complete» in the view or the focus: back to the columns, and the card flies to Done from there (crit. 1.4).
   const complete = (task: Task): void => {
     if (task.status === 'triage' || task.status === 'done') return
+    if (focusing !== undefined) fromToday.completed()
     motion.after({ kind: 'complete', id: task.id, status: task.status })
     navigate('')
   }
@@ -227,7 +230,7 @@ export function Board({
         pendingTotal={pendingTotal}
         onMenu={openDrawer}
       />
-      <TodayLane view={view} focus={(id) => navigate(`focus/${encodeURIComponent(id)}`)} ask={() => navigate('next')} />
+      <TodayLane view={view} focus={fromToday.open} ask={() => navigate('next')} active={!asking && !closing} />
 
       {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
 

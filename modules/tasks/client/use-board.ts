@@ -17,11 +17,16 @@
  *
  * THE NEWEST READ WINS: every read takes a number, and an answer older than the last one applied is
  * dropped — a slow read started when the tab came back must not paint over the read after a move.
+ *
+ * AT THE BOARD'S MIDNIGHT it is read again (crit. 4.0): `view.today` is the daemon's, so a board left
+ * open overnight would keep yesterday. Every read schedules the next one a little after the midnight
+ * of `view.today` in `view.timeZone` (`day-model.ts`); the browser's clock only measures the wait.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { BoardView } from '../types.ts'
 import type { Api } from './contract.ts'
+import { untilNextDay } from './day-model.ts'
 import { messageOf } from './model.ts'
 import { resultOf, type SendResult } from './send-model.ts'
 
@@ -75,6 +80,15 @@ export function useBoard(api: Api): BoardState {
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [reload])
+
+  // Each read brings a new view, so a read before the daemon's midnight simply schedules the next.
+  useEffect(() => {
+    if (view === undefined) return
+    const wait = untilNextDay(view.today, view.timeZone, Date.now())
+    if (wait === undefined) return
+    const timer = setTimeout(() => void reload(), wait)
+    return () => clearTimeout(timer)
+  }, [view, reload])
 
   const send = useCallback(
     <T>(path: string, body?: Body): Promise<SendResult<T>> => {

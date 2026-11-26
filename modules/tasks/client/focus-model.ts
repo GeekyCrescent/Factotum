@@ -50,6 +50,21 @@ export function resume(state: FocusState, now: number): FocusState {
   return { ...state, since: now }
 }
 
+/** What the one button of the timer does at `now` (crit. 3.4). */
+export type FocusAction = 'pause' | 'resume' | 'restart'
+
+export function actionOf(state: FocusState, now: number): FocusAction {
+  if (remainingMs(state, now) === 0) return 'restart'
+  return isRunning(state) ? 'pause' : 'resume'
+}
+
+/** The button pressed at `now`: Pause, Resume, or — time up — a new countdown of the same length. */
+export function press(state: FocusState, now: number): FocusState {
+  const action = actionOf(state, now)
+  if (action === 'restart') return startFocus(now, state.durationMs)
+  return action === 'pause' ? pause(state, now) : resume(state, now)
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0')
 
 /** `mm:ss`, a part second rounded up: 00:00 shows only at the end. */
