@@ -5,6 +5,11 @@
  * answer in milliseconds (criterion 4 measured ~10 ms for 2 000 cards), and a board that only ever
  * shows the daemon's state cannot drift from it.
  *
+ * ONE NARROW EXCEPTION, AND IT HAS A NAME (design D1): a card in flight is hidden from the column it
+ * leaves (`use-motion-board.ts`), until the daemon confirmed the change AND its copy landed. Nothing
+ * else: no invented state is ever painted. `send` is what makes that possible — it hands back the
+ * `POST`'s answer, or the error's `status`, and resolves only after its own read of the board.
+ *
  * IN ORDER, ONE AT A TIME: two drops in a row are posted in a queue, so they cannot land the wrong way
  * round. A body can be a FUNCTION of the board, run when its turn comes: two quick ticks of subtasks
  * then each build on the card as the one before left it, instead of both on the card as it was at the
@@ -18,6 +23,9 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { BoardView } from '../types.ts'
 import type { Api } from './contract.ts'
 import { messageOf } from './model.ts'
+import { resultOf, type SendResult } from './send-model.ts'
+
+export type { SendResult } from './send-model.ts'
 
 export type Body = unknown | ((view: BoardView | undefined) => unknown)
 
@@ -26,7 +34,12 @@ export interface BoardState {
   readonly error: string | undefined
   readonly clearError: () => void
   readonly reload: () => Promise<void>
-  /** Posts, reads the board again, and resolves with whether the post went through. Never rejects. */
+  /**
+   * Posts, reads the board again, and resolves with the post's answer, or with the error's `status`
+   * (`0` when there was no answer). Same queue and same read as `act`. Never rejects.
+   */
+  readonly send: <T>(path: string, body?: Body) => Promise<SendResult<T>>
+  /** `send`, reduced to whether the post went through. Never rejects. */
   readonly act: (path: string, body?: Body) => Promise<boolean>
 }
 
@@ -59,19 +72,20 @@ export function useBoard(api: Api): BoardState {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [reload])
 
-  const act = useCallback(
-    (path: string, body?: Body): Promise<boolean> => {
-      const run = async (): Promise<boolean> => {
-        let sent = false
+  const send = useCallback(
+    <T>(path: string, body?: Body): Promise<SendResult<T>> => {
+      const run = async (): Promise<SendResult<T>> => {
+        let result: SendResult<T>
         try {
-          await api.post(path, typeof body === 'function' ? body(latest.current) : body)
+          const value = await api.post<T>(path, typeof body === 'function' ? body(latest.current) : body)
           setError(undefined)
-          sent = true
+          result = { ok: true, value }
         } catch (cause) {
-          setError(messageOf(cause))
+          result = resultOf(cause)
+          setError(result.message)
         }
         await reload()
-        return sent
+        return result
       }
       const next = queue.current.then(run, run)
       queue.current = next
@@ -80,8 +94,10 @@ export function useBoard(api: Api): BoardState {
     [api, reload],
   )
 
+  const act = useCallback((path: string, body?: Body): Promise<boolean> => send(path, body).then((r) => r.ok), [send])
+
   const clearError = useCallback(() => setError(undefined), [])
-  return { view, error, clearError, reload, act }
+  return { view, error, clearError, reload, send, act }
 }
 
 /** `true` from 900 px: six columns. Below, one column at a time with tabs (criterion 7). */
