@@ -3,9 +3,10 @@
  * edited in place (crit. 2.11). Pure: `use-board-keys.ts` reads the event and the DOM, this decides.
  *
  * A KEY IS NOT THE BOARD'S with meta, ctrl or alt held, inside a field (`input`, `textarea`, `select`,
- * a `contenteditable`), or while a sheet or a dialog is open. Enter on a button or a link is the
- * browser's click, so it is not a second «open». A letter reads the same in either case, as `N` does
- * (`useCaptureKey`, which keeps `N`).
+ * a `contenteditable`), on a widget with keys of its own (a menu, a menu item, a `role=button`, a
+ * tab, a `summary`, a `label`), or while a sheet or a dialog is open. Enter opens only with the focus
+ * on the page or inside a card; on a button or a link it is the browser's click, so it is not a second
+ * «open». A letter reads the same in either case, as `N` does (`useCaptureKey`, which keeps `N`).
  *
  * `step` STOPS AT THE ENDS: `j` on the last card stays there, it does not wrap to the first (a wrap
  * jumps the focus across the whole board with no warning). With nothing selected, `j` takes the first
@@ -36,6 +37,10 @@ export interface KeyTarget {
   readonly editable: boolean
   /** A sheet or a dialog is open. */
   readonly inDialog: boolean
+  /** The focus is a card (`[data-card]`) or inside one. */
+  readonly inCard: boolean
+  /** The focus is in a widget with keys of its own (see the top of the file). */
+  readonly inWidget: boolean
 }
 
 /** The limit of `packages/tasks/src/shape.ts` (`MAX_TITLE_CHARS`): a module imports only core. */
@@ -57,8 +62,8 @@ const PRIORITIES: Readonly<Record<string, Priority>> = { '0': 0, '1': 1, '2': 2,
 
 export function commandOf(key: string, mods: Mods, target: KeyTarget): Command | undefined {
   if (mods.meta || mods.ctrl || mods.alt) return undefined
-  if (target.editable || target.inDialog || FIELDS.has(target.tag)) return undefined
-  if (key === 'Enter') return CLICKABLE.has(target.tag) ? undefined : { kind: 'open' }
+  if (target.editable || target.inDialog || target.inWidget || FIELDS.has(target.tag)) return undefined
+  if (key === 'Enter') return CLICKABLE.has(target.tag) || !(target.inCard || target.tag === 'BODY') ? undefined : { kind: 'open' }
   const value = PRIORITIES[key]
   if (value !== undefined) return { kind: 'priority', value }
   return key.length === 1 ? LETTERS[key.toLowerCase()] : undefined
@@ -83,4 +88,30 @@ export function neighbourOf(order: readonly string[], id: string): string | unde
 export function renameOf(draft: string, current: string): string | undefined {
   const title = draft.trim().slice(0, MAX_TITLE_CHARS)
   return title === '' || title === current ? undefined : title
+}
+
+/** The `keyCode` a browser gives a key that an IME is composing. */
+const IME_KEY_CODE = 229
+
+/** Enter in the title's field sends it — not the Enter that ends an IME composition (crit. 2.11). */
+export function submitsTitle(key: string, isComposing: boolean, keyCode: number): boolean {
+  return key === 'Enter' && !isComposing && keyCode !== IME_KEY_CODE
+}
+
+export interface FocusCase {
+  readonly selected: boolean
+  readonly editing: boolean
+  /** The card was being edited until this change. */
+  readonly wasEditing: boolean
+  /** The focus is on the page (`body`) or inside the card: nobody else holds it. */
+  readonly focusFree: boolean
+}
+
+/**
+ * Whether the selected card takes the focus: when it becomes selected, yes (`j`/`k`); back from an
+ * edit, only if the focus is free — an edit left for another control must not steal it back.
+ */
+export function focusesCard(at: FocusCase): boolean {
+  if (!at.selected || at.editing) return false
+  return at.wasEditing ? at.focusFree : true
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task } from '../types.ts'
-import { popUndo, pushUndo, sendUndo, UNDO_DEPTH, undoOf, withoutUndo, type Stacked, type Undo } from './undo-model.ts'
+import { placedIn, popUndo, pushUndo, sendUndo, UNDO_DEPTH, undoOf, undoWhenDone, withoutUndo, type Stacked, type Undo } from './undo-model.ts'
 
 function card(id: string, over: Partial<Task> = {}): Task {
   return {
@@ -112,4 +112,37 @@ test('sendUndo: a move that fails sends no patch (crit. 2.5)', async () => {
 test('sendUndo: a patch that fails is a failed undo', async () => {
   const { send } = recorder(new Set(['tasks/a']))
   assert.equal(await sendUndo({ id: 'a', move: { status: 'todo' }, patch: { remindAt: 'R' } }, send), false)
+})
+
+// --- placedIn: a neighbour that has gone since (crit. 2.5) -------------------------------------
+
+test('placedIn: a neighbour still in the column keeps the place (crit. 2.5)', () => {
+  assert.deepEqual(placedIn({ status: 'todo', before: 'c' }, ['a', 'c']), { status: 'todo', before: 'c' })
+  assert.deepEqual(placedIn({ status: 'todo', after: 'a' }, ['a']), { status: 'todo', after: 'a' })
+})
+
+test('placedIn: a neighbour no longer in the column sends the card to its end, not a 400 (crit. 2.5)', () => {
+  assert.deepEqual(placedIn({ status: 'todo', before: 'c' }, ['a', 'b']), { status: 'todo' })
+  assert.deepEqual(placedIn({ status: 'blocked', after: 'a' }, []), { status: 'blocked' })
+})
+
+// --- undoWhenDone: only a Complete that went through is undone (crit. 2.5) ---------------------
+
+test('undoWhenDone: once the Complete went, the move goes with the column as it is then (crit. 2.5)', async () => {
+  const { sent, send } = recorder()
+  let read = 0
+  const columnOf = (status: string): readonly string[] => {
+    read += 1
+    assert.equal(status, 'todo')
+    return ['a']
+  }
+  assert.equal(await undoWhenDone(Promise.resolve(true), { id: 'b', move: { status: 'todo', before: 'gone' } }, columnOf, send), true)
+  assert.equal(read, 1)
+  assert.deepEqual(sent, [{ path: 'tasks/b/move', body: { status: 'todo' } }])
+})
+
+test('undoWhenDone: a Complete that failed is not undone: nothing is sent (crit. 2.5)', async () => {
+  const { sent, send } = recorder()
+  assert.equal(await undoWhenDone(Promise.resolve(false), undo('a'), () => [], send), false)
+  assert.deepEqual(sent, [])
 })

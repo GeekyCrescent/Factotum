@@ -7,6 +7,8 @@
  *   `up` is one of the directions.
  * - Let go with no axis decided is a tap (`onTap`).
  * - `onCross` once per gesture, the first time it passes the threshold in a direction that is on.
+ * - A new press while a gesture is still on (its `pointerup` never came) ends that one first, with
+ *   its `onCancel` if it had moved: the row is never left where the old finger put it.
  *
  * IT TOUCHES NO STYLE and renders nothing: the caller paints in `onMove`, on its own ref, with no
  * re-render. `touch-action: pan-y` on the row is the caller's too, in its CSS. The row's width is
@@ -121,7 +123,10 @@ export function useSwipe(options: SwipeOptions): { readonly onPointerDown: (even
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onCancel)
-    stop.current = end
+    stop.current = () => {
+      end()
+      if (g.axis !== undefined) latest.current.onCancel()
+    }
   }
 
   return { onPointerDown }

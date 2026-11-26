@@ -17,7 +17,11 @@
  *    shows in its place (crit. 1.6b, 1.6c). Escape, or a drop that sends nothing, flies it home.
  *  - REDUCED-MOTION (crit. 2.9): no copy and no gap — only the line, as before.
  *  - Near an edge of the board it scrolls, sideways and down, so a long column can be crossed.
- *  - Escape, or the browser taking the pointer back, cancels it.
+ *  - Escape, or the browser taking the pointer back, cancels it. The Escape is the drag's alone: read
+ *    on `window` in the capture phase and stopped there, so no view or sheet closes with it.
+ *  - A copy that cannot be made (`liftCopy` throws) leaves the drag of the line only, with no gap, and
+ *    is not tried again on the next move. A grip that cannot take the pointer still drags.
+ *  - ONE AT A TIME, landing included: a press on a grip while a copy lands is ignored.
  *
  * Where it lands is decided by `dropAt` in `model.ts`; this only measures the screen — ONCE, when the
  * drag starts, and then shifts those boxes by what the board and the page scrolled. Measuring every
@@ -95,6 +99,8 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
   const stop = useRef<(() => void) | undefined>(undefined)
   // Which drag the state belongs to: a landing that ends late must not clear a newer drag.
   const session = useRef(0)
+  // A copy is landing: no new drag until it lets go (the line and the gap are still the old drag's).
+  const landing = useRef(false)
   // The callback of the LATEST render: a read that lands mid-drag must not leave the drop computing
   // its neighbours from the columns of the render where the drag began.
   const dropped = useRef(onDrop)
@@ -105,10 +111,14 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
   const start = useCallback((id: string, event: PointerEvent): void => {
     const board = root.current
     // One drag at a time: a second finger on another grip is ignored.
-    if (board === null || event.button !== 0 || stop.current !== undefined) return
+    if (board === null || event.button !== 0 || stop.current !== undefined || landing.current) return
     event.preventDefault()
     const handle = event.currentTarget as HTMLElement
-    handle.setPointerCapture(event.pointerId)
+    try {
+      handle.setPointerCapture(event.pointerId)
+    } catch {
+      // The pointer is already gone: its `pointerup` (or none) ends the drag as any other.
+    }
     const page = pageScroller(board)
     // What scrolls sideways: the columns' strip when the board has one, else the board itself.
     const strip = board.querySelector<HTMLElement>('[data-scroll]') ?? board
@@ -119,7 +129,7 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
     // Under reduced-motion there is no copy and no gap: the drag of before (crit. 2.9).
     const card = isReducedMotion() ? null : handle.closest<HTMLElement>('[data-card]')
     const own = boxes.cards.find((c) => c.id === id)
-    const shift = card === null || own === undefined ? undefined : own.bottom - own.top
+    let shift = card === null || own === undefined ? undefined : own.bottom - own.top
     let at = { ...from }
     let current: Dragging | undefined
     let lifted: Lifted | undefined
@@ -164,8 +174,18 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
     const move = (moved: PointerEvent) => {
       at = { x: moved.clientX, y: moved.clientY }
       if (current === undefined && Math.hypot(at.x - from.x, at.y - from.y) < START_PX) return
-      if (current === undefined && card !== null) lifted = liftCopy(card)
+      if (current === undefined && card !== null) lifted = lift(card)
       locate()
+    }
+
+    /** The copy, or none: a copy that cannot be made leaves the line only, with no gap (once). */
+    const lift = (from: HTMLElement): Lifted | undefined => {
+      try {
+        return liftCopy(from)
+      } catch {
+        shift = undefined
+        return undefined
+      }
     }
 
     /** Where the card was, as the board and the page have scrolled since: the copy's way home. */
@@ -175,11 +195,13 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
       return { left: copy.box.left - dx, top: copy.box.top - (page.scrollTop - origin.top) }
     }
     const finish = () => {
+      landing.current = false
       if (session.current === token) setDragging(undefined)
     }
 
     /** With a copy: it lands on the line as the drop's flight, or flies home if nothing is sent. */
     const land = (copy: Lifted, drop: Drop | undefined) => {
+      landing.current = true
       let landed: () => void = () => undefined
       const down = new Promise<void>((resolve) => (landed = resolve))
       const target = drop === undefined || card === null ? undefined : lineTarget(board, card, copy, drop)
@@ -205,7 +227,7 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
       handle.removeEventListener('pointerup', up)
       handle.removeEventListener('pointercancel', cancel)
       handle.removeEventListener('lostpointercapture', cancel)
-      window.removeEventListener('keydown', key)
+      window.removeEventListener('keydown', key, true)
       const drop = commit ? current?.drop : undefined
       if (lifted !== undefined) return land(lifted, drop)
       setDragging(undefined)
@@ -214,7 +236,10 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
     const up = () => end(true)
     const cancel = () => end(false)
     const key = (pressed: KeyboardEvent) => {
-      if (pressed.key === 'Escape') end(false)
+      if (pressed.key !== 'Escape') return
+      pressed.preventDefault()
+      pressed.stopPropagation()
+      end(false)
     }
 
     stop.current = cancel
@@ -222,7 +247,7 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
     handle.addEventListener('pointerup', up)
     handle.addEventListener('pointercancel', cancel)
     handle.addEventListener('lostpointercapture', cancel)
-    window.addEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
     frame = requestAnimationFrame(scroll)
   }, [root])
 

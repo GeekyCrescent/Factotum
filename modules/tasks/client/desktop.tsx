@@ -57,7 +57,8 @@ export function DesktopBoard({
   }, [opened])
 
   return (
-    <div class="t-board" data-columns ref={rootRef}>
+    // Focusable but not a tab stop: the toast's Undo gives the focus back here (`use-board-keys.ts`).
+    <div class="t-board" data-columns ref={rootRef} tabIndex={-1}>
       <div class="t-scroll" data-scroll ref={strip}>
         {triage}
         {boardLayout(counts, opened).map(({ status, shape }) =>

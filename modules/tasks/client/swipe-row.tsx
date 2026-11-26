@@ -15,7 +15,8 @@
  * check show in opacity, in proportion to the way, with the same threshold and the same end.
  *
  * A TAP is the card's own button, untouched (and a keyboard's Enter with it); only the click that
- * ends a swipe is swallowed. `touch-action: pan-y` is in `swipe.css`: a vertical move is the scroll.
+ * ends a swipe that MOVED the face (`shown` not 0) is swallowed. Reduced-motion is read once, when the
+ * finger goes down, not on every move. `touch-action: pan-y` is in `swipe.css`: a vertical move is the scroll.
  */
 
 import { memo } from 'preact/compat'
@@ -55,18 +56,19 @@ export const SwipeRow = memo(function SwipeRow({
   const tick = useRef<SVGPathElement>(null)
   const width = useRef(0)
   const swiped = useRef(false)
+  const reduced = useRef(false)
   // Only an open card swipes (`swipe-row-model.ts`); in Done and Canceled the row does not move.
   const enabled = swipeOf(task.status)
 
   const paint = (dx: number, progress: number): void => {
     const [f, u, c, t] = [face.current, under.current, check.current, tick.current]
     if (f === null || u === null || c === null || t === null) return
-    swiped.current = true
     const shown = shownOf(dx, enabled)
+    if (shown !== 0) swiped.current = true
     const p = Math.min(progress, 1)
     u.dataset['side'] = shown < 0 ? 'left' : 'right'
     t.style.strokeDashoffset = String(1 - p)
-    if (isReducedMotion()) {
+    if (reduced.current) {
       u.style.opacity = String(shown === 0 ? 0 : p)
       c.style.opacity = String(p)
       return
@@ -87,7 +89,7 @@ export const SwipeRow = memo(function SwipeRow({
     c.style.opacity = ''
     t.style.strokeDashoffset = ''
     if (shade === 0) return
-    if (isReducedMotion()) {
+    if (reduced.current) {
       void fade(u, shade, 0, 'none').catch(() => undefined)
       return
     }
@@ -120,6 +122,7 @@ export const SwipeRow = memo(function SwipeRow({
 
   const down = (event: PointerEvent): void => {
     swiped.current = false
+    reduced.current = isReducedMotion()
     width.current = (event.currentTarget as HTMLElement).getBoundingClientRect().width
     swipe.onPointerDown(event)
   }

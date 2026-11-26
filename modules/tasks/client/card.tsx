@@ -7,7 +7,10 @@
  * The project is a dot, never a coloured stripe down the side (direccion-visual, «Bordes»).
  *
  * ON THE DESK (design D5, crit. 2.10, 2.11) a card can be SELECTED by `j`/`k` (`use-board-keys.ts`):
- * it takes `tabIndex=0`, the focus and `t-selected`, whose ring is the focus ring. EDITING, its title is
+ * it takes the focus, `aria-current` and `t-selected`, whose ring is the focus ring. It takes
+ * `tabIndex=-1`, NOT 0: focusable from `j`/`k`, but not a second tab stop — the card's own button stays
+ * its one stop in the Tab order. Back from an edit it takes the focus again only if nobody else holds
+ * it (`focusesCard`): an edit left by pressing another control leaves the focus there. EDITING, its title is
  * an `<input>` (`card-title.tsx`), and the card's opener is a plain `div`: a field inside a button
  * would click it.
  */
@@ -21,6 +24,7 @@ import { liveDrag, shiftStyleOf, type Dragging } from './drag-model.ts'
 import type { Source } from './flight-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
+import { focusesCard } from './keys-model.ts'
 import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
 import { easing, MS } from './motion.ts'
 import type { CardKeys } from './use-board-keys.ts'
@@ -98,9 +102,14 @@ export const Card = memo(function Card({
   readonly onCancel?: () => void
 }) {
   const item = useRef<HTMLLIElement>(null)
-  // The selected card takes the focus; back from an edit, too, so `j` goes on from it.
+  // The selected card takes the focus; back from an edit, only if it is free (see the top of the file).
+  const wasEditing = useRef(false)
   useEffect(() => {
-    if (selected && !editing) item.current?.focus()
+    const el = item.current
+    const active = document.activeElement
+    const focusFree = active === null || active === document.body || (el !== null && el.contains(active))
+    if (focusesCard({ selected, editing, wasEditing: wasEditing.current, focusFree })) el?.focus()
+    wasEditing.current = editing
   }, [selected, editing])
   const onClick = useTitleClick(task.id, open, edit)
   const overdue = isOverdue(task, today)
@@ -168,7 +177,7 @@ export const Card = memo(function Card({
       class={className}
       data-card={task.id}
       data-status={task.status}
-      {...(selected ? { tabIndex: 0 } : {})}
+      {...(selected ? { tabIndex: -1, 'aria-current': 'true' } : {})}
       {...(shift === undefined ? {} : { style: shift })}
     >
       {body}

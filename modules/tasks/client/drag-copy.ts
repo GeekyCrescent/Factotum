@@ -34,8 +34,14 @@ const INTO_OPACITY = 0.2
 export function liftCopy(card: HTMLElement): Lifted {
   const box = card.getBoundingClientRect()
   const copy = flyerOf(card)
-  copy.classList.add('t-lift')
-  copy.animate([{ boxShadow: shadow('--shadow') }, { boxShadow: shadow('--shadow-lift') }], { duration: MS.lift, easing: easing('--ease-out') })
+  try {
+    copy.classList.add('t-lift')
+    copy.animate([{ boxShadow: shadow('--shadow') }, { boxShadow: shadow('--shadow-lift') }], { duration: MS.lift, easing: easing('--ease-out') })
+  } catch (cause) {
+    // A copy half made is not left on `body`: the drag goes on without one (`drag.ts`).
+    copy.remove()
+    throw cause
+  }
   return { copy, box, since: performance.now() }
 }
 

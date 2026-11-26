@@ -6,11 +6,11 @@
 
 import type { Direction } from '../../shared/swipe/swipe-model.ts'
 import type { Status } from '../types.ts'
+import { isOpen } from './status-model.ts'
 
 const TO_DONE: ReadonlySet<Direction> = new Set(['right'])
 const NOTHING: ReadonlySet<Direction> = new Set()
-const OPEN: ReadonlySet<Status> = new Set(['backlog', 'todo', 'in_progress', 'blocked'])
 
 export function swipeOf(status: Status): ReadonlySet<Direction> {
-  return OPEN.has(status) ? TO_DONE : NOTHING
+  return isOpen(status) ? TO_DONE : NOTHING
 }

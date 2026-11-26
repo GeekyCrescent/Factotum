@@ -45,10 +45,11 @@ import {
   type PendingEffect,
   type Source,
 } from './flight-model.ts'
-import type { Task } from '../types.ts'
+import type { Status, Task } from '../types.ts'
 import { columnsOf, type Column } from './model.ts'
 import { FLIGHT_GUARD_MS, flyerOf } from './motion.ts'
 import { resultOf } from './send-model.ts'
+import { isOpen } from './status-model.ts'
 import { undoOf } from './undo-model.ts'
 import { useWide, type BoardState, type Body, type SendResult } from './use-board.ts'
 import { useUndo, type Undoing } from './use-undo.ts'
@@ -196,20 +197,23 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
     [flyFrom, sendAndConfirm],
   )
 
-  const undoing = useUndo(board.send)
-  const { push, drop } = undoing
+  // A column's ids as the board has them now: where an undo's neighbour is looked up (`placedIn`).
+  const columnOf = useCallback((status: Status): readonly string[] => {
+    const view = latest.current.board.view
+    return view === undefined || status === 'triage' ? [] : columnsOf(view.tasks)[status].map((t) => t.id)
+  }, [])
+  const undoing = useUndo(board.send, columnOf)
+  const { push } = undoing
   const complete = useCallback(
     (task: Task, face: HTMLElement): void => {
-      if (task.status === 'triage' || task.status === 'done') return
+      // Only an open card (`status-model.ts`): Triage, Done and Canceled have nothing to complete.
+      if (!isOpen(task.status)) return
       // Its place among ALL the cards of its column, not only the ones a filter shows.
-      const view = latest.current.board.view
-      const column = view === undefined ? [task.id] : columnsOf(view.tasks)[task.status].map((t) => t.id)
-      const seq = push(undoOf(task, column))
-      void fly(task.id, task.status, face, toDone(latest.current.wide), movePath(task.id), COMPLETE).then((sent) => {
-        if (!sent.ok) drop(seq)
-      })
+      const column = latest.current.board.view === undefined ? [task.id] : columnOf(task.status)
+      const sent = fly(task.id, task.status, face, toDone(latest.current.wide), movePath(task.id), COMPLETE).then((s) => s.ok)
+      push(undoOf(task, column), task.title, sent)
     },
-    [fly, push, drop],
+    [fly, push, columnOf],
   )
 
   const waiting = useRef<readonly Waiting[]>([])

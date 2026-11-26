@@ -163,7 +163,7 @@ export function Board({
     if (flight === undefined) return board.act(move.path, move.body)
     return motion.flyFrom(id, move.from, flight.copy, flight.animate, move.path, move.body)
   })
-  const keys = useBoardKeys({ enabled: onBoard && !asking, root, tasks: shown, selected, select: setSelected, open, act: board.act, complete: motion.complete, undo: motion.undoing.undo })
+  const keys = useBoardKeys({ enabled: onBoard && !asking, paused: dragging !== undefined, root, tasks: shown, selected, select: setSelected, open, act: board.act, complete: motion.complete, undo: motion.undoing.undo })
 
   if (view === undefined) {
     const retry = (): void => {
@@ -285,7 +285,7 @@ export function Board({
           complete={motion.complete}
         />
       )}
-      <Toast seq={motion.undoing.toast?.seq} message="Done" action="Undo" onAction={motion.undoing.undo} onHide={motion.undoing.hide} />
+      <Toast seq={motion.undoing.toast?.seq} message={`Done: ${motion.undoing.toast?.title ?? ''}`} action="Undo" onAction={keys.undoFromToast} onHide={motion.undoing.hide} />
 
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />

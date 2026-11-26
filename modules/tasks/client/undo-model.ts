@@ -77,3 +77,26 @@ export async function sendUndo(undo: Undo, send: UndoSend): Promise<boolean> {
   if (undo.patch === undefined) return true
   return (await send(path, undo.patch)).ok
 }
+
+/**
+ * The move as the column is NOW (`column`: its ids, the card not in it): a neighbour that has gone
+ * since — completed, moved, deleted — would be a 400, so the card goes to the end of the column.
+ */
+export function placedIn(move: UndoMove, column: readonly string[]): UndoMove {
+  const neighbour = move.before ?? move.after
+  return neighbour === undefined || column.includes(neighbour) ? move : { status: move.status }
+}
+
+/**
+ * The undo of a Complete, once that Complete is known (`completed`): one that failed is not undone,
+ * nothing is sent. The column is read when it goes, not when the undo was asked for.
+ */
+export async function undoWhenDone(
+  completed: Promise<boolean>,
+  undo: Undo,
+  columnOf: (status: Status) => readonly string[],
+  send: UndoSend,
+): Promise<boolean> {
+  if (!(await completed)) return false
+  return sendUndo({ ...undo, move: placedIn(undo.move, columnOf(undo.move.status)) }, send)
+}

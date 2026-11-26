@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commandOf, MAX_TITLE_CHARS, neighbourOf, renameOf, step, type KeyTarget, type Mods } from './keys-model.ts'
+import { commandOf, focusesCard, MAX_TITLE_CHARS, neighbourOf, renameOf, step, submitsTitle, type KeyTarget, type Mods } from './keys-model.ts'
 
 const NONE: Mods = { meta: false, ctrl: false, alt: false }
-const BOARD: KeyTarget = { tag: 'LI', editable: false, inDialog: false }
+const BOARD: KeyTarget = { tag: 'LI', editable: false, inDialog: false, inCard: true, inWidget: false }
+const PAGE: KeyTarget = { tag: 'BODY', editable: false, inDialog: false, inCard: false, inWidget: false }
 
 // --- commandOf: each key (crit. 2.10) ---------------------------------------------------------
 
@@ -65,6 +66,57 @@ test('commandOf: Enter on a button or a link is the browser\'s click, not a seco
   assert.equal(commandOf('Enter', NONE, { ...BOARD, tag: 'A' }), undefined)
   // The letters still work with the focus on a button (the card's own, a column's «+»).
   assert.deepEqual(commandOf('x', NONE, { ...BOARD, tag: 'BUTTON' }), { kind: 'complete' })
+})
+
+test('commandOf: Enter opens only with the focus on the page or inside a card (crit. 2.10)', () => {
+  assert.deepEqual(commandOf('Enter', NONE, PAGE), { kind: 'open' })
+  assert.deepEqual(commandOf('Enter', NONE, BOARD), { kind: 'open' })
+  // On a column's heading, a rail, the toolbar: not the selected card's to open.
+  assert.equal(commandOf('Enter', NONE, { ...PAGE, tag: 'DIV' }), undefined)
+  assert.equal(commandOf('Enter', NONE, { ...PAGE, tag: 'SECTION' }), undefined)
+  // The letters still work there.
+  assert.deepEqual(commandOf('j', NONE, { ...PAGE, tag: 'DIV' }), { kind: 'select', step: 1 })
+})
+
+test('commandOf: none on a menu, a menu item, a role=button, a tab, a summary or a label (crit. 2.10)', () => {
+  for (const key of ['j', 'k', 'x', '0', 'e', 'Enter', 's', 'z']) {
+    assert.equal(commandOf(key, NONE, { ...PAGE, tag: 'DIV', inWidget: true }), undefined, key)
+    assert.equal(commandOf(key, NONE, { ...BOARD, inWidget: true }), undefined, key)
+  }
+})
+
+// --- submitsTitle: Enter in the field, but not while an IME composes (crit. 2.11) --------------
+
+test('submitsTitle: Enter sends the title (crit. 2.11)', () => {
+  assert.equal(submitsTitle('Enter', false, 13), true)
+})
+
+test('submitsTitle: an Enter that ends an IME composition sends nothing (crit. 2.11)', () => {
+  assert.equal(submitsTitle('Enter', true, 13), false)
+  assert.equal(submitsTitle('Enter', false, 229), false)
+  assert.equal(submitsTitle('Process', false, 229), false)
+})
+
+test('submitsTitle: any other key sends nothing', () => {
+  assert.equal(submitsTitle('a', false, 65), false)
+  assert.equal(submitsTitle('Escape', false, 27), false)
+})
+
+// --- focusesCard: when the selected card takes the focus (crit. 2.10, 2.11) -------------------
+
+test('focusesCard: a card that becomes selected takes the focus (crit. 2.10)', () => {
+  assert.equal(focusesCard({ selected: true, editing: false, wasEditing: false, focusFree: false }), true)
+})
+
+test('focusesCard: not while it is edited, nor when it is not selected', () => {
+  assert.equal(focusesCard({ selected: true, editing: true, wasEditing: false, focusFree: true }), false)
+  assert.equal(focusesCard({ selected: false, editing: false, wasEditing: true, focusFree: true }), false)
+})
+
+test('focusesCard: back from an edit, only if the focus is free (on the page or in the card) (crit. 2.11)', () => {
+  assert.equal(focusesCard({ selected: true, editing: false, wasEditing: true, focusFree: true }), true)
+  // The edit ended because the owner pressed another control: the focus stays there.
+  assert.equal(focusesCard({ selected: true, editing: false, wasEditing: true, focusFree: false }), false)
 })
 
 // --- step: the selection in the order (crit. 2.10) ---------------------------------------------
