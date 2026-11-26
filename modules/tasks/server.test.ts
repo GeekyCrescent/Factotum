@@ -37,9 +37,8 @@ const VIEW: BoardView = {
   needsClose: false,
   tasks: [CARD],
   triage: 0,
-  areas: [],
-  labels: [],
-  projects: [],
+  areas: [], labels: [], projects: [],
+  today: '2026-10-14', next: null,
 }
 
 const CLOSED: ClosedCycle = { id: '2026-W41', closedAt: 'b', done: [], canceled: [], carried: [] }
