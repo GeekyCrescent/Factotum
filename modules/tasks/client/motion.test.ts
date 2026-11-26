@@ -95,7 +95,9 @@ async function everyCall(): Promise<readonly Call[]> {
   await motion.fade(faded as unknown as Element, 1, 0)
   await motion.landFrom(landed as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
   await motion.flipTo(flipped as unknown as HTMLElement, target as unknown as Element, 'Todo', motion.MS.accept)
-  return [card, tab, faded, landed, flipped].flatMap((el) => el.calls)
+  const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
+  await motion.dealCards(hand as unknown as readonly Element[])
+  return [card, tab, faded, landed, flipped, ...hand].flatMap((el) => el.calls)
 }
 
 beforeEach(() => {
@@ -109,7 +111,7 @@ afterEach(() => {
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 5, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 8, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
@@ -285,4 +287,32 @@ test('flipTo with reduced-motion: no back face and no turn, only a fade of 150 m
   await motion.flipTo(card as unknown as HTMLElement, new FakeElement() as unknown as Element, 'Todo', motion.MS.accept)
   assert.equal(card.children.length, 0)
   assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 1 }, { opacity: 0 }], options: { duration: 150, fill: 'forwards' } }])
+})
+
+test('dealCards: each card falls as a card of a hand, in 240 ms, 50 ms after the one before (crit. 1.9)', async () => {
+  fake({ reduce: false, linear: true })
+  const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
+  await motion.dealCards(hand as unknown as readonly Element[])
+  const frames = [
+    { transform: 'translateY(-28px) rotate(-6deg)', opacity: 0 },
+    { transform: 'none', opacity: 1 },
+  ]
+  hand.forEach((card, i) => {
+    // Held at the first frame until its turn comes, so no card shows before it falls.
+    assert.deepEqual(card.calls, [{ keyframes: frames, options: { duration: 240, delay: i * 50, easing: SPRING, fill: 'backwards' } }])
+  })
+})
+
+test('dealCards with reduced-motion: every card only fades in, at once, in 150 ms or less (crit. 1.10)', async () => {
+  fake({ reduce: true, linear: true })
+  const hand = Array.from({ length: 7 }, () => new FakeElement())
+  await motion.dealCards(hand as unknown as readonly Element[])
+  for (const card of hand) {
+    assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'forwards' } }])
+  }
+})
+
+test('dealCards with no cards does nothing, and resolves', async () => {
+  fake({ reduce: false, linear: true })
+  await motion.dealCards([])
 })

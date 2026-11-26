@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { NextStatus, Task } from '../types.ts'
-import { askedAt, nextRows, nextStage } from './next-model.ts'
+import { askedAt, isNewAnswer, nextRows, nextStage, shouldAsk } from './next-model.ts'
 
 function card(id: string, over: Partial<Task> = {}): Task {
   return {
@@ -68,4 +68,23 @@ test('nextStage: never asked, thinking, failed, or an answer', () => {
   // A failure after an answer still shows the answer, with the failure above it.
   assert.equal(nextStage({ ...IDLE, last, error: 'boom' }), 'answer')
   assert.equal(nextStage({ running: true, last, error: null }), 'thinking')
+})
+
+test('isNewAnswer: the board is read again once, when an answer appears or changes since the last read (D7, crit. 3.3)', () => {
+  // Nothing read yet: the first read is where the board stands, not a run that ended.
+  assert.equal(isNewAnswer(undefined, '2026-11-27T01:00:00.000Z'), false)
+  assert.equal(isNewAnswer(null, '2026-11-27T01:00:00.000Z'), true, 'the first answer ever, after a run')
+  assert.equal(isNewAnswer('2026-11-27T01:00:00.000Z', '2026-11-27T02:00:00.000Z'), true, 'Ask again ended')
+  assert.equal(isNewAnswer('2026-11-27T01:00:00.000Z', '2026-11-27T01:00:00.000Z'), false, 'a poll of the same answer')
+  assert.equal(isNewAnswer('2026-11-27T01:00:00.000Z', null), false)
+  assert.equal(isNewAnswer(null, null), false)
+})
+
+test('shouldAsk: on opening, ask only when nothing is running and there is no answer from today (criterion 40)', () => {
+  const at = '2026-10-14T23:12:00.000Z' // Thursday 15, 10:12 in Sydney
+  const last = { at, items: [], note: '' }
+  assert.equal(shouldAsk(IDLE, 'Australia/Sydney', '2026-10-15'), true)
+  assert.equal(shouldAsk({ ...IDLE, last }, 'Australia/Sydney', '2026-10-15'), false)
+  assert.equal(shouldAsk({ ...IDLE, last }, 'Australia/Sydney', '2026-10-16'), true, 'an answer from yesterday')
+  assert.equal(shouldAsk({ ...IDLE, running: true }, 'Australia/Sydney', '2026-10-15'), false, 'a run already going: wait for it')
 })

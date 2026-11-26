@@ -181,3 +181,23 @@ export function flipTo(card: HTMLElement, target: Element, backLabel: string, ms
   for (const face of [front, back]) face.animate(dim, options)
   return run(card.animate(turn, options))
 }
+
+/** Where a card of the hand starts: a little above its place, tilted, as the mockup deals it. */
+const HAND_FROM = 'translateY(-28px) rotate(-6deg)'
+
+/**
+ * A new answer of «What's next?» (crit. 1.9): each card falls into its place as a card of a hand,
+ * `MS.handStagger` after the one before. Each is held at its first frame until its turn, so none shows
+ * early. Under reduce they all fade in at once: a stagger would stretch past `REDUCED_FADE_MS`.
+ */
+export async function dealCards(cards: readonly Element[]): Promise<void> {
+  if (isReducedMotion()) {
+    await Promise.all(cards.map((card) => fade(card, 0, 1)))
+    return
+  }
+  const frames = [{ transform: HAND_FROM, opacity: 0 }, { transform: 'none', opacity: 1 }]
+  const curve = easing('--ease-spring')
+  await Promise.all(
+    cards.map((card, i) => run(card.animate(frames, { duration: MS.hand, delay: i * MS.handStagger, easing: curve, fill: 'backwards' }))),
+  )
+}

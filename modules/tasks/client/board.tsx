@@ -57,6 +57,7 @@ import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
+import { useNext } from './use-next.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
 export function Board({
@@ -73,6 +74,9 @@ export function Board({
   // The microphone: the sessions module's dictation on the host serving the app (criterion 25).
   const dictation = peerModule('sessions', undefined)
   const board = useBoard(api)
+  // What's next lives here, not in its sheet: a run goes on after the sheet closes, and when it ends
+  // the board is read again once (design D7). Mounting it reads nothing; the sheet's `begin` does.
+  const next = useNext(api, () => void board.reload())
   const { edge, hostProjects } = useBoardEdge(props)
   const wideNow = useWide()
   // On a wide screen Triage is the first column of the board, so its cards are read here too — and
@@ -279,7 +283,7 @@ export function Board({
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />
       ) : null}
-      {asking ? <NextSheet api={api} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
+      {asking ? <NextSheet next={next} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>
   )
