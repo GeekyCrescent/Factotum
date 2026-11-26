@@ -103,3 +103,40 @@ FACTOTUM_TASKS_NOW_OFFSET_DAYS=7 factotum start --env dev
 It moves only the `tasks` module's clock — cycles, reminders and the date the AI resolves against —
 by whole days, from −366 to 366. It is read **only with `--env dev`**; in prod it is ignored, with a
 warning in the log.
+
+## 8. The board, and how it moves
+
+**The bar.** One bar for both widths: the cycle, a pill with **N overdue** (it opens the oldest overdue
+card, switching the phone to its tab first), **What's next?**, the Triage chip on the phone, and the
+filter.
+
+**A card is a page.** Tapping a card opens `/m/tasks/<id>` *in place of* the columns, not over them:
+the title, its properties in a list (column, priority, due date, reminder, estimate, area, labels,
+project), subtasks, notes, sessions, and **Complete** and **Run agent** at the foot. A Triage card
+opens the same view with its three decisions instead (Accept to Todo, Accept to Backlog, Discard); it
+is never moved, because the daemon refuses a move out of Triage. From `/m/tasks/triage` the view says
+«‹ Triage»; from the board, «‹ Board». A push still opens the card by that link.
+
+**Animate, then confirm.** The board shows what the daemon has, and does not guess (see the header
+of `client/use-board.ts`). There is exactly one exception: **a card in flight is hidden**. Completing
+a card, capturing one or accepting one from Triage starts the animation and the request *together*;
+the card's copy flies, the original is hidden from every list, and it shows again only when the daemon
+has answered **and** the copy has landed — so there are never two cards, and a read that arrives
+mid-flight cannot show the old state. If the request fails, the card comes back to its place with the
+error. After ten seconds it shows again whatever happens.
+
+- **Complete** flies the card in an arc to Done — the Done tab on the phone, the Done rail on a wide
+  screen — in 240 ms on the phone and 400 ms on a wide screen; the cards below close the gap with a
+  spring, and Done pulses and counts one more. If the card is not on screen (another tab, a filter),
+  the phone switches tab first; if it is still not there three frames later, it is sent without
+  animation. Complete is never lost.
+- **Capture** with **+** drops the card into its column; with **Enter** it drops into Triage (on the
+  phone, it flies to the Triage chip).
+- **Accept** flips the card from its Triage face to its Todo or Backlog face and lowers it to where it
+  goes. The accepted card does not come back to the Triage list even for an instant: its flight lets go
+  only once `GET /triage` no longer has it.
+- **What's next?** deals its cards into the sheet like a hand, 50 ms apart, once per new answer.
+
+The durations and curves are in one place, `client/motion.ts`, and the visual exception that allows a
+spring, two shadows and 400 ms on this board alone is written in the design direction. **With reduced
+motion** nothing moves: every one of these is a fade of 150 ms or less, with the same outcome.
