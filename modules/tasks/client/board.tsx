@@ -12,13 +12,16 @@
  *
  * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3).
  *
+ * MOTION (design D1): `useMotionBoard` hides a card in flight from its column; «Move to… Done» in the
+ * sheet closes it and the card flies to Done once the columns are back (`after`).
+ *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
  */
 
 import { useCallback, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
-import { TopBar } from './bar.tsx'
+import { BoardLoading, StillOpen } from './board-notices.tsx'
 import { ColumnList } from './card.tsx'
 import { QuickCapture, useCaptureKey, type Target } from './capture.tsx'
 import { CloseCycle } from './close-cycle.tsx'
@@ -29,6 +32,7 @@ import { NextSheet } from './next.tsx'
 import { TriageCards, TriageColumn } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
+import { completeOf } from './flight-model.ts'
 import { BoardHeader } from './header.tsx'
 import {
   columnsOf,
@@ -49,6 +53,7 @@ import { ErrorNotice } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskSheet } from './task-sheet.tsx'
 import { useBoard, useWide } from './use-board.ts'
+import { useMotionBoard } from './use-motion-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
 export function Board({
@@ -98,6 +103,11 @@ export function Board({
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useCaptureKey(captureInput, wide && board.view !== undefined)
+  const motion = useMotionBoard(board, {
+    ...(wide ? {} : { phone: { tab, setTab } }),
+    // Triage has a list of its own: a flight from it is confirmed once that list was read again.
+    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve()),
+  })
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)
@@ -136,33 +146,11 @@ export function Board({
   })
 
   if (view === undefined) {
-    return (
-      <>
-        <TopBar pendingTotal={pendingTotal} onMenu={openDrawer}>
-          <div class="title">
-            <h1>Tasks</h1>
-          </div>
-        </TopBar>
-        <div class="t-screen t-pad">
-          {board.error === undefined ? (
-            <div class="t-loading dim-3" role="status">
-              Loading the board…
-            </div>
-          ) : (
-            <ErrorNotice
-              message={board.error}
-              action={{
-                label: 'Try again',
-                run: () => {
-                  board.clearError()
-                  void board.reload()
-                },
-              }}
-            />
-          )}
-        </div>
-      </>
-    )
+    const retry = (): void => {
+      board.clearError()
+      void board.reload()
+    }
+    return <BoardLoading error={board.error} retry={retry} pendingTotal={pendingTotal} onMenu={openDrawer} />
   }
 
   const closing = view.needsClose && !closeLater && openTask === undefined && !asking
@@ -172,6 +160,15 @@ export function Board({
   const openLate = (task: Task): void => {
     if (!wide && task.status !== 'triage') setTab(task.status)
     open(task.id)
+  }
+  // «Move to… Done» in the sheet is a Complete: the sheet closes and the card flies (C7; D5 moves it).
+  const sheetAct = (path: string, body?: unknown): Promise<boolean> => {
+    const id = completeOf(path, body)
+    const card = id === undefined ? undefined : view.tasks.find((task) => task.id === id)
+    if (card === undefined || card.status === 'triage' || card.status === 'done') return actAll(path, body)
+    motion.after({ kind: 'complete', id: card.id, status: card.status })
+    navigate('')
+    return Promise.resolve(true)
   }
 
   return (
@@ -191,17 +188,7 @@ export function Board({
         onMenu={openDrawer}
       />
 
-      {view.needsClose && closeLater ? (
-        <div class="notice ask t-pad-x" role="status">
-          <div class="head">{view.openCycle.slice(5)} is still open</div>
-          <p>Close it to start {view.currentCycle.slice(5)}. Cards added now go to {view.openCycle.slice(5)}.</p>
-          <div class="acts">
-            <button type="button" class="btn sm" onClick={() => setCloseLater(false)}>
-              Close {view.openCycle.slice(5)}
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
 
       {/* The column's own read can fail too: one notice for both, and Dismiss clears both. */}
       {(board.error ?? (triageOn ? triage.error : undefined)) === undefined ? null : (
@@ -237,7 +224,9 @@ export function Board({
             columns={columns}
             opened={opened}
             toggle={toggle}
-            list={(status) => <ColumnList status={status} cards={columns[status]} today={today} open={open} dragging={dragging} grip={start} />}
+            list={(status) => (
+              <ColumnList status={status} cards={columns[status]} today={today} open={open} dragging={dragging} grip={start} isHidden={motion.isHidden} />
+            )}
             addTo={addTo}
             dropOn={dragging?.drop?.status}
             rootRef={root}
@@ -263,7 +252,17 @@ export function Board({
           </p>
         </>
       ) : (
-        <PhoneBoard tab={tab} setTab={setTab} columns={columns} today={today} open={open} add={add} capture={capture} dictation={dictation} />
+        <PhoneBoard
+          tab={tab}
+          setTab={setTab}
+          columns={columns}
+          today={today}
+          open={open}
+          add={add}
+          capture={capture}
+          dictation={dictation}
+          isHidden={motion.isHidden}
+        />
       )}
 
       {filtering && !wide ? (
@@ -277,7 +276,7 @@ export function Board({
           // With the cards of Triage in it, so one opened from the column is live and can be edited.
           view={triageTasks === undefined ? view : { ...view, tasks: [...view.tasks, ...triageTasks] }}
           today={today}
-          act={actAll}
+          act={sheetAct}
           error={board.error}
           onClose={() => navigate('')}
           edge={edge}

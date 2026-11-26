@@ -5,7 +5,8 @@
  * dropping on the Done rail finishes a card without opening it.
  *
  * Only the columns scroll sideways (`data-scroll`), and only when even the folded board does not fit;
- * the pinned rails stay where they are.
+ * the pinned rails stay where they are. The whole board carries `data-columns`: where `after()` looks
+ * for a card to fly, and the Done pin is where a Complete lands (design D1).
  */
 
 import type { ComponentChildren, RefObject } from 'preact'
@@ -56,7 +57,7 @@ export function DesktopBoard({
   }, [opened])
 
   return (
-    <div class="t-board" ref={rootRef}>
+    <div class="t-board" data-columns ref={rootRef}>
       <div class="t-scroll" data-scroll ref={strip}>
         {triage}
         {boardLayout(counts, opened).map(({ status, shape }) =>

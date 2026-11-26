@@ -12,8 +12,23 @@
   background: var(--t-page);
 }
 
+/*
+ * The fixed copy of a card in flight (design D1), on `body`, out of `.t-screen`: it names the card's
+ * colour itself, sits over the board's bars and columns, and never takes a tap.
+ */
+.t-flyer {
+  --t-card: var(--bg);
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  list-style: none;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
 @media (prefers-color-scheme: dark) {
-  .t-screen {
+  .t-screen,
+  .t-flyer {
     --t-page: var(--bg);
     --t-card: var(--surface-2);
   }

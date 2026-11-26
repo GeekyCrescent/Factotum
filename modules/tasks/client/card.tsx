@@ -7,11 +7,14 @@
  * The project is a dot, never a coloured stripe down the side (direccion-visual, «Bordes»).
  */
 
+import { useRef } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import type { Dragging } from './drag.ts'
+import type { Source } from './flight-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
 import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
+import { useFlip } from './use-flip.ts'
 
 /** A project keeps one of the six project hues, chosen by its name so it is the same on every screen. */
 export function hueOf(siteId: string): number {
@@ -99,15 +102,17 @@ export function Card({
 
 /**
  * One column's cards, in order, with the drop line where a dragged card would land. The dragged card
- * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards.
+ * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards. A card in
+ * flight is not drawn (design D1), and the others spring into its gap (`use-flip`).
  */
 export function ColumnList({
   status,
-  cards,
+  cards: all,
   today,
   open,
   dragging,
   grip,
+  isHidden,
 }: {
   readonly status: Column
   readonly cards: readonly Task[]
@@ -116,7 +121,12 @@ export function ColumnList({
   readonly dragging: Dragging | undefined
   /** Only on the desktop: where a drag starts. */
   readonly grip?: (id: string, event: PointerEvent) => void
+  /** A card in flight from this column (`use-motion-board.ts`). */
+  readonly isHidden: (id: string, source: Source) => boolean
 }) {
+  const cards = all.filter((task) => !isHidden(task.id, status))
+  const list = useRef<HTMLUListElement>(null)
+  useFlip(list, cards.map((task) => task.id).join(' '))
   const drop = dragging?.drop?.status === status ? dragging.drop.index : undefined
   const others = cards.filter((task) => task.id !== dragging?.id)
   const items = cards.map((task) => (
@@ -126,7 +136,7 @@ export function ColumnList({
   const at = anchor === undefined ? items.length : cards.indexOf(anchor)
   const shown = drop === undefined ? items : [...items.slice(0, at), <li key="drop" class="t-drop-line" aria-hidden="true" />, ...items.slice(at)]
   return (
-    <ul class="t-list" aria-label={labelOf(status)}>
+    <ul class="t-list" ref={list} aria-label={labelOf(status)}>
       {shown}
       {cards.length === 0 && drop === undefined ? <li class="t-empty dim-2">No cards in {labelOf(status)}.</li> : null}
     </ul>

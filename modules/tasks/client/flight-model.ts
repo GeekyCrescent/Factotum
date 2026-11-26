@@ -14,7 +14,7 @@
  * it go, nor show the card again (crit. 1.6). Every function returns a new list.
  */
 
-import type { Column } from './model.ts'
+import { safeDecode, type Column } from './model.ts'
 import { FLIGHT_GUARD_MS } from './motion.ts'
 
 /** Where the card leaves from: a column of the board, or the Triage list (not in `BoardView.tasks`). */
@@ -63,8 +63,14 @@ export function expire(flights: readonly Flight[], now: number): readonly Flight
   return flights.filter((f) => now - f.since <= FLIGHT_GUARD_MS)
 }
 
-export function isHidden(flights: readonly Flight[], id: string, source: Source): boolean {
-  return flights.some((f) => f.id === id && f.source === source)
+/**
+ * Hidden from EVERY list while it flies, not only the one it leaves (tasks §M, C7): a read that lands
+ * mid-flight already puts the card in its destination (an open Done, the Todo an accepted card goes
+ * to), and showing it there while the copy is still in the air is two cards (crit. 1.6c, 1.8). The
+ * `source` names the list asking, and is kept so every caller says where it paints.
+ */
+export function isHidden(flights: readonly Flight[], id: string, _source: Source): boolean {
+  return flights.some((f) => f.id === id)
 }
 
 // --- after(): an effect for the first frame the board is in view again --------------------------
@@ -101,4 +107,19 @@ export function stepOf(effect: PendingEffect, mounted: boolean, tab: Column | un
 /** Whether a Complete is still to go out: the redirect to the review waits for it (crit. 5.1). */
 export function hasPendingEffects(pending: readonly PendingEffect[]): boolean {
   return pending.length > 0
+}
+
+const MOVE_PATH = /^tasks\/([^/]+)\/move$/
+
+/**
+ * The card a change completes, when it is exactly the sheet's «Move to… Done» (`{ status: 'done' }`,
+ * no place): that one goes through `after()` and flies (C7, until the view's Complete, block D). A
+ * move with a place, a body built later, or any other path is not one, and goes as it does today.
+ */
+export function completeOf(path: string, body: unknown): string | undefined {
+  const match = MOVE_PATH.exec(path)
+  if (match?.[1] === undefined || typeof body !== 'object' || body === null) return undefined
+  const keys = Object.keys(body)
+  if (keys.length !== 1 || (body as { status?: unknown }).status !== 'done') return undefined
+  return safeDecode(match[1])
 }
