@@ -13,6 +13,7 @@
  */
 
 export const DEALT_SHEET = 'factotum.tasks.dealt.sheet'
+export const DEALT_TODAY = 'factotum.tasks.dealt.today'
 
 export interface DealStore {
   readonly getItem: (key: string) => string | null

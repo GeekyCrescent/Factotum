@@ -10,7 +10,8 @@
  * PHONE: `phone-board.tsx` — tabs with the count of each column, one column at a time, and the capture
  * fixed at the bottom. The filters are a sheet behind the funnel in the bar.
  *
- * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3).
+ * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3). Under it,
+ * Today (`today-lane.tsx`, D7), painted from the same read.
  *
  * THE TASK VIEW (`<id>`, design D4) is drawn INSTEAD of the columns, with `<Board>` still mounted (D9).
  * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in the view goes back to the
@@ -45,7 +46,6 @@ import {
   matches,
   neighbours,
   overdueOf,
-  todayIn,
   weekLine,
   weekOf,
   type Column,
@@ -55,6 +55,7 @@ import {
 import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
+import { TodayLane } from './today-lane.tsx'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
@@ -131,7 +132,7 @@ export function Board({
   const view = board.view
   const shown = view === undefined ? [] : view.tasks.filter((task) => matches(task, filter))
   const columns = columnsOf(shown)
-  const today = view === undefined ? '' : todayIn(view.timeZone)
+  const today = view?.today ?? ''
 
   const open = useCallback((id: string) => navigate(encodeURIComponent(id)), [navigate])
   const idOf = (sent: SendResult<Task>): string | undefined => (sent.ok ? sent.value.id : undefined)
@@ -223,6 +224,7 @@ export function Board({
         pendingTotal={pendingTotal}
         onMenu={openDrawer}
       />
+      <TodayLane view={view} focus={(id) => navigate(`focus/${encodeURIComponent(id)}`)} ask={() => navigate('next')} />
 
       {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
 
