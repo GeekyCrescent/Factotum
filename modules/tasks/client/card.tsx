@@ -7,6 +7,7 @@
  * The project is a dot, never a coloured stripe down the side (direccion-visual, «Bordes»).
  */
 
+import type { ComponentChild, RefObject } from 'preact'
 import { memo } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import type { Task } from '../types.ts'
@@ -57,6 +58,7 @@ export const Card = memo(function Card({
   open,
   grip,
   dragged,
+  faceRef,
 }: {
   readonly task: Task
   readonly today: string
@@ -64,14 +66,19 @@ export const Card = memo(function Card({
   /** Only on the desktop: where a drag starts. */
   readonly grip?: (id: string, event: PointerEvent) => void
   readonly dragged: boolean
+  /**
+   * Only inside a `SwipeRow`: the card is its moving face, a `div` with `data-card-face`, and the row is
+   * the `<li data-card>` that `use-flip` and `cardIn` find.
+   */
+  readonly faceRef?: RefObject<HTMLDivElement>
 }) {
   const overdue = isOverdue(task, today)
   // Due today reads in --ask, overdue in --err: they stand out without a border or a fill (design D3).
   const dueClass = overdue ? 't-overdue' : task.due === today ? 't-due-today' : undefined
   const finished = task.status === 'done' || task.status === 'canceled'
   const classes = ['t-card', dragged ? 't-dragged' : '', finished ? 't-finished' : '', grip === undefined ? '' : 't-has-grip']
-  return (
-    <li class={classes.filter((c) => c !== '').join(' ')} data-card={task.id} data-status={task.status}>
+  const body = (
+    <>
       <button type="button" class="t-card-open" onClick={() => open(task.id)}>
         <span class="t-card-title">{task.title}</span>
         <span class="t-card-meta">
@@ -101,6 +108,19 @@ export const Card = memo(function Card({
           <Icon name="dots-six-vertical" size={16} />
         </button>
       )}
+    </>
+  )
+  const className = classes.filter((c) => c !== '').join(' ')
+  if (faceRef !== undefined) {
+    return (
+      <div ref={faceRef} class={className} data-card-face>
+        {body}
+      </div>
+    )
+  }
+  return (
+    <li class={className} data-card={task.id} data-status={task.status}>
+      {body}
     </li>
   )
 })
@@ -119,6 +139,7 @@ export function ColumnList({
   dragging,
   grip,
   isHidden,
+  row,
 }: {
   readonly status: Column
   readonly cards: readonly Task[]
@@ -129,15 +150,21 @@ export function ColumnList({
   readonly grip?: (id: string, event: PointerEvent) => void
   /** A card in flight from this column (`use-motion-board.ts`). */
   readonly isHidden: (id: string, source: Source) => boolean
+  /** Only on the phone: each card in its `SwipeRow` (keyed by the task's id). */
+  readonly row?: (task: Task) => ComponentChild
 }) {
   const cards = all.filter((task) => !isHidden(task.id, status))
   const list = useRef<HTMLUListElement>(null)
   useFlip(list, cards.map((task) => task.id).join(' '))
   const drop = dragging?.drop?.status === status ? dragging.drop.index : undefined
   const others = cards.filter((task) => task.id !== dragging?.id)
-  const items = cards.map((task) => (
-    <Card key={task.id} task={task} today={today} open={open} dragged={task.id === dragging?.id} {...(grip === undefined ? {} : { grip })} />
-  ))
+  const items = cards.map((task) =>
+    row !== undefined ? (
+      row(task)
+    ) : (
+      <Card key={task.id} task={task} today={today} open={open} dragged={task.id === dragging?.id} {...(grip === undefined ? {} : { grip })} />
+    ),
+  )
   const anchor = drop === undefined ? undefined : others[drop]
   const at = anchor === undefined ? items.length : cards.indexOf(anchor)
   const shown = drop === undefined ? items : [...items.slice(0, at), <li key="drop" class="t-drop-line" aria-hidden="true" />, ...items.slice(at)]

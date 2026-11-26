@@ -21,6 +21,9 @@
  * of `<Board>` with one pending runs `stepOf` and counts, whatever the body paints; a frame is a rAF or,
  * if none comes in `FRAME_FALLBACK_MS` (a throttled tab), a timer. A hidden tab, or a `<Board>` already
  * gone, sends with no animation, so a Complete is never lost.
+ *
+ * `complete(task, face)`: a swipe to Done (crit. 2.1). The same flight as a Complete from the view, and
+ * the Complete goes on the stack of Deshacer (`use-undo.ts`, crit. 2.5); a send that fails leaves it.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -42,10 +45,13 @@ import {
   type PendingEffect,
   type Source,
 } from './flight-model.ts'
-import type { Column } from './model.ts'
+import type { Task } from '../types.ts'
+import { columnsOf, type Column } from './model.ts'
 import { FLIGHT_GUARD_MS, flyerOf } from './motion.ts'
 import { resultOf } from './send-model.ts'
+import { undoOf } from './undo-model.ts'
 import { useWide, type BoardState, type Body, type SendResult } from './use-board.ts'
+import { useUndo, type Undoing } from './use-undo.ts'
 
 export interface MotionOptions {
   /** Only on the board's phone layout: so `after()` can switch to the card's tab. */
@@ -70,6 +76,10 @@ export interface MotionBoard {
   readonly after: (effect: PendingEffect) => void
   /** A Complete is still to go out: the redirect to the review waits for it (crit. 5.1). */
   readonly hasPending: boolean
+  /** A swipe to Done (crit. 2.1): `face` flies to Done, and the Complete goes on the undo stack (2.5). */
+  readonly complete: (task: Task, face: HTMLElement) => void
+  /** The last Completes, newest last, and the notice of the newest (crit. 2.5). */
+  readonly undoing: Undoing
 }
 
 /** One flight's copy and guard; `token` tells it from a later flight of the same card. */
@@ -176,6 +186,22 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
     [end, step, sendAndConfirm],
   )
 
+  const undoing = useUndo(board.send)
+  const { push, drop } = undoing
+  const complete = useCallback(
+    (task: Task, face: HTMLElement): void => {
+      if (task.status === 'triage' || task.status === 'done') return
+      // Its place among ALL the cards of its column, not only the ones a filter shows.
+      const view = latest.current.board.view
+      const column = view === undefined ? [task.id] : columnsOf(view.tasks)[task.status].map((t) => t.id)
+      const seq = push(undoOf(task, column))
+      void fly(task.id, task.status, face, toDone(latest.current.wide), movePath(task.id), COMPLETE).then((sent) => {
+        if (!sent.ok) drop(seq)
+      })
+    },
+    [fly, push, drop],
+  )
+
   const waiting = useRef<readonly Waiting[]>([])
   const frame = useRef<Frame | undefined>(undefined)
   const tickRef = useRef<() => void>(() => undefined)
@@ -259,5 +285,5 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
   const painted = useMemo(() => flights, [key])
   const isHidden = useCallback((id: string, source: Source): boolean => hiddenIn(painted, id, source), [painted])
   const inFlight = useCallback((source: Source): boolean => inFlightFrom(painted, source), [painted])
-  return { isHidden, inFlight, fly, after, hasPending: hasPendingEffects(pending) }
+  return { isHidden, inFlight, fly, after, hasPending: hasPendingEffects(pending), complete, undoing }
 }

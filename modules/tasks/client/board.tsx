@@ -58,6 +58,8 @@ import { TaskView } from './task-view.tsx'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
+import { useUndoKey } from './use-undo.ts'
+import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
 export function Board({
@@ -122,6 +124,7 @@ export function Board({
   const root = useRef<HTMLDivElement>(null)
   // Not while a card's view is open: the capture is not on screen, and N belongs to the page.
   useCaptureKey(captureInput, wide && board.view !== undefined && openTask === undefined)
+  useUndoKey(motion.undoing.undo, wide && board.view !== undefined && openTask === undefined)
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)
@@ -278,8 +281,10 @@ export function Board({
           dictation={dictation}
           isHidden={motion.isHidden}
           land={land}
+          complete={motion.complete}
         />
       )}
+      <Toast seq={motion.undoing.toast?.seq} message="Done" action="Undo" onAction={motion.undoing.undo} onHide={motion.undoing.hide} />
 
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />

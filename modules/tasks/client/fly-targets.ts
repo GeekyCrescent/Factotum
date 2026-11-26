@@ -19,8 +19,10 @@ import type { Animate, MotionBoard } from './use-motion-board.ts'
 /** Sub-pixel slack for «the tab is inside its strip»: widths never meet exactly. */
 const EDGE_SLACK_PX = 1
 
+/** The card that flies: in a phone's `SwipeRow`, its face (`data-card-face`), not the row under it. */
 export function cardIn(id: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[data-columns] [data-card="${CSS.escape(id)}"]`)
+  const row = document.querySelector<HTMLElement>(`[data-columns] [data-card="${CSS.escape(id)}"]`)
+  return row?.querySelector<HTMLElement>(':scope > [data-card-face]') ?? row
 }
 
 /** Whether a tab shows inside the strip that scrolls it sideways. */
