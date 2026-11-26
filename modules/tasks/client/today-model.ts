@@ -9,14 +9,12 @@
 
 import type { BoardView, Task } from '../types.ts'
 import { todayIn } from './day-model.ts'
+import { isSnoozed } from './snooze-model.ts'
 import { isOpen } from './status-model.ts'
 
-/**
- * Whether a card may be in Today. The single place the lane says who is in: phase 4 adds «and not
- * snoozed» HERE, once the field exists (crit. 3.1).
- */
-function belongs(task: Task): boolean {
-  return isOpen(task.status)
+/** Whether a card may be in Today: open and not snoozed (crit. 3.1, 4.2). The single place that says who is in. */
+function belongs(task: Task, today: string): boolean {
+  return isOpen(task.status) && !isSnoozed(task, today)
 }
 
 /** Whether the last answer of What's next was asked today, in the board's zone: then Today deals it (crit. 3.2). */
@@ -41,9 +39,9 @@ export function todayLane(view: BoardView): readonly Task[] {
   const byId = new Map(view.tasks.map((task) => [task.id, task]))
   const suggested = suggestedToday(view).flatMap((id) => {
     const task = byId.get(id)
-    return task === undefined || !belongs(task) ? [] : [task]
+    return task === undefined || !belongs(task, view.today) ? [] : [task]
   })
-  const due = view.tasks.filter((task) => task.due === view.today && belongs(task))
+  const due = view.tasks.filter((task) => task.due === view.today && belongs(task, view.today))
   // Once each, where it first came: the answer's place wins over the due date's.
   const seen = new Set<string>()
   return [...suggested, ...due].filter((task) => {

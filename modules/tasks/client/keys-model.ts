@@ -21,7 +21,7 @@ export type Command =
   | { readonly kind: 'priority'; readonly value: Priority }
   | { readonly kind: 'edit' }
   | { readonly kind: 'open' }
-  /** Given now; the board ignores it until snoozing exists (phase 4). */
+  /** Opens the snooze sheet for the selected card (crit. 4.1). */
   | { readonly kind: 'snooze' }
   | { readonly kind: 'undo' }
 

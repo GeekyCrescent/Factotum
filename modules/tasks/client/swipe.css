@@ -1,6 +1,6 @@
 /*
  * The phone's swipe row (`swipe-row.tsx`, design D5): the card's face over a background in `--ok`
- * (right, Done) or `--ask-bg` (left, phase 4), with a check in `--on-ok` that draws itself. Tokens by
+ * (right, Done) or `--ask-bg` (left, the snooze), with a check in `--on-ok` that draws itself. Tokens by
  * name only. No duration here: the spring back and its fade are WAAPI, timed in `motion.ts`.
  */
 
@@ -30,7 +30,7 @@
   background: var(--ask-bg);
 }
 
-/* The check is Done's: the left side, when it comes, has its own mark. */
+/* The check is Done's: the left side shows only its colour. */
 .t-swipe-under[data-side='left'] .t-swipe-check {
   visibility: hidden;
 }

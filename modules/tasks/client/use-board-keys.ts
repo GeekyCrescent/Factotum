@@ -18,7 +18,9 @@
  * - `0`–`4` send `POST tasks/<id>` with `{ priority }`, only if it changes. `Enter` opens the view.
  * - `e` (or a double click on the title, `card-title.tsx`) edits the title in place; `rename` sends
  *   `{ title }`, already trimmed and checked by `renameOf`.
- * - `z` undoes the last Complete (it was `useUndoKey` of block G). `s` is ignored until phase 4.
+ * - `z` undoes the last Complete (it was `useUndoKey` of block G).
+ * - `s` opens the snooze sheet for the selected card, if it is open (crit. 4.1); with the sheet up,
+ *   no key is the board's (`inDialog`).
  * - `undoFromToast`: the toast's Undo button, which then gives the focus to the selected card, or to
  *   the board, and not to `body` (the button goes with the toast).
  */
@@ -43,6 +45,8 @@ export interface BoardKeysInput {
   readonly open: (id: string) => void
   readonly act: (path: string, body?: Body) => Promise<boolean>
   readonly complete: (task: Task, face: HTMLElement) => void
+  /** Opens the snooze sheet for a card (`use-snooze.ts`). */
+  readonly snooze: (task: Task) => void
   readonly undo: () => boolean
 }
 
@@ -89,7 +93,7 @@ export function useBoardKeys(input: BoardKeysInput): BoardKeys {
 
   /** A command on the selected card, if it is still on the board. Whether it ran. */
   const run = useCallback((command: Command, order: readonly string[]): boolean => {
-    const { tasks, selected, open, complete } = latest.current
+    const { tasks, selected, open, complete, snooze } = latest.current
     const task = selected === undefined || !order.includes(selected) ? undefined : tasks.find((t) => t.id === selected)
     if (task === undefined) return false
     if (command.kind === 'open') open(task.id)
@@ -103,6 +107,9 @@ export function useBoardKeys(input: BoardKeysInput): BoardKeys {
       if (face === null) return false
       select(neighbourOf(order, task.id))
       complete(task, face)
+    } else if (command.kind === 'snooze') {
+      if (!isOpen(task.status)) return false
+      snooze(task)
     } else return false
     return true
   }, [select, act])
@@ -114,7 +121,7 @@ export function useBoardKeys(input: BoardKeysInput): BoardKeys {
       const mods = { meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey }
       const command = commandOf(event.key, mods, targetOf(event))
       // Held down, only `j`/`k` repeat: a held `x` must not complete a run of cards.
-      if (command === undefined || command.kind === 'snooze' || (event.repeat && command.kind !== 'select')) return
+      if (command === undefined || (event.repeat && command.kind !== 'select')) return
       if (ran(command)) event.preventDefault()
     }
     const ran = (command: Command): boolean => {

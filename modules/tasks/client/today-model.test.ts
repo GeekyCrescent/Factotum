@@ -127,3 +127,14 @@ test('crit. 3.1: an open card is in Backlog, Todo, In progress or Blocked', () =
   assert.deepEqual(['backlog', 'todo', 'in_progress', 'blocked'].map((s) => open(s as Task['status'])), [true, true, true, true])
   assert.deepEqual(['triage', 'done', 'canceled'].map((s) => open(s as Task['status'])), [false, false, false])
 })
+
+test('crit. 4.2: a snoozed card is not in Today, suggested or due; one back today, or with no key, is', () => {
+  const tasks = [
+    card('later', { snoozedUntil: '2026-10-15' }),
+    card('dueLater', { due: '2026-10-14', snoozedUntil: '2026-10-20' }),
+    card('back', { snoozedUntil: '2026-10-14' }),
+    card('plain'),
+  ]
+  const lane = todayLane(view(tasks, answer('2026-10-13T23:00:00.000Z', ['later', 'back', 'plain'])))
+  assert.deepEqual(ids(lane), ['back', 'plain'])
+})

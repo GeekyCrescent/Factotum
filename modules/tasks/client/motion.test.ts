@@ -110,9 +110,11 @@ async function everyCall(): Promise<readonly Call[]> {
   await motion.fade(faded as unknown as Element, 1, 0, 'none')
   await motion.landFrom(landed as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
   await motion.flipTo(flipped as unknown as HTMLElement, target as unknown as Element, 'Todo', motion.MS.accept)
+  const sunk = new FakeElement()
+  await motion.sink(sunk as unknown as Element, motion.MS.snooze)
   const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
   await motion.dealCards(hand as unknown as readonly Element[])
-  return [card, tab, faded, landed, flipped, ...hand].flatMap((el) => el.calls)
+  return [card, tab, faded, landed, flipped, sunk, ...hand].flatMap((el) => el.calls)
 }
 
 beforeEach(() => {
@@ -126,7 +128,7 @@ afterEach(() => {
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 8, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 9, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
@@ -350,6 +352,15 @@ test('flipTo with reduced-motion: no back face and no turn, only a fade of 150 m
   await motion.flipTo(card as unknown as HTMLElement, new FakeElement() as unknown as Element, 'Todo', motion.MS.accept)
   assert.equal(card.children.length, 0)
   assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 1 }, { opacity: 0 }], options: { duration: 150, fill: 'forwards' } }])
+})
+
+test('sink: a snoozed card sinks — scale 0.96 and opacity 0 in 200 ms — held at its end (crit. 4.2)', async () => {
+  fake({ reduce: false, linear: true })
+  const copy = new FakeElement()
+  await motion.sink(copy as unknown as Element, motion.MS.snooze)
+  assert.deepEqual(copy.calls, [
+    { keyframes: [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.96)', opacity: 0 }], options: { duration: 200, easing: OUT, fill: 'forwards' } },
+  ])
 })
 
 test('dealCards: each card falls as a card of a hand, in 240 ms, 50 ms after the one before (crit. 1.9)', async () => {

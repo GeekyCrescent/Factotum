@@ -31,9 +31,11 @@ export interface DeskInput {
   readonly open: (id: string) => void
   readonly act: (path: string, body?: Body) => Promise<boolean>
   readonly motion: MotionBoard
+  /** `s`: the snooze sheet for the selected card (`use-snooze.ts`). */
+  readonly snooze: (task: Task) => void
 }
 
-export function useDesk({ enabled, root, shown, columns, open, act, motion }: DeskInput) {
+export function useDesk({ enabled, root, shown, columns, open, act, motion, snooze }: DeskInput) {
   const [selected, setSelected] = useState<string | undefined>(undefined)
   const { dragging, start } = useBoardDrag(root, (id, drop, flight) => {
     const move = moveOf(shown, columns, id, drop)
@@ -51,6 +53,7 @@ export function useDesk({ enabled, root, shown, columns, open, act, motion }: De
     open,
     act,
     complete: motion.complete,
+    snooze,
     undo: motion.undoing.undo,
   })
   return { dragging, start, keys }

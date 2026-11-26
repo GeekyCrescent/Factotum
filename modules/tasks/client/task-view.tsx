@@ -210,7 +210,7 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, onF
       {readOnly ? null : (
         <div class="t-view-foot">
           {changes === 0 ? (
-            <ViewActions task={task} act={act} edge={edge} onComplete={onComplete} {...(onFocus === undefined ? {} : { onFocus })} onDecided={back.go} />
+            <ViewActions task={task} today={today} act={act} edge={edge} onComplete={onComplete} {...(onFocus === undefined ? {} : { onFocus })} onDecided={back.go} onSnoozed={back.go} />
           ) : (
             <>
               <span class="t-changes num">{changes === 1 ? '1 change' : `${changes} changes`}</span>

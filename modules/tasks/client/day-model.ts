@@ -24,6 +24,25 @@ const SKIP_STEP_MS = 15 * MINUTE_MS
 const SKIP_STEPS = 8
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
+const DAY_MS = 24 * HOUR_MS
+
+/**
+ * CALENDAR DAYS, the one conversion of the client: a `YYYY-MM-DD` read as a date with no zone (UTC
+ * arithmetic on the date itself), so no zone and no summer-time change can move it.
+ */
+export function dayNumber(date: string): number {
+  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / DAY_MS
+}
+
+/** 0 for Sunday to 6 for Saturday. */
+export function weekdayOf(date: string): number {
+  return new Date(dayNumber(date) * DAY_MS).getUTCDay()
+}
+
+/** The calendar day `days` after `date`. */
+export function plusDays(date: string, days: number): string {
+  return new Date((dayNumber(date) + days) * DAY_MS).toISOString().slice(0, 10)
+}
 
 const formats = new Map<string, Intl.DateTimeFormat | null>()
 

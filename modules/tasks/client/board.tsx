@@ -1,23 +1,20 @@
 /**
- * The board (design D11, redesign A). The module draws its own bar (`ownsTopBar`): the cycle and how
- * the week is going — days left, how much is done, and what is overdue — are the first line of the
- * screen, not a heading under the shell's «Tasks».
+ * The board (design D11, redesign A). It draws its own bar (`ownsTopBar`; `header.tsx`, the same for both
+ * widths): the cycle, days left, how much is done and the «N overdue» pill (D3). Under it, Today
+ * (`today-lane.tsx`, D7), painted from the same read.
  *
- * DESKTOP (≥ 900 px): a toolbar with the capture (`N` focuses it) and the filters, then the board of
- * `desktop.tsx`. `use-desk.ts` holds its hands: the selection and the shortcuts (j/k/x/0–4/e/Enter/z),
- * and the drag of a card by its grip to another column and place (criterion 7), Done and Canceled rails
- * included.
- *
- * PHONE: `phone-board.tsx` — tabs with the count of each column, one column at a time, and the capture
- * fixed at the bottom. The filters are a sheet behind the funnel in the bar.
- *
- * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3). Under it,
- * Today (`today-lane.tsx`, D7), painted from the same read.
+ * DESKTOP (≥ 900 px): a toolbar with the capture (`N` focuses it) and the filters, then `desktop.tsx`.
+ * `use-desk.ts` holds its hands: the selection, the shortcuts (j/k/x/s/0–4/e/Enter/z) and the drag by
+ * the grip to another column and place (criterion 7), Done and Canceled rails included.
+ * PHONE: `phone-board.tsx` — tabs with each column's count, one column at a time, the capture fixed at
+ * the bottom; the filters are a sheet behind the funnel in the bar.
  *
  * THE TASK VIEW (`<id>`, D4) and FOCUS (`focus/<id>`, D7) are drawn INSTEAD of the columns, `<Board>` still mounted (D9).
- * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in either goes back to the
- * columns and the card flies to Done once they are there (`after`). A capture lands from the field
- * (`land-capture.ts`, crit. 1.7); a card accepted from the Triage column turns towards its column (1.8).
+ * MOTION (D1): `useMotionBoard` hides a card in flight; «Complete» in either goes back to the columns and
+ * the card flies to Done from there (`after`). A capture lands from the field (`land-capture.ts`, 1.7);
+ * a card accepted from the Triage column turns towards its column (1.8).
+ * SNOOZED CARDS (D6) are taken out FIRST (`visible`): columns, their counts, overdue and the order of
+ * `j`/`k` never see them, and Today leaves them out itself. The sheet is `use-snooze.ts`'s (crit. 4.1).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
@@ -60,6 +57,9 @@ import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
 import { useDesk } from './use-desk.ts'
+import { visible } from './snooze-model.ts'
+import { SnoozeSheet } from './snooze-sheet.tsx'
+import { useSnooze } from './use-snooze.ts'
 import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
@@ -136,7 +136,7 @@ export function Board({
   }
 
   const view = board.view
-  const shown = view === undefined ? [] : view.tasks.filter((task) => matches(task, filter))
+  const shown = view === undefined ? [] : visible(view.tasks, view.today).filter((task) => matches(task, filter))
   const columns = columnsOf(shown)
   const today = view?.today ?? ''
 
@@ -155,7 +155,8 @@ export function Board({
     captureInput.current?.focus()
   }
 
-  const { dragging, start, keys } = useDesk({ enabled: onBoard && !asking, root, shown, columns, open, act: board.act, motion })
+  const snooze = useSnooze(motion.fly, board.act)
+  const { dragging, start, keys } = useDesk({ enabled: onBoard && !asking && snooze.task === undefined, root, shown, columns, open, act: board.act, motion, snooze: snooze.begin })
 
   if (view === undefined) {
     const retry = (): void => {
@@ -166,7 +167,7 @@ export function Board({
   }
 
   const closing = view.needsClose && !closeLater && !asking
-  const late = overdueOf(view.tasks, today)
+  const late = overdueOf(visible(view.tasks, today), today)
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
   // On the phone the card's tab comes first, as the overdue strip did: going back shows it.
   const openLate = (task: Task): void => {
@@ -282,6 +283,7 @@ export function Board({
           isHidden={motion.isHidden}
           land={land}
           complete={motion.complete}
+          snooze={snooze.begin}
         />
       )}
       <Toast seq={motion.undoing.toast?.seq} message={`Done: ${motion.undoing.toast?.title ?? ''}`} action="Undo" onAction={keys.undoFromToast} onHide={motion.undoing.hide} />
@@ -289,6 +291,7 @@ export function Board({
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />
       ) : null}
+      {snooze.task === undefined ? null : <SnoozeSheet title={snooze.task.title} today={today} onPick={snooze.pick} onClose={snooze.close} />}
       {asking ? <NextSheet next={next} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>

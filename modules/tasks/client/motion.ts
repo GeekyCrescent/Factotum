@@ -129,6 +129,16 @@ export function flyArc(card: Element, target: Element, ms: number): Promise<void
   return run(card.animate(frames, { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' }))
 }
 
+/**
+ * A snoozed card sinks out of its column (crit. 4.2): it shrinks to `SNOOZE_SCALE` as it fades. It is
+ * the flight's copy, so it is held at its end until it is removed; under reduce, the fade alone.
+ */
+export function sink(card: Element, ms: number): Promise<void> {
+  if (isReducedMotion()) return fade(card, 1, 0, 'forwards')
+  const frames = [{ transform: 'scale(1)', opacity: 1 }, { transform: `scale(${SNOOZE_SCALE})`, opacity: 0 }]
+  return run(card.animate(frames, { duration: ms, easing: easing('--ease-out'), fill: 'forwards' }))
+}
+
 /** A shadow token as the current theme has it: read on every call, the theme can change. */
 export function shadow(name: '--shadow' | '--shadow-lift'): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()

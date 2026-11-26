@@ -3,13 +3,14 @@
  *
  * The row is the `<li data-card>` that `use-flip` and `cardIn` find; the card is its moving face
  * (`data-card-face`), over a background in `--ok` with a check in `--on-ok` that draws itself as the
- * finger goes (`stroke-dashoffset`). Left would show `--ask-bg`, but it stays OFF until phase 4 (2.4).
+ * finger goes (`stroke-dashoffset`). Left shows `--ask-bg` (2.4).
  *
  * WHILE IT MOVES, nothing re-renders: `onMove` paints the face's `translateX(rubber(dx))` and `t-lift`
  * on refs. Crossing the threshold pulses the check and taps the phone once (`navigator.vibrate`).
  * LET GO past the threshold to the right, the face flies to Done — the same flight as the view's
  * Complete (`use-motion-board.ts:complete`). Before it, the face springs back (`--ease-spring`,
- * `MS.back`) and nothing is sent (2.2).
+ * `MS.back`) and nothing is sent (2.2). Past it to the LEFT, the face springs back the same way and
+ * the snooze sheet opens (`snooze`, crit. 4.1): the card sinks only once a day is picked.
  *
  * REDUCED-MOTION (2.6): `base.css` cancels any transform, so there is none; the background and the
  * check show in opacity, in proportion to the way, with the same threshold and the same end.
@@ -43,12 +44,15 @@ export const SwipeRow = memo(function SwipeRow({
   today,
   open,
   complete,
+  snooze,
 }: {
   readonly task: Task
   readonly today: string
   readonly open: (id: string) => void
   /** `use-motion-board.ts:complete`: stable, so the row stays a `memo`. */
   readonly complete: (task: Task, face: HTMLElement) => void
+  /** `use-snooze.ts:begin`: opens the snooze sheet; stable too. */
+  readonly snooze: (task: Task) => void
 }) {
   const face = useRef<HTMLDivElement>(null)
   const under = useRef<HTMLDivElement>(null)
@@ -109,6 +113,10 @@ export const SwipeRow = memo(function SwipeRow({
     },
     onCommit: (direction) => {
       const f = face.current
+      if (direction === 'left') {
+        back()
+        return snooze(task)
+      }
       if (direction !== 'right' || f === null) return back()
       // The copy is made from the face as it is now; the row is hidden on the next render.
       complete(task, f)

@@ -7,6 +7,7 @@
  */
 
 import type { CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
+import { dayNumber, weekdayOf } from './day-model.ts'
 
 export type Column = Exclude<Status, 'triage'>
 
@@ -122,16 +123,10 @@ export function cycleTitle(id: CycleId, range: CycleRange): string {
 // --- The week at a glance: the header of the board (redesign A) -----------------------------
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const DAY_MS = 86_400_000
-
-/** Days since the epoch of a `YYYY-MM-DD`, read as a calendar date (no zone involved). */
-function dayNumber(date: string): number {
-  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / DAY_MS
-}
 
 /** «Wed 14». */
 export function dayOf(date: string): string {
-  const weekday = WEEKDAYS[new Date(dayNumber(date) * DAY_MS).getUTCDay()] ?? ''
+  const weekday = WEEKDAYS[weekdayOf(date)] ?? ''
   return `${weekday} ${Number(date.slice(8, 10))}`
 }
 

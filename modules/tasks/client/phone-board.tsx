@@ -1,7 +1,7 @@
 /**
  * The phone's board (redesign A, design D3): the tabs — one per column, with its count — one column
  * at a time, and the capture fixed at the bottom. No dragging: a card opens as a sheet, and «Move to…»
- * is in it. Each card is a `SwipeRow`: right completes it (crit. 2.1). The capture adds to Backlog from the Backlog tab and to Todo from any other.
+ * is in it. Each card is a `SwipeRow`: right completes it (crit. 2.1), left snoozes it (4.1). The capture adds to Backlog from the Backlog tab and to Todo from any other.
  *
  * The column carries `data-columns`: where `after()` looks for a card to fly (design D1).
  */
@@ -28,6 +28,7 @@ export function PhoneBoard({
   isHidden,
   land,
   complete,
+  snooze,
 }: {
   readonly tab: Column
   readonly setTab: (column: Column) => void
@@ -42,6 +43,8 @@ export function PhoneBoard({
   readonly land: (landing: Landing) => void
   /** A swipe to Done (`use-motion-board.ts:complete`). */
   readonly complete: (task: Task, face: HTMLElement) => void
+  /** A swipe to the left: the snooze sheet (`use-snooze.ts:begin`). */
+  readonly snooze: (task: Task) => void
 }) {
   const counts: Record<Column, number> = {
     backlog: columns.backlog.length,
@@ -64,7 +67,7 @@ export function PhoneBoard({
           open={open}
           dragging={undefined}
           isHidden={isHidden}
-          row={(task) => <SwipeRow key={task.id} task={task} today={today} open={open} complete={complete} />}
+          row={(task) => <SwipeRow key={task.id} task={task} today={today} open={open} complete={complete} snooze={snooze} />}
         />
       </div>
       <QuickCapture

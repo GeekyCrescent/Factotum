@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isBack, isSnoozed, MAX_SNOOZE_DAYS, plusDays, snoozeOptions, visible } from './snooze-model.ts'
+import { isBack, isSnoozed, MAX_SNOOZE_DAYS, pickable, plusDays, snoozeOptions, visible } from './snooze-model.ts'
 
 const TODAY = '2026-11-27' // a Friday
 
@@ -65,4 +65,14 @@ test('crit. 4.1: max is today + 366 days, the daemon’s limit', () => {
   assert.equal(snoozeOptions(TODAY).max, '2027-11-28')
   assert.equal(snoozeOptions('2027-03-01').max, '2028-03-01', 'a year with a leap day in it')
   assert.equal(snoozeOptions('2028-02-29').max, '2029-03-01', 'from a leap day')
+})
+
+test('crit. 4.1: «Pick a date» takes a day from tomorrow to today + 366, and nothing else', () => {
+  const options = snoozeOptions(TODAY)
+  assert.equal(pickable('2026-11-28', options), true, 'tomorrow')
+  assert.equal(pickable(plusDays(TODAY, MAX_SNOOZE_DAYS), options), true, 'the last day')
+  assert.equal(pickable(TODAY, options), false, 'today')
+  assert.equal(pickable(plusDays(TODAY, MAX_SNOOZE_DAYS + 1), options), false, 'one day past')
+  assert.equal(pickable('', options), false, 'an empty field')
+  assert.equal(pickable('2026-12-1', options), false, 'not a calendar date')
 })
