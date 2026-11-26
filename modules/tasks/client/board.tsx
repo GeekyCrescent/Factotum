@@ -14,7 +14,8 @@
  *
  * THE TASK VIEW (`<id>`, design D4) is drawn INSTEAD of the columns, with `<Board>` still mounted (D9).
  * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in the view goes back to the
- * columns and the card flies to Done once they are there (`after`).
+ * columns and the card flies to Done once they are there (`after`). A capture lands from the field
+ * (`land-capture.ts`, crit. 1.7); a card accepted from the Triage column turns towards its column (1.8).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
@@ -33,6 +34,8 @@ import { NextSheet } from './next.tsx'
 import { TriageCards, TriageColumn } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
+import { acceptFlight, columnHead } from './fly-targets.ts'
+import { landCapture, type Landing } from './land-capture.ts'
 import { BoardHeader } from './header.tsx'
 import {
   columnsOf,
@@ -52,7 +55,7 @@ import {
 import { ErrorNotice } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
-import { useBoard, useWide } from './use-board.ts'
+import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
@@ -77,24 +80,32 @@ export function Board({
   const triageCount = board.view?.triage ?? 0
   const triageOn = wideNow && triageCount > 0
   const triage = useTriage(api, triageOn, triageCount)
-  const { act: boardAct } = board
+  const { send: boardSend } = board
   const { reload: triageReload } = triage
   /** A change, then Triage read again while the column shows: a card accepted from it leaves it. */
-  const actAll = useCallback(
-    async (path: string, body?: unknown): Promise<boolean> => {
-      const sent = await boardAct(path, body)
+  const sendAll = useCallback(
+    async <T,>(path: string, body?: unknown) => {
+      const sent = await boardSend<T>(path, body)
       if (triageOn) await triageReload()
       return sent
     },
-    [boardAct, triageReload, triageOn],
+    [boardSend, triageReload, triageOn],
   )
+  const actAll = useCallback(async (path: string, body?: unknown): Promise<boolean> => (await sendAll(path, body)).ok, [sendAll])
+  const wide = wideNow
+  const [tab, setTab] = useState<Column>('todo')
+  const motion = useMotionBoard(board, {
+    ...(wide ? {} : { phone: { tab, setTab } }),
+    // Triage has a list of its own: a flight from it is confirmed once that list was read again.
+    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve()),
+  })
   const triageTasks = triageOn ? triage.list?.tasks : undefined
+  // The column paints its cards without the one in flight; the column itself stays until the list is read.
+  const triageShown = triageTasks?.filter((task) => !motion.isHidden(task.id, 'triage'))
   const captureInput = useRef<HTMLInputElement>(null)
   // When the last card of the column is decided, the focus goes to the capture, not to the page.
-  const decider = useDecide(actAll, triageTasks, captureInput)
-  const wide = wideNow
+  const decider = useDecide(actAll, triageShown, captureInput, acceptFlight(motion.fly, columnHead))
   const [filter, setFilterState] = useState<Filter>(readFilter)
-  const [tab, setTab] = useState<Column>('todo')
   const [closeLater, setCloseLater] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [opened, setOpened] = useState<ReadonlySet<Pinned>>(new Set())
@@ -103,11 +114,6 @@ export function Board({
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useCaptureKey(captureInput, wide && board.view !== undefined)
-  const motion = useMotionBoard(board, {
-    ...(wide ? {} : { phone: { tab, setTab } }),
-    // Triage has a list of its own: a flight from it is confirmed once that list was read again.
-    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve()),
-  })
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)
@@ -120,10 +126,12 @@ export function Board({
   const today = view === undefined ? '' : todayIn(view.timeZone)
 
   const open = useCallback((id: string) => navigate(encodeURIComponent(id)), [navigate])
-  const add = (title: string, status: Target): Promise<boolean> => board.act('tasks', { title, status })
+  const idOf = (sent: SendResult<Task>): string | undefined => (sent.ok ? sent.value.id : undefined)
+  const add = async (title: string, status: Target): Promise<string | undefined> => idOf(await board.send<Task>('tasks', { title, status }))
   // To Triage, read by claude (criterion 21), with the projects of every host that answered (S12).
-  const capture = (text: string): Promise<boolean> =>
-    actAll('capture', hostProjects === undefined || hostProjects.length === 0 ? { text } : { text, projects: hostProjects })
+  const capture = async (text: string): Promise<string | undefined> =>
+    idOf(await sendAll<Task>('capture', hostProjects === undefined || hostProjects.length === 0 ? { text } : { text, projects: hostProjects }))
+  const land = (landing: Landing): void => landCapture(landing, wide, tab)
   const toggle = (status: Pinned): void =>
     setOpened((was) => {
       const next = new Set(was)
@@ -236,6 +244,7 @@ export function Board({
               {...(pointed ? {} : { capture })}
               input={captureInput}
               onLeave={() => setPointed(false)}
+              land={land}
               {...(dictation === undefined ? {} : { dictation })}
             />
             <FilterMenus view={view} filter={filter} setFilter={setFilter} />
@@ -254,9 +263,9 @@ export function Board({
               ? {}
               : {
                   triage: (
-                    <TriageColumn count={triageTasks.length}>
+                    <TriageColumn count={triageShown?.length ?? 0}>
                       <TriageCards
-                        tasks={triageTasks}
+                        tasks={triageShown ?? []}
                         today={today}
                         busy={decider.busy}
                         listRef={decider.listRef}
@@ -282,6 +291,7 @@ export function Board({
           capture={capture}
           dictation={dictation}
           isHidden={motion.isHidden}
+          land={land}
         />
       )}
 

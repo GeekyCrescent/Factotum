@@ -69,7 +69,7 @@ export function DesktopBoard({
             </section>
           ) : (
             <section key={status} class="t-column" data-column={status} aria-label={labelOf(status)}>
-              <header class="t-col-head">
+              <header class="t-col-head" data-column-head>
                 <StatusGlyph status={status} />
                 <h2>{labelOf(status)}</h2>
                 <span class="num dim-3">{counts[status]}</span>

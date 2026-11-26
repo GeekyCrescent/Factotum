@@ -110,3 +110,57 @@ export function flyArc(card: Element, target: Element, ms: number): Promise<void
   ]
   return run(card.animate(frames, { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' }))
 }
+
+/** A shadow token as the current theme has it: read on every call, the theme can change. */
+function shadow(name: '--shadow' | '--shadow-lift'): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value === '' ? 'none' : value
+}
+
+/**
+ * A card just captured (crit. 1.7): it is born from the field `from`, lifted with `--shadow-lift`, and
+ * falls into its place in the column with a light bounce (`--ease-spring`). The card is the real one,
+ * already painted where it belongs; the frames only start it where the field was.
+ */
+export function landFrom(card: HTMLElement, from: DOMRect, ms: number): Promise<void> {
+  if (isReducedMotion()) return fade(card, 0, 1)
+  const r = card.getBoundingClientRect()
+  const dx = from.left - r.left
+  const dy = from.top - r.top
+  const sx = r.width > 0 ? from.width / r.width : 1
+  const lift = shadow('--shadow-lift')
+  const origin = 'top left'
+  const frames = [
+    { transform: `translate(${dx}px, ${dy}px) scale(${sx}, 0.4)`, opacity: 0.4, boxShadow: lift, transformOrigin: origin },
+    { transform: `translate(0, 0) scale(${LIFT_SCALE})`, opacity: 1, boxShadow: lift, transformOrigin: origin, offset: 0.7 },
+    { transform: 'translate(0, 0) scale(1)', opacity: 1, boxShadow: shadow('--shadow'), transformOrigin: origin },
+  ]
+  return run(card.animate(frames, { duration: ms, easing: easing('--ease-spring') }))
+}
+
+/** The depth of the turn of `flipTo`: enough to read as a card, not a spin. */
+const FLIP_PERSPECTIVE = 'perspective(800px)'
+
+/**
+ * An accepted Triage card (crit. 1.8): the copy turns on its vertical axis, from its Triage face to a
+ * back face that names the destination (`backLabel`), and goes down into `target`. The back face is a
+ * child of the copy, so it goes when the copy goes. Held at its last frame, as `flyArc`.
+ */
+export function flipTo(card: HTMLElement, target: Element, backLabel: string, ms: number): Promise<void> {
+  if (isReducedMotion()) return fade(card, 1, 0)
+  const r = card.getBoundingClientRect()
+  const t = target.getBoundingClientRect()
+  const back = document.createElement('div')
+  back.className = 't-flip-back'
+  back.textContent = backLabel
+  card.classList.add('t-flip')
+  card.append(back)
+  const tx = t.left + t.width / 2 - r.left - r.width / 2
+  const ty = t.top + t.height / 2 - r.top - r.height / 2
+  const frames = [
+    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(0deg) scale(1)`, opacity: 1 },
+    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(180deg) scale(0.9)`, opacity: 1, offset: 0.55 },
+    { transform: `${FLIP_PERSPECTIVE} translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)`, opacity: 0.2 },
+  ]
+  return run(card.animate(frames, { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' }))
+}

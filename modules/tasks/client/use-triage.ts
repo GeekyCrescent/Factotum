@@ -8,11 +8,17 @@
  * A DECISION — accept to Todo or Backlog, or discard — posts, reads the list again, puts the focus on
  * the card that took the decided one's place (its own button, never straight onto a decision: a second
  * Enter must not accept a card nobody looked at), and says what it did.
+ *
+ * WITH `animate` (crit. 1.8), an accept flies: the card turns towards its destination while the accept
+ * is sent, hidden from the list until `GET /triage` no longer has it. A discard never flies. The list
+ * the caller passes is the one it paints (with the card in flight left out), so the index of the
+ * decided card, and the focus after it, are the painted ones.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import type { Api } from './contract.ts'
+import { triageCardIn, type AcceptMotion } from './fly-targets.ts'
 import { messageOf } from './model.ts'
 import { anyReading, decisionOf, type Decision } from './triage-model.ts'
 
@@ -107,6 +113,7 @@ export function useDecide(
   act: (path: string, body?: unknown) => Promise<boolean>,
   tasks: readonly Task[] | undefined,
   fallback?: { readonly current: HTMLElement | null },
+  animate?: AcceptMotion,
 ) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   // The guard reads THIS, not the render's `busy`: two taps before the next render must not post twice.
@@ -121,7 +128,8 @@ export function useDecide(
     inFlight.current.add(id)
     setBusy((was) => new Set(was).add(id))
     const { path, body } = decisionOf(id, what)
-    const sent = await act(path, body)
+    const card = listRef.current === null ? null : triageCardIn(listRef.current, id)
+    const sent = what !== 'discard' && animate !== undefined && card !== null ? await animate(id, what, card, path, body) : await act(path, body)
     inFlight.current.delete(id)
     setBusy((was) => {
       const next = new Set(was)

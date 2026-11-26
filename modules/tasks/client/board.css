@@ -34,6 +34,35 @@
   }
 }
 
+/*
+ * An accepted Triage card turning (`flipTo`, crit. 1.8): the copy's own content is its front face, and
+ * `.t-flip-back`, a child, is the back one, naming the destination. 1px in front of the copy once turned,
+ * so the two never fight for the same plane.
+ */
+.t-flip {
+  transform-style: preserve-3d;
+}
+
+.t-flip > :not(.t-flip-back) {
+  backface-visibility: hidden;
+}
+
+.t-flip-back {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: var(--t-card);
+  box-shadow: var(--shadow-lift);
+  color: var(--accent-text);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  transform: rotateY(180deg) translateZ(1px);
+  backface-visibility: hidden;
+}
+
 /* The bar sits on the page, so the page reads as one surface under it. */
 .t-screen > .t-bar {
   background: var(--t-page);

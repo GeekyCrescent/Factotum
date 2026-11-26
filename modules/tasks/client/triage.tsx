@@ -10,6 +10,11 @@
  * EDITING IS A ROUTE, `triage/<id>`: the task view (D4), drawn instead of the list, with «‹ Triage».
  * The phone's Back goes back to the list instead of leaving Triage. Its actions are the card's
  * decisions (crit. 1.11b), sent with no animation, and then back to the list.
+ *
+ * ACCEPTING FROM THE LIST TURNS THE CARD (crit. 1.8) towards «‹ Board» of the bar. This screen has its
+ * own `useBoard`, so it mounts its own `useMotionBoard`, with no `phone` and no `after()` (it never
+ * paints the columns): a flight is confirmed once `GET /triage` was read again, so the accepted card
+ * never shows in the list again.
  */
 
 import { useCallback } from 'preact/hooks'
@@ -20,8 +25,10 @@ import type { ViewProps } from './contract.ts'
 import { useBoardEdge } from './edge.ts'
 import { todayIn } from './model.ts'
 import { TaskView } from './task-view.tsx'
+import { acceptFlight, pageBack } from './fly-targets.ts'
 import { TriageCards } from './triage-card.tsx'
 import { useBoard } from './use-board.ts'
+import { useMotionBoard } from './use-motion-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
 export function Triage({ props, editing }: { readonly props: ViewProps; readonly editing: string | undefined }) {
@@ -41,8 +48,10 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
     },
     [boardAct, triageReload],
   )
+  const motion = useMotionBoard(board, { confirm: (source) => (source === 'triage' ? triageReload() : Promise.resolve()) })
   const list = triage.list
-  const { decide, busy, said, listRef, leadRef } = useDecide(act, list?.tasks)
+  const shown = list?.tasks.filter((task) => !motion.isHidden(task.id, 'triage'))
+  const { decide, busy, said, listRef, leadRef } = useDecide(act, shown, undefined, acceptFlight(motion.fly, pageBack))
 
   const back = { label: 'Board', go: () => navigate('') }
   const bar = <PageBar title="Triage" back={back} pendingTotal={pendingTotal} onMenu={openDrawer} />
@@ -116,7 +125,7 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
       )}
       <div class="t-tpage">
         <TriageCards
-          tasks={list.tasks}
+          tasks={shown ?? []}
           today={today}
           busy={busy}
           listRef={listRef}

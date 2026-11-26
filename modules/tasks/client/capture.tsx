@@ -13,6 +13,9 @@
  *
  * TWO SHAPES (redesign A): on the desktop a field in the toolbar that `N` focuses from anywhere on the
  * board, and that a column's «+» points at its column; on the phone, fixed at the bottom of the screen.
+ *
+ * THE LANDING (crit. 1.7): `add` and `capture` resolve with the id of the card created. The field is
+ * measured before the send, and `land` gets both: the card is born from where the field was.
  */
 
 import type { RefObject } from 'preact'
@@ -21,6 +24,7 @@ import type { Api as DictationApi } from '../../shared/dictation/contract.ts'
 import { DictateButton, DictationNotice, useDictation } from '../../shared/dictation/dictate.tsx'
 import { appendDictation } from '../../shared/dictation/dictation.ts'
 import { Icon } from './icon.tsx'
+import type { Landing } from './land-capture.ts'
 
 /** A title typed by hand is at most this (`shape.ts`); a capture for claude can be longer. */
 const MAX_TITLE_CHARS = 200
@@ -99,13 +103,14 @@ export function QuickCapture({
   input,
   onLeave,
   dictation,
+  land,
 }: {
   readonly target: Target
   readonly label: string
-  /** Resolves with whether the card was saved. */
-  readonly add: (title: string, status: Target) => Promise<boolean>
-  /** To Triage, read by claude. Resolves with whether the card was saved. */
-  readonly capture?: (text: string) => Promise<boolean>
+  /** Resolves with the id of the card saved, or `undefined` when it was not. */
+  readonly add: (title: string, status: Target) => Promise<string | undefined>
+  /** To Triage, read by claude. Resolves with the id of the card saved, or `undefined`. */
+  readonly capture?: (text: string) => Promise<string | undefined>
   /** The phone's: fixed at the bottom of the screen. */
   readonly sticky?: boolean
   readonly input?: RefObject<HTMLInputElement>
@@ -113,36 +118,43 @@ export function QuickCapture({
   readonly onLeave?: () => void
   /** The sessions module's api on the serving host, when it runs there: the microphone. */
   readonly dictation?: DictationApi
+  /** A card was saved: where it lands (crit. 1.7). */
+  readonly land?: (landing: Landing) => void
 }) {
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
   const [sent, setSent] = useState(false)
   const [listening, setListening] = useState(false)
   const own = useRef<HTMLInputElement>(null)
+  const form = useRef<HTMLFormElement>(null)
   const field = input ?? own
   const tooLong = text.trim().length > MAX_TITLE_CHARS
 
   /** The text stays until the card is saved: a failure keeps what was typed. */
-  const send = async (save: (text: string) => Promise<boolean>, toTriage: boolean): Promise<void> => {
+  const send = async (save: (text: string) => Promise<string | undefined>, to: Landing['to']): Promise<void> => {
     const typed = text.trim()
     // Recording or transcribing: the text is not all there yet.
     if (typed === '' || saving || listening) return
     setSaving(true)
-    if (await save(typed)) {
+    // Where the card is born: the field as it is now, before the keyboard or the placeholder move it.
+    const from = form.current?.getBoundingClientRect()
+    const id = await save(typed)
+    if (id !== undefined) {
       setText('')
-      setSent(toTriage)
+      setSent(to === 'triage')
+      if (from !== undefined) land?.({ id, from, title: typed, to })
     }
     setSaving(false)
   }
   const byHand = (): void => {
     // Too long for a title: the note by the field says so, and Enter is the way.
     if (tooLong) return
-    void send((title) => add(title, target), false)
+    void send((title) => add(title, target), target)
   }
   const submit = (event: Event): void => {
     event.preventDefault()
     if (capture === undefined) byHand()
-    else void send(capture, true)
+    else void send(capture, 'triage')
     // In the gesture: a tap on ✦ can move the focus on some phones, and the keyboard must stay up.
     field.current?.focus()
   }
@@ -167,7 +179,7 @@ export function QuickCapture({
         : 'Capture a task, press N from anywhere'
 
   return (
-    <form class={sticky ? 't-capture t-capture-sticky' : 't-capture t-capture-bar'} onSubmit={submit}>
+    <form ref={form} class={sticky ? 't-capture t-capture-sticky' : 't-capture t-capture-bar'} onSubmit={submit}>
       {sticky ? null : <Icon name="plus" size={16} class="t-capture-mark" />}
       <input
         ref={field}

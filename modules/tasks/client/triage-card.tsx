@@ -38,7 +38,7 @@ export function TriageCard({
   const overdue = isOverdue(task, today)
   const classes = ['t-card', 't-tcard', reading === 'reading' ? 't-tcard-reading' : ''].filter((c) => c !== '').join(' ')
   return (
-    <li class={classes}>
+    <li class={classes} data-triage-card={task.id}>
       {/* The content IS the name: source, state and fields reach a screen reader, as on the board's card. */}
       <button type="button" class="t-card-open t-tcard-open" data-triage-first onClick={open}>
         <span class="t-tsrc">

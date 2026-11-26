@@ -24,7 +24,11 @@ interface Rect {
 const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'
 const SPRING = 'linear(0, 0.35 12%, 0.78 28%, 1.04 45%, 1.06 55%, 1.01 72%, 1)'
 const ARC = 'cubic-bezier(0.4, 0, 0.6, 1)'
-const TOKENS: Readonly<Record<string, string>> = { '--ease-out': ` ${OUT}`, '--ease-spring': SPRING, '--ease-arc': ARC }
+const REST = '0 1px 2px oklch(0.2 0.01 265 / 0.06)'
+const LIFT = '0 8px 24px oklch(0.2 0.01 265 / 0.14)'
+const TOKENS: Readonly<Record<string, string>> = {
+  '--ease-out': ` ${OUT}`, '--ease-spring': SPRING, '--ease-arc': ARC, '--shadow': ` ${REST}`, '--shadow-lift': LIFT,
+}
 
 const g = globalThis as Record<string, unknown>
 const FAKED = ['matchMedia', 'CSS', 'getComputedStyle', 'document'] as const
@@ -35,6 +39,9 @@ class FakeElement {
   readonly classes = new Set<string>()
   readonly style: Record<string, string> = {}
   readonly classList = { add: (...names: string[]) => names.forEach((n) => this.classes.add(n)) }
+  readonly children: FakeElement[] = []
+  className = ''
+  textContent = ''
   readonly rect: Rect
   constructor(rect: Rect = { left: 0, top: 0, width: 300, height: 80 }) {
     this.rect = rect
@@ -49,13 +56,20 @@ class FakeElement {
   cloneNode(): FakeElement {
     return new FakeElement(this.rect)
   }
+  append(...els: FakeElement[]): void {
+    this.children.push(...els)
+  }
 }
 
 function fake(world: { readonly reduce: boolean; readonly linear: boolean }): void {
   g.matchMedia = (query: string) => ({ matches: world.reduce && query.includes('reduce') })
   g.CSS = { supports: (_property: string, value: string) => world.linear || !value.startsWith('linear(') }
   g.getComputedStyle = () => ({ getPropertyValue: (name: string) => TOKENS[name] ?? '' })
-  g.document = { documentElement: {}, body: { append: (el: FakeElement) => appended.push(el) } }
+  g.document = {
+    documentElement: {},
+    body: { append: (el: FakeElement) => appended.push(el) },
+    createElement: () => new FakeElement(),
+  }
 }
 
 /** Each animating function, run once on fresh elements; returns every `animate` call they made. */
@@ -64,10 +78,15 @@ async function everyCall(): Promise<readonly Call[]> {
   const target = new FakeElement({ left: 900, top: 20, width: 120, height: 40 })
   const tab = new FakeElement()
   const faded = new FakeElement()
+  const landed = new FakeElement()
+  const flipped = new FakeElement()
+  const field: Rect = { left: 0, top: 780, width: 390, height: 44 }
   await motion.flyArc(card as unknown as Element, target as unknown as Element, motion.MS.flyDesk)
   await motion.pulse(tab as unknown as Element, motion.TAB_PULSE_SCALE, motion.MS.tabPulse)
   await motion.fade(faded as unknown as Element, 1, 0)
-  return [card, tab, faded].flatMap((el) => el.calls)
+  await motion.landFrom(landed as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
+  await motion.flipTo(flipped as unknown as HTMLElement, target as unknown as Element, 'Todo', motion.MS.accept)
+  return [card, tab, faded, landed, flipped].flatMap((el) => el.calls)
 }
 
 beforeEach(() => {
@@ -81,7 +100,7 @@ afterEach(() => {
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 3, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 5, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
@@ -178,4 +197,71 @@ test('the durations and constants of design D2', async () => {
     [motion.SWIPE_THRESHOLD, motion.HAPTIC_MS, motion.LIFT_SCALE, motion.TAB_PULSE_SCALE, motion.SNOOZE_SCALE, motion.MAX_TILT_DEG, motion.FLIGHT_GUARD_MS],
     [0.35, 10, 1.02, 1.12, 0.96, 2, 10_000],
   )
+})
+
+test('landFrom: born from the field, lifted with --shadow-lift, it falls into its place with a light bounce (crit. 1.7)', async () => {
+  fake({ reduce: false, linear: true })
+  const card = new FakeElement({ left: 40, top: 200, width: 300, height: 80 })
+  const field: Rect = { left: 16, top: 90, width: 600, height: 40 }
+  await motion.landFrom(card as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
+  const [call] = card.calls
+  assert.ok(call)
+  assert.deepEqual(call.keyframes, [
+    { transform: 'translate(-24px, -110px) scale(2, 0.4)', opacity: 0.4, boxShadow: LIFT, transformOrigin: 'top left' },
+    { transform: 'translate(0, 0) scale(1.02)', opacity: 1, boxShadow: LIFT, transformOrigin: 'top left', offset: 0.7 },
+    { transform: 'translate(0, 0) scale(1)', opacity: 1, boxShadow: REST, transformOrigin: 'top left' },
+  ])
+  assert.deepEqual(call.options, { duration: 240, easing: SPRING })
+})
+
+test('landFrom with reduced-motion: the card only fades in, in 150 ms or less (crit. 1.10)', async () => {
+  fake({ reduce: true, linear: true })
+  const card = new FakeElement()
+  await motion.landFrom(card as unknown as HTMLElement, { left: 0, top: 0, width: 10, height: 10 } as DOMRect, motion.MS.capture)
+  assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'forwards' } }])
+})
+
+test('landFrom: a card with no width yet keeps its own width instead of an infinite scale', async () => {
+  fake({ reduce: false, linear: true })
+  const card = new FakeElement({ left: 0, top: 0, width: 0, height: 0 })
+  await motion.landFrom(card as unknown as HTMLElement, { left: 0, top: 0, width: 300, height: 40 } as DOMRect, motion.MS.capture)
+  assert.equal(card.calls[0]?.keyframes[0]?.['transform'], 'translate(0px, 0px) scale(1, 0.4)')
+})
+
+test('landFrom with no shadow tokens: the frames say none, never an empty value', async () => {
+  fake({ reduce: false, linear: true })
+  g.getComputedStyle = () => ({ getPropertyValue: (name: string) => (name.startsWith('--shadow') ? '' : (TOKENS[name] ?? '')) })
+  const card = new FakeElement()
+  await motion.landFrom(card as unknown as HTMLElement, { left: 0, top: 0, width: 300, height: 40 } as DOMRect, motion.MS.capture)
+  assert.deepEqual(card.calls[0]?.keyframes.map((frame) => frame['boxShadow']), ['none', 'none', 'none'])
+})
+
+test('flipTo: turns on its vertical axis from the Triage face to the destination\'s, and goes down to it (crit. 1.8)', async () => {
+  fake({ reduce: false, linear: true })
+  const card = new FakeElement({ left: 20, top: 300, width: 300, height: 100 })
+  const target = new FakeElement({ left: 400, top: 40, width: 100, height: 20 })
+  await motion.flipTo(card as unknown as HTMLElement, target as unknown as Element, 'Backlog', motion.MS.accept)
+  const [back] = card.children
+  assert.ok(back)
+  assert.equal(back.className, 't-flip-back')
+  assert.equal(back.textContent, 'Backlog')
+  assert.ok(card.classes.has('t-flip'))
+  const [call] = card.calls
+  assert.ok(call)
+  const tx = 400 + 50 - 20 - 150
+  const ty = 40 + 10 - 300 - 50
+  assert.deepEqual(call.keyframes, [
+    { transform: 'perspective(800px) translate(0px, 0px) rotateY(0deg) scale(1)', opacity: 1 },
+    { transform: 'perspective(800px) translate(0px, 0px) rotateY(180deg) scale(0.9)', opacity: 1, offset: 0.55 },
+    { transform: `perspective(800px) translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)`, opacity: 0.2 },
+  ])
+  assert.deepEqual(call.options, { duration: 240, easing: ARC, fill: 'forwards' })
+})
+
+test('flipTo with reduced-motion: no back face and no turn, only a fade of 150 ms or less (crit. 1.10)', async () => {
+  fake({ reduce: true, linear: true })
+  const card = new FakeElement()
+  await motion.flipTo(card as unknown as HTMLElement, new FakeElement() as unknown as Element, 'Todo', motion.MS.accept)
+  assert.equal(card.children.length, 0)
+  assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 1 }, { opacity: 0 }], options: { duration: 150, fill: 'forwards' } }])
 })

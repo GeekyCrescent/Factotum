@@ -11,6 +11,7 @@ import type { Task } from '../types.ts'
 import { QuickCapture, type Target } from './capture.tsx'
 import { ColumnList } from './card.tsx'
 import type { Source } from './flight-model.ts'
+import type { Landing } from './land-capture.ts'
 import { labelOf, type Column } from './model.ts'
 import { Tabs } from './phone.tsx'
 
@@ -24,16 +25,19 @@ export function PhoneBoard({
   capture,
   dictation,
   isHidden,
+  land,
 }: {
   readonly tab: Column
   readonly setTab: (column: Column) => void
   readonly columns: Readonly<Record<Column, readonly Task[]>>
   readonly today: string
   readonly open: (id: string) => void
-  readonly add: (title: string, status: Target) => Promise<boolean>
-  readonly capture: (text: string) => Promise<boolean>
+  readonly add: (title: string, status: Target) => Promise<string | undefined>
+  readonly capture: (text: string) => Promise<string | undefined>
   readonly dictation: DictationApi | undefined
   readonly isHidden: (id: string, source: Source) => boolean
+  /** A capture was saved: where it lands (crit. 1.7). */
+  readonly land: (landing: Landing) => void
 }) {
   const counts: Record<Column, number> = {
     backlog: columns.backlog.length,
@@ -56,6 +60,7 @@ export function PhoneBoard({
         label={labelOf(target)}
         add={add}
         capture={capture}
+        land={land}
         {...(dictation === undefined ? {} : { dictation })}
       />
     </>

@@ -55,7 +55,8 @@ export function PageBar({
       <div class="title">
         <h1>{title}</h1>
       </div>
-      <button type="button" class="btn sm quiet t-bar-back" onClick={back.go}>
+      {/* `data-page-back`: where an accepted Triage card turns to on the phone (crit. 1.8). */}
+      <button type="button" class="btn sm quiet t-bar-back" data-page-back onClick={back.go}>
         <Icon name="caret-left" size={16} />
         {back.label}
       </button>

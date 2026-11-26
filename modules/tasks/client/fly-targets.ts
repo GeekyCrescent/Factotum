@@ -6,9 +6,15 @@
  *
  * DONE is the phone's `[data-tab="done"]`, or the «›» (`[data-tab-more]`) while that tab is scrolled
  * out of the strip; on the desk, the Done pin at the right edge, which is always in view.
+ *
+ * AN ACCEPTED TRIAGE CARD (crit. 1.8) turns towards the head of its column on the desk (the rail, if
+ * the column is folded), and towards «‹ Board» (`[data-page-back]`) on the phone's Triage screen.
  */
 
-import { fade, flyArc, MS, pulse, TAB_PULSE_SCALE } from './motion.ts'
+import type { Body } from './use-board.ts'
+import { labelOf, type Column } from './model.ts'
+import { fade, flipTo, flyArc, MS, pulse, TAB_PULSE_SCALE } from './motion.ts'
+import type { Animate, MotionBoard } from './use-motion-board.ts'
 
 /** Sub-pixel slack for «the tab is inside its strip»: widths never meet exactly. */
 const EDGE_SLACK_PX = 1
@@ -26,15 +32,52 @@ function inStrip(el: Element): boolean {
   return r.left >= s.left - EDGE_SLACK_PX && r.right <= s.right + EDGE_SLACK_PX
 }
 
-export function doneTarget(wide: boolean): Element | null {
-  if (wide) {
-    // The open Done column (in the strip) and the pin both carry it; the pin comes last, and never scrolls away.
-    const all = document.querySelectorAll('[data-columns] [data-column="done"]')
-    return all[all.length - 1] ?? null
-  }
-  const tab = document.querySelector('[data-tab="done"]')
+/** A card of the Triage list or column, by its id. */
+export function triageCardIn(root: ParentNode, id: string): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`[data-triage-card="${CSS.escape(id)}"]`)
+}
+
+/** The phone's tab of a column, or the «›» while that tab is scrolled out of the strip. */
+export function tabTarget(column: Column): Element | null {
+  const tab = document.querySelector(`[data-tab="${column}"]`)
   if (tab !== null && inStrip(tab)) return tab
   return document.querySelector('[data-tab-more]') ?? tab
+}
+
+export function doneTarget(wide: boolean): Element | null {
+  if (!wide) return tabTarget('done')
+  // The open Done column (in the strip) and the pin both carry it; the pin comes last, and never scrolls away.
+  const all = document.querySelectorAll('[data-columns] [data-column="done"]')
+  return all[all.length - 1] ?? null
+}
+
+/** Where an accepted card goes on the desk: its column's head, or its rail while it is folded. */
+export function columnHead(column: 'todo' | 'backlog'): Element | null {
+  const col = document.querySelector(`[data-columns] [data-column="${column}"]`)
+  return col?.querySelector('[data-column-head]') ?? col
+}
+
+/** Where an accepted card goes on the phone's Triage screen: «‹ Board» of its bar. */
+export function pageBack(): Element | null {
+  return document.querySelector('[data-page-back]')
+}
+
+/** An accept that flies (`useDecide`'s `animate`): resolves with whether the post went through. */
+export type AcceptMotion = (id: string, to: 'todo' | 'backlog', card: HTMLElement, path: string, body: Body) => Promise<boolean>
+
+/**
+ * Accepting with the turn of crit. 1.8: the card's copy turns towards `target(to)` while the accept is
+ * sent (`fly`, source `triage`). With no target in the DOM the copy only fades: the accept still goes.
+ */
+export function acceptFlight(fly: MotionBoard['fly'], target: (to: 'todo' | 'backlog') => Element | null): AcceptMotion {
+  return async (id, to, card, path, body) => {
+    const turn: Animate = (copy) => {
+      const at = target(to)
+      return at === null ? fade(copy, 1, 0) : flipTo(copy, at, labelOf(to), MS.accept)
+    }
+    const result = await fly(id, 'triage', card, turn, path, body)
+    return result.ok
+  }
 }
 
 /**
