@@ -26,7 +26,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { BoardView } from '../types.ts'
 import type { Api } from './contract.ts'
-import { untilNextDay } from './day-model.ts'
+import { MIN_WAIT_MS, untilNextDay } from './day-model.ts'
 import { messageOf } from './model.ts'
 import { resultOf, type SendResult } from './send-model.ts'
 
@@ -86,8 +86,17 @@ export function useBoard(api: Api): BoardState {
     if (view === undefined) return
     const wait = untilNextDay(view.today, view.timeZone, Date.now())
     if (wait === undefined) return
-    const timer = setTimeout(() => void reload(), wait)
-    return () => clearTimeout(timer)
+    let live = true
+    let timer = setTimeout(function read() {
+      // A failed read leaves the view as it was, so nothing would schedule the next: retry in a minute.
+      void reload().then((ok) => {
+        if (!ok && live) timer = setTimeout(read, MIN_WAIT_MS)
+      })
+    }, wait)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
   }, [view, reload])
 
   const send = useCallback(
