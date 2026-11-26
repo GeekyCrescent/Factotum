@@ -1,7 +1,8 @@
 /**
  * The board's bar, one for both widths (design D3): the ☰, the cycle and how the week goes, the
- * «N overdue» pill on the same line (it replaces the phone's overdue strip, crit. 1.3), What's next,
- * the Triage chip and — on the phone — the filter.
+ * «N overdue» pill at the end of the cycle's line — under the title on the phone, so the title is
+ * never cut, as in the mockup; beside it on a wide screen (it replaces the overdue strip, crit. 1.3) —
+ * What's next, the Triage chip and — on the phone — the filter.
  *
  * The Triage chip carries `data-triage-chip`: it is where a capture lands on the phone (D1). On a
  * wide screen with Triage as the board's first column, the chip is not drawn.
@@ -44,18 +45,23 @@ export function BoardHeader({
   return (
     <TopBar pendingTotal={pendingTotal} onMenu={onMenu}>
       <h1 class="sr-only">Tasks</h1>
-      <button type="button" class="t-cycle" aria-label={`${title}, ${week}. Past cycles`} onClick={() => navigate('cycles')}>
-        <span class="t-cycle-name">
+      {/* The name is the button; its ::after stretches over the block, so the week line opens Cycles too. */}
+      <div class="t-cycle">
+        <button type="button" class="t-cycle-name" aria-label={`${title}, ${week}. Past cycles`} onClick={() => navigate('cycles')}>
           {title}
           <Icon name="caret-down" size={14} />
-        </span>
-        <span class="t-week num">{week}</span>
-      </button>
-      {oldest === undefined ? null : (
-        <button type="button" class="t-late" aria-label={`${late.length} overdue. Open ${oldest.title}`} onClick={() => onLate(oldest)}>
-          {late.length} overdue
         </button>
-      )}
+        <span class="t-cycle-line">
+          <span class="t-week num" aria-hidden="true">
+            {week}
+          </span>
+          {oldest === undefined ? null : (
+            <button type="button" class="t-late" aria-label={`${late.length} overdue. Open ${oldest.title}`} onClick={() => onLate(oldest)}>
+              {late.length} overdue
+            </button>
+          )}
+        </span>
+      </div>
       <span class="t-bar-gap" />
       {wide ? (
         <button type="button" class="btn sm quiet t-next-open" onClick={() => navigate('next')}>

@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AFTER_FRAMES,
-  completeOf,
   confirm,
   expire,
   fail,
@@ -136,19 +135,4 @@ test('stepOf: the 3 frames run whatever the body is — the view, the focus or t
 test('hasPendingEffects: the review waits while a Complete is still to go out, never longer (crit. 5.1)', () => {
   assert.equal(hasPendingEffects([]), false)
   assert.equal(hasPendingEffects([complete]), true)
-})
-
-test('completeOf: «Move to… Done» in the sheet is a Complete — the id, decoded (crit. 1.4)', () => {
-  assert.equal(completeOf(`tasks/${encodeURIComponent('a/b c')}/move`, { status: 'done' }), 'a/b c')
-  assert.equal(completeOf('tasks/x1/move', { status: 'done' }), 'x1')
-})
-
-test('completeOf: any other change goes as it does today', () => {
-  assert.equal(completeOf('tasks/x1/move', { status: 'todo' }), undefined)
-  assert.equal(completeOf('tasks/x1/move', { status: 'done', before: 'y' }), undefined)
-  assert.equal(completeOf('tasks/x1', { status: 'done' }), undefined)
-  assert.equal(completeOf('tasks/x1/remove', undefined), undefined)
-  assert.equal(completeOf('tasks/x1/move', () => ({ status: 'done' })), undefined)
-  assert.equal(completeOf('tasks/x1/move', null), undefined)
-  assert.equal(completeOf('tasks//move', { status: 'done' }), undefined)
 })

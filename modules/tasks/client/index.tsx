@@ -3,8 +3,9 @@
  * top, like the inbox.
  *
  * WHAT `rest` MEANS: `''` the board; `cycles` the history; `cycles/<id>` one closed cycle; anything
- * else a card id, opened as a sheet over the board — the path a reminder's push will open (D6).
- * `triage` is the AI's inbox (E4), and `triage/<id>` a card of it open to edit; `next` is «What's
+ * else a card id, opened as the task view in place of the columns, with `<Board>` still mounted — the
+ * path a reminder's push opens (D6; spec 2026-11-25, D4). `triage` is the AI's inbox (E4), and
+ * `triage/<id>` the task view of one of its cards, with «‹ Triage»; `next` is «What's
  * next?» as a sheet over the board (F2). A card id is a UUIDv7,
  * so it can never be one of these words.
  */
@@ -16,6 +17,7 @@ import './sheets.css'
 import './triage.css'
 import './next.css'
 import './agent.css'
+import './view.css'
 import { Board } from './board.tsx'
 import type { ViewProps } from './contract.ts'
 import { CycleDetail, Cycles } from './cycles.tsx'

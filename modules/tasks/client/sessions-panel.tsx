@@ -1,6 +1,6 @@
 /**
- * The card's sessions (design D9; criteria 30–33): «Run agent» when the card has a project, the
- * sessions linked to it with what each is doing, and «Link a session» by hand.
+ * The card's sessions (design D9; criteria 30–33): the sessions linked to it with what each is doing,
+ * and «Link a session» by hand. «Run agent» is one of the task view's actions (`task-actions.tsx`).
  *
  * EACH LINKED SESSION IS READ on its own host — the stored host through `toClientHost`, so both apps
  * reach the same one (criterion 30b) — IN PARALLEL, `LINK_TIMEOUT_MS` each. A 404 is «deleted»; a host
@@ -12,13 +12,11 @@
  * the board stores it, or `null` when the card has none.
  */
 
-import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SessionLink, Task } from '../types.ts'
 import { linkedState, type LinkedRead, type LinkedState } from './agent-model.ts'
 import { within, type Edge } from './edge.ts'
 import { Icon } from './icon.tsx'
-import { RunAgentSheet } from './run-agent.tsx'
 import { toClientHost } from './where.ts'
 
 export const LINK_TIMEOUT_MS = 5_000
@@ -92,16 +90,6 @@ function useLinked(task: Task, edge: Edge, attempt: number): ReadonlyMap<string,
   return reads
 }
 
-/** While a sheet is open over the card, the card's sheet is `inert`: Tab and a screen reader stay on top. */
-function useInertBelow(anchor: { readonly current: HTMLElement | null }, on: boolean): void {
-  useEffect(() => {
-    const below = anchor.current?.closest('.sheet')
-    if (!on || below == null) return
-    below.setAttribute('inert', '')
-    return () => below.removeAttribute('inert')
-  }, [anchor, on])
-}
-
 export function SessionsPanel({
   task,
   edge,
@@ -115,15 +103,11 @@ export function SessionsPanel({
 }) {
   const [attempt, setAttempt] = useState(0)
   const reads = useLinked(task, edge, attempt)
-  const [running, setRunning] = useState(false)
   const [linking, setLinking] = useState(false)
-  const section = useRef<HTMLElement>(null)
-  useInertBelow(section, running)
   const where = edge.where
-  const canRun = !readOnly && task.project !== null && task.status !== 'triage'
 
   return (
-    <section class="t-sessions" aria-label="Sessions" ref={section}>
+    <section class="t-sessions" aria-label="Sessions">
       <h3>Sessions</h3>
       {task.sessions.length === 0 ? <p class="dim-2">No session linked.</p> : null}
       <ul>
@@ -164,24 +148,14 @@ export function SessionsPanel({
           )
         })}
       </ul>
-      {readOnly ? null : (
+      {readOnly || task.status === 'triage' ? null : (
         <div class="t-sessions-acts">
-          {canRun ? (
-            <button type="button" class="btn sm" disabled={where === undefined} title={where === undefined ? 'Waiting for the list of hosts' : undefined} onClick={() => setRunning(true)}>
-              <Icon name="terminal-window" size={16} />
-              Run agent
-            </button>
-          ) : null}
-          {task.status === 'triage' ? null : (
-            <button type="button" class="btn sm quiet" onClick={() => setLinking((was) => !was)} aria-expanded={linking} aria-controls="t-link-form">
-              Link a session
-            </button>
-          )}
+          <button type="button" class="btn sm quiet" onClick={() => setLinking((was) => !was)} aria-expanded={linking} aria-controls="t-link-form">
+            Link a session
+          </button>
         </div>
       )}
       {linking ? <LinkForm task={task} act={act} onDone={() => setLinking(false)} /> : null}
-      {/* Over the whole page, not inside the card's sheet: a sheet in a sheet would be clipped by it. */}
-      {running ? createPortal(<RunAgentSheet task={task} edge={edge} act={act} onClose={() => setRunning(false)} />, document.body) : null}
     </section>
   )
 }

@@ -1,0 +1,68 @@
+/*
+ * The task view (spec 2026-11-25, design D4): a page drawn instead of the columns, as the mockup's
+ * task page — the title large, the properties as a list on a card, the actions at the foot. Tokens by
+ * name only; the card's shadow is the board's exception (direccion-visual, «Excepción: el tablero de
+ * tareas»), so it stays in `tasks`.
+ */
+
+.t-view {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-4) 0;
+  outline: none;
+}
+
+.t-view .t-title-field {
+  font-size: var(--text-page);
+  letter-spacing: -0.01em;
+}
+
+/* The properties: one card, a row each, a line between rows (the mockup's `.props`). */
+.t-view .t-props {
+  padding: var(--space-1) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-16);
+  background: var(--t-card);
+  box-shadow: var(--shadow);
+}
+
+.t-view .t-prop + .t-prop {
+  border-top: 1px solid var(--line);
+}
+
+/* «Open the session» and Delete sit on the text's edge, not the sheet's padding. */
+.t-view .t-origin,
+.t-view .t-delete {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+/* The actions, or the draft's Save, in reach of the thumb while the page scrolls. */
+.t-view-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-2h) var(--space-4) calc(var(--space-2h) + env(safe-area-inset-bottom));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  border-top: 1px solid var(--line);
+  background: var(--t-page);
+}
+
+.t-view-acts {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* On the phone the primary action takes the width that is left, as the mockup's dock. */
+@media (max-width: 899px) {
+  .t-view-acts .btn {
+    flex: 1 1 auto;
+  }
+}

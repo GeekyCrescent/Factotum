@@ -1,22 +1,25 @@
 /**
  * Triage, `/m/tasks/triage` (design D11; criteria 19–23c): what the AI created, waiting for the owner.
  * Nothing here is on the board until it is accepted — to Todo or to Backlog — and a card can be edited
- * first, in the same sheet as any card, or discarded without a question (S10).
+ * first, in the same view as any card, or discarded without a question (S10).
  *
  * REDESIGN, DIRECTION A (maquetas/triage.html): the board's own cards, each with ONE row of decision.
  * On a wide screen the same cards are the first column of the board (`board.tsx`); this screen is the
  * phone's, and the one the Triage chip opens.
  *
- * EDITING IS A ROUTE, `triage/<id>`: the phone's Back closes the sheet instead of leaving Triage.
+ * EDITING IS A ROUTE, `triage/<id>`: the task view (D4), drawn instead of the list, with «‹ Triage».
+ * The phone's Back goes back to the list instead of leaving Triage. Its actions are the card's
+ * decisions (crit. 1.11b), sent with no animation, and then back to the list.
  */
 
 import { useCallback } from 'preact/hooks'
 import { PageBar } from './bar.tsx'
 import { ErrorNotice } from './notice.tsx'
+import type { Task } from '../types.ts'
 import type { ViewProps } from './contract.ts'
 import { useBoardEdge } from './edge.ts'
 import { todayIn } from './model.ts'
-import { TaskSheet } from './task-sheet.tsx'
+import { TaskView } from './task-view.tsx'
 import { TriageCards } from './triage-card.tsx'
 import { useBoard } from './use-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
@@ -49,6 +52,32 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
   const dismiss = (): void => {
     board.clearError()
     triage.clearError()
+  }
+
+  if (editing !== undefined && view !== undefined && list !== undefined) {
+    const toList = { label: 'Triage', go: () => navigate('triage') }
+    // A card no longer in Triage (accepted on another device) can still be completed from here.
+    const complete = (task: Task): void => void act(`tasks/${encodeURIComponent(task.id)}/move`, { status: 'done' }).then((sent) => sent && toList.go())
+    return (
+      <div class="t-screen">
+        <TaskView
+          key={editing}
+          api={api}
+          id={editing}
+          // The board's view with the cards of triage in it, so the view finds the card live and lets it be edited.
+          view={{ ...view, tasks: [...view.tasks, ...list.tasks] }}
+          today={today}
+          act={act}
+          error={error}
+          back={toList}
+          onComplete={complete}
+          pendingTotal={pendingTotal}
+          onMenu={openDrawer}
+          edge={edge}
+          {...(hostProjects === undefined ? {} : { hostProjects })}
+        />
+      </div>
+    )
   }
 
   if (list === undefined) {
@@ -91,26 +120,11 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
           today={today}
           busy={busy}
           listRef={listRef}
-          // The sheet needs the board (its areas, its zone): opening waits for it.
+          // The view needs the board (its areas, its zone): opening waits for it.
           open={(id) => (view === undefined ? undefined : navigate(`triage/${encodeURIComponent(id)}`))}
           decide={(id, index, what) => void decide(id, index, what)}
         />
       </div>
-      {editing === undefined || view === undefined ? null : (
-        // The board's view with the cards of triage in it, so the sheet finds the card live and lets it be edited.
-        <TaskSheet
-          key={editing}
-          api={api}
-          id={editing}
-          view={{ ...view, tasks: [...view.tasks, ...list.tasks] }}
-          today={today}
-          act={act}
-          error={board.error}
-          onClose={() => navigate('triage')}
-          edge={edge}
-          {...(hostProjects === undefined ? {} : { hostProjects })}
-        />
-      )}
     </div>
   )
 }

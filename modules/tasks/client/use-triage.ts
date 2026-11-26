@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import type { Api } from './contract.ts'
 import { messageOf } from './model.ts'
-import { anyReading } from './triage-model.ts'
+import { anyReading, decisionOf, type Decision } from './triage-model.ts'
 
 /** As the inbox: often enough to see a card land, rare enough to cost nothing. */
 export const POLL_MS = 2_000
@@ -84,7 +84,7 @@ export function useTriage(api: Api, enabled = true, version?: number) {
   return { list, error, reload, clearError }
 }
 
-export type Decision = 'todo' | 'backlog' | 'discard'
+export type { Decision }
 
 const DONE_LINE: Readonly<Record<Decision, string>> = {
   todo: 'Moved to Todo.',
@@ -120,8 +120,8 @@ export function useDecide(
     if (inFlight.current.has(id)) return
     inFlight.current.add(id)
     setBusy((was) => new Set(was).add(id))
-    const path = `tasks/${encodeURIComponent(id)}/${what === 'discard' ? 'remove' : 'accept'}`
-    const sent = await act(path, what === 'discard' ? undefined : { to: what })
+    const { path, body } = decisionOf(id, what)
+    const sent = await act(path, body)
     inFlight.current.delete(id)
     setBusy((was) => {
       const next = new Set(was)

@@ -39,14 +39,56 @@
   background: var(--t-page);
 }
 
-/* The cycle gives way before the pill and the buttons on a 390 px phone: the week ellipsizes, the name clips. */
-.t-bar .t-cycle {
-  overflow: hidden;
+/*
+ * The cycle: the name on top, whole; under it the week and, at its end, the «N overdue» pill (as the
+ * mockup). On a 390 px phone the week ellipsizes before the pill or the title give way (crit. 1.3).
+ * The name's ::after stretches over the block, so the week opens Cycles too; the pill sits above it.
+ */
+/* The name is a button: the shell's reset, then the type of client.css's `.t-cycle-name`. */
+button.t-cycle-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-title);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
 }
 
-.t-bar .t-cycle-name {
+.t-cycle-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-10);
+}
+
+.t-cycle-name:focus-visible {
+  outline: none;
+}
+
+.t-cycle-name:focus-visible::after {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.t-cycle-line {
   min-width: 0;
-  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.t-cycle-line .t-late {
+  z-index: 1;
+}
+
+@media (max-width: 899px) {
+  .t-cycle-line .t-late {
+    height: 18px;
+    padding: 0 var(--space-1h);
+  }
 }
 
 .t-late::before {

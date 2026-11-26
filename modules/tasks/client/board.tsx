@@ -12,8 +12,9 @@
  *
  * The bar is `header.tsx`, the same for both widths; «N overdue» is a pill in it (design D3).
  *
- * MOTION (design D1): `useMotionBoard` hides a card in flight from its column; «Move to… Done» in the
- * sheet closes it and the card flies to Done once the columns are back (`after`).
+ * THE TASK VIEW (`<id>`, design D4) is drawn INSTEAD of the columns, with `<Board>` still mounted (D9).
+ * MOTION (design D1): `useMotionBoard` hides a card in flight; «Complete» in the view goes back to the
+ * columns and the card flies to Done once they are there (`after`).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
@@ -32,7 +33,6 @@ import { NextSheet } from './next.tsx'
 import { TriageCards, TriageColumn } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
-import { completeOf } from './flight-model.ts'
 import { BoardHeader } from './header.tsx'
 import {
   columnsOf,
@@ -51,7 +51,7 @@ import {
 } from './model.ts'
 import { ErrorNotice } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
-import { TaskSheet } from './task-sheet.tsx'
+import { TaskView } from './task-view.tsx'
 import { useBoard, useWide } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
@@ -153,22 +153,42 @@ export function Board({
     return <BoardLoading error={board.error} retry={retry} pendingTotal={pendingTotal} onMenu={openDrawer} />
   }
 
-  const closing = view.needsClose && !closeLater && openTask === undefined && !asking
+  const closing = view.needsClose && !closeLater && !asking
   const late = overdueOf(view.tasks, today)
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
-  // On the phone the card's tab comes first, as the overdue strip did: closing the sheet shows it.
+  // On the phone the card's tab comes first, as the overdue strip did: going back shows it.
   const openLate = (task: Task): void => {
     if (!wide && task.status !== 'triage') setTab(task.status)
     open(task.id)
   }
-  // «Move to… Done» in the sheet is a Complete: the sheet closes and the card flies (C7; D5 moves it).
-  const sheetAct = (path: string, body?: unknown): Promise<boolean> => {
-    const id = completeOf(path, body)
-    const card = id === undefined ? undefined : view.tasks.find((task) => task.id === id)
-    if (card === undefined || card.status === 'triage' || card.status === 'done') return actAll(path, body)
-    motion.after({ kind: 'complete', id: card.id, status: card.status })
+  // «Complete» in the view: back to the columns, and the card flies to Done from there (crit. 1.4).
+  const complete = (task: Task): void => {
+    if (task.status === 'triage' || task.status === 'done') return
+    motion.after({ kind: 'complete', id: task.id, status: task.status })
     navigate('')
-    return Promise.resolve(true)
+  }
+
+  if (openTask !== undefined) {
+    return (
+      <div class="t-screen">
+        <TaskView
+          key={openTask}
+          api={api}
+          id={openTask}
+          // With the cards of Triage in it, so one opened from the column is live and can be edited.
+          view={triageTasks === undefined ? view : { ...view, tasks: [...view.tasks, ...triageTasks] }}
+          today={today}
+          act={actAll}
+          error={board.error}
+          back={{ label: 'Board', go: () => navigate('') }}
+          onComplete={complete}
+          pendingTotal={pendingTotal}
+          onMenu={openDrawer}
+          edge={edge}
+          {...(hostProjects === undefined ? {} : { hostProjects })}
+        />
+      </div>
+    )
   }
 
   return (
@@ -268,21 +288,6 @@ export function Board({
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />
       ) : null}
-      {openTask === undefined ? null : (
-        <TaskSheet
-          key={openTask}
-          api={api}
-          id={openTask}
-          // With the cards of Triage in it, so one opened from the column is live and can be edited.
-          view={triageTasks === undefined ? view : { ...view, tasks: [...view.tasks, ...triageTasks] }}
-          today={today}
-          act={sheetAct}
-          error={board.error}
-          onClose={() => navigate('')}
-          edge={edge}
-          {...(hostProjects === undefined ? {} : { hostProjects })}
-        />
-      )}
       {asking ? <NextSheet api={api} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>

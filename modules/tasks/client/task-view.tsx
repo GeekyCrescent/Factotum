@@ -1,0 +1,247 @@
+/**
+ * One card, as a page (design D4; crit. 1.11, 1.11b) — what was the sheet over the board. A `PageBar`
+ * with the way back (`back`: «‹ Board», or «‹ Triage» from `triage/<id>`), the title large, the
+ * properties as a list, then subtasks, notes and sessions, and the actions at the foot.
+ *
+ * WHERE IT IS DRAWN: `<Board>` draws it INSTEAD of its columns, never over them, and stays mounted
+ * (design D9), so «Complete» can hand the flight to `after()` and the columns fly it once they are back.
+ *
+ * THE FIELDS (`task-fields.tsx`, from `FIELDS`) are edited in a draft and saved together; only what
+ * changed is sent (`patchOf`), and a `400` names the field. While there is something to save, the foot
+ * is «2 changes · Discard · Save»; otherwise it holds the actions (`task-actions.tsx`). SUBTASKS AND
+ * «MOVE TO…» go at once: ticking a box is not an edit to review. «Move to… Done» is a Complete.
+ *
+ * A CARD OF A CLOSED CYCLE is read from `GET /tasks/:id` and shown read-only: its history is a copy.
+ */
+
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { BoardView, Task } from '../types.ts'
+import type { CaptureProject } from './agent-model.ts'
+import { PageBar } from './bar.tsx'
+import type { Api } from './contract.ts'
+import type { Edge } from './edge.ts'
+import { StatusGlyph } from './glyphs.tsx'
+import { Icon } from './icon.tsx'
+import { COLUMNS, draftOf, labelOf, messageOf, patchOf, statusOf, type Column, type Draft } from './model.ts'
+import { Prop } from './prop.tsx'
+import { SessionsPanel } from './sessions-panel.tsx'
+import { Delete, ViewActions } from './task-actions.tsx'
+import { Fields } from './task-fields.tsx'
+import { Subtasks } from './task-subtasks.tsx'
+import { originSessionOf, sourceOf } from './triage-model.ts'
+
+type Act = (path: string, body?: unknown) => Promise<boolean>
+
+export interface Back {
+  readonly label: string
+  readonly go: () => void
+}
+
+interface Props {
+  readonly api: Api
+  readonly id: string
+  readonly view: BoardView
+  /** `YYYY-MM-DD` in the board's zone: what a due date is late against. */
+  readonly today: string
+  readonly act: Act
+  readonly error: string | undefined
+  readonly back: Back
+  /** «Complete», and «Move to… Done»: the board flies the card once its columns are back (crit. 1.4). */
+  readonly onComplete: (task: Task) => void
+  readonly pendingTotal: number
+  readonly onMenu: () => void
+  /** The edge to the sessions module: «Run agent» and the linked sessions. Without it, neither shows. */
+  readonly edge?: Edge
+  /** The projects of every reachable host, for the project field; the hosts as the board stores them. */
+  readonly hostProjects?: readonly CaptureProject[]
+}
+
+export function TaskView(props: Props) {
+  const { api, id, view, back, pendingTotal, onMenu } = props
+  const live = view.tasks.find((task) => task.id === id)
+  const [fetched, setFetched] = useState<Task | null | undefined>(undefined)
+  const [fetchError, setFetchError] = useState<string | undefined>(undefined)
+  // The card as it was last seen on the board. When it leaves — deleted from here, or its cycle
+  // closed on another device — the view keeps showing it, read-only, instead of flashing «not found».
+  const lastSeen = useRef<Task | undefined>(undefined)
+  if (live !== undefined) lastSeen.current = live
+  const neverOnBoard = lastSeen.current === undefined
+  useBackOnEscape(back)
+
+  // Never on the board: a card of a closed cycle (or of triage), read by id.
+  useEffect(() => {
+    if (!neverOnBoard) return
+    let current = true
+    api
+      .get<Task>(`tasks/${encodeURIComponent(id)}`)
+      .then((task) => current && setFetched(task))
+      .catch((cause: unknown) => {
+        if (!current) return
+        if (statusOf(cause) === 404) setFetched(null)
+        else setFetchError(messageOf(cause))
+      })
+    return () => {
+      current = false
+    }
+  }, [api, id, neverOnBoard])
+
+  const task = live ?? lastSeen.current ?? fetched ?? undefined
+  const readOnly = live === undefined
+  const title = task === undefined ? (fetched === null ? 'Card not found' : 'Card') : crumbOf(task, readOnly)
+  return (
+    <>
+      <PageBar title={title} back={back} pendingTotal={pendingTotal} onMenu={onMenu} />
+      {task === undefined ? (
+        <div class="t-view t-narrow">
+          <p class="dim-2">{fetched === null ? 'This card is not on the board any more.' : (fetchError ?? 'Loading…')}</p>
+        </div>
+      ) : (
+        <Editor {...props} task={task} readOnly={readOnly} />
+      )}
+    </>
+  )
+}
+
+/** Escape goes back, as it closed the sheet — unless a sheet («Run agent») is open over the view. */
+function useBackOnEscape(back: Back): void {
+  const go = useRef(back.go)
+  go.current = back.go
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || document.querySelector('.sheet') !== null) return
+      go.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+}
+
+/** Where the card is: «Todo · W42», «Triage», «Done · W40 · read-only». */
+function crumbOf(task: Task, readOnly: boolean): string {
+  const where = [labelOf(task.status), task.cycle === null ? undefined : task.cycle.slice(5), readOnly ? 'read-only' : undefined]
+  return where.filter((part) => part !== undefined).join(' · ')
+}
+
+function Editor({ task, readOnly, view, today, act, error, back, onComplete, edge, hostProjects }: Props & { readonly task: Task; readonly readOnly: boolean }) {
+  const [edits, setEdits] = useState<Partial<Draft>>({})
+  const [saving, setSaving] = useState(false)
+  const draft: Draft = { ...draftOf(task), ...edits }
+  const patch = patchOf(task, draft)
+  const changes = Object.keys(patch).length
+  const path = `tasks/${encodeURIComponent(task.id)}`
+  const edit = (key: keyof Draft, value: string): void => setEdits((was) => ({ ...was, [key]: value }))
+  // The page takes the focus as the sheet's title did: a screen reader starts at the card.
+  const root = useRef<HTMLElement>(null)
+  useEffect(() => root.current?.focus({ preventScroll: true }), [])
+
+  const save = async (): Promise<void> => {
+    if (changes === 0 || saving) return
+    setSaving(true)
+    if (await act(path, patch)) setEdits({})
+    setSaving(false)
+  }
+  const ctx = {
+    task,
+    draft,
+    readOnly,
+    view,
+    today,
+    edit,
+    hostProjects: hostProjects ?? (edge === undefined ? [] : ('loading' as const)),
+    onEnter: () => void save(),
+  }
+
+  return (
+    <main class="t-view t-narrow" ref={root} tabIndex={-1} aria-label={task.title}>
+      {error === undefined ? null : (
+        <div class="notice err" role="alert">
+          <p>{error}</p>
+        </div>
+      )}
+      <Fields place="head" ctx={ctx} />
+      <div class="t-props">
+        {task.status === 'triage' ? null : <MoveTo task={task} status={task.status} readOnly={readOnly} act={act} path={path} onComplete={onComplete} />}
+        <Fields place="props" ctx={ctx} />
+      </div>
+      <Subtasks task={task} readOnly={readOnly} act={act} path={path} />
+      <Fields place="body" ctx={ctx} />
+      {edge === undefined ? null : <SessionsPanel task={task} edge={edge} readOnly={readOnly} act={act} />}
+      {task.remindedAt !== null ? <p class="dim-2">Reminder sent.</p> : task.reminderMissed ? <p class="t-overdue">Reminder missed.</p> : null}
+      <p class="dim-2 t-provenance">
+        {task.source.kind === 'owner' ? 'Added by you' : sourceOf(task).label} · {new Date(task.createdAt).toLocaleDateString()}
+        {task.completedAt === null ? '' : ` · done ${new Date(task.completedAt).toLocaleDateString()}`}
+        {task.sessions.length === 0 ? '' : ` · ${task.sessions.length} linked session${task.sessions.length === 1 ? '' : 's'}`}
+      </p>
+      {edge === undefined ? null : <OriginSession task={task} edge={edge} />}
+      {readOnly ? null : <Delete act={act} path={path} onDone={back.go} />}
+      {readOnly ? null : (
+        <div class="t-view-foot">
+          {changes === 0 ? (
+            <ViewActions task={task} act={act} edge={edge} onComplete={onComplete} onDecided={back.go} />
+          ) : (
+            <>
+              <span class="t-changes num">{changes === 1 ? '1 change' : `${changes} changes`}</span>
+              <button type="button" class="btn quiet" onClick={() => setEdits({})}>
+                Discard
+              </button>
+              <button type="button" class="btn primary" disabled={saving} onClick={() => void save()}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </main>
+  )
+}
+
+/** «Move to…»: goes at once, like a drag — a move is not an edit to review (criterion 7). To Done, it is a Complete. */
+function MoveTo({
+  task,
+  status: current,
+  readOnly,
+  act,
+  path,
+  onComplete,
+}: {
+  readonly task: Task
+  /** The card's column: never Triage, whose cards are accepted, not moved. */
+  readonly status: Column
+  readonly readOnly: boolean
+  readonly act: Act
+  readonly path: string
+  readonly onComplete: (task: Task) => void
+}) {
+  const move = (status: Column): void => {
+    if (status === 'done') onComplete(task)
+    else void act(`${path}/move`, { status })
+  }
+  return (
+    <Prop label="Move to…">
+      <StatusGlyph status={current} />
+      <select value={current} disabled={readOnly} onChange={(event) => move((event.target as HTMLSelectElement).value as Column)}>
+        {COLUMNS.map((c) => (
+          <option key={c.status} value={c.status}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </Prop>
+  )
+}
+
+/** An agent's card: the session that created it, one tap away (crit. 20). Waits for the hosts. */
+function OriginSession({ task, edge }: { readonly task: Task; readonly edge: Edge }) {
+  const origin = originSessionOf(task, edge.where)
+  if (origin === undefined) return null
+  return (
+    <button
+      type="button"
+      class="btn quiet t-origin"
+      onClick={() => edge.openModule('sessions', encodeURIComponent(origin.sessionId), { host: origin.host ?? null })}
+    >
+      <Icon name="terminal-window" size={16} />
+      Open the session that created it
+    </button>
+  )
+}

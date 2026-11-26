@@ -14,7 +14,7 @@
  * it go, nor show the card again (crit. 1.6). Every function returns a new list.
  */
 
-import { safeDecode, type Column } from './model.ts'
+import type { Column } from './model.ts'
 import { FLIGHT_GUARD_MS } from './motion.ts'
 
 /** Where the card leaves from: a column of the board, or the Triage list (not in `BoardView.tasks`). */
@@ -107,19 +107,4 @@ export function stepOf(effect: PendingEffect, mounted: boolean, tab: Column | un
 /** Whether a Complete is still to go out: the redirect to the review waits for it (crit. 5.1). */
 export function hasPendingEffects(pending: readonly PendingEffect[]): boolean {
   return pending.length > 0
-}
-
-const MOVE_PATH = /^tasks\/([^/]+)\/move$/
-
-/**
- * The card a change completes, when it is exactly the sheet's «Move to… Done» (`{ status: 'done' }`,
- * no place): that one goes through `after()` and flies (C7, until the view's Complete, block D). A
- * move with a place, a body built later, or any other path is not one, and goes as it does today.
- */
-export function completeOf(path: string, body: unknown): string | undefined {
-  const match = MOVE_PATH.exec(path)
-  if (match?.[1] === undefined || typeof body !== 'object' || body === null) return undefined
-  const keys = Object.keys(body)
-  if (keys.length !== 1 || (body as { status?: unknown }).status !== 'done') return undefined
-  return safeDecode(match[1])
 }
