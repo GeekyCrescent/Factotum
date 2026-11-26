@@ -202,11 +202,28 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: OnDrop) {
     /** With a copy: it lands on the line as the drop's flight, or flies home if nothing is sent. */
     const land = (copy: Lifted, drop: Drop | undefined) => {
       landing.current = true
+      try {
+        landWith(copy, drop)
+      } catch {
+        // A throw here would leave `landing` set and every later grip ignored: the copy goes, the drag ends.
+        copy.copy.remove()
+        finish()
+      }
+    }
+    const landWith = (copy: Lifted, drop: Drop | undefined) => {
       let landed: () => void = () => undefined
+      let animated = false
       const down = new Promise<void>((resolve) => (landed = resolve))
       const target = drop === undefined || card === null ? undefined : lineTarget(board, card, copy, drop)
-      const animate = (c: HTMLElement) => settle({ ...copy, copy: c }, target).finally(landed)
+      const animate = (c: HTMLElement) => {
+        animated = true
+        return settle({ ...copy, copy: c }, target).finally(landed)
+      }
       const sent = drop === undefined ? undefined : dropped.current(id, drop, { copy: copy.copy, animate })
+      // A drop that answers without ever animating must not leave the drag landing forever.
+      void sent?.finally(() => {
+        if (!animated) landed()
+      })
       if (sent === undefined) {
         // The gap closes as the copy goes back; the flight's copy is not ours to remove, this one is.
         setDragging({ id, drop: undefined, landing: true, home: true, ...(shift === undefined ? {} : { shift }) })
