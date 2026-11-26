@@ -48,7 +48,7 @@ export function Triage({ props, editing }: { readonly props: ViewProps; readonly
     },
     [boardAct, triageReload],
   )
-  const motion = useMotionBoard(board, { confirm: (source) => (source === 'triage' ? triageReload() : Promise.resolve()) })
+  const motion = useMotionBoard(board, { confirm: (source) => (source === 'triage' ? triageReload() : Promise.resolve(true)) })
   const list = triage.list
   const shown = list?.tasks.filter((task) => !motion.isHidden(task.id, 'triage'))
   const { decide, busy, said, listRef, leadRef } = useDecide(act, shown, undefined, acceptFlight(motion.fly, pageBack))

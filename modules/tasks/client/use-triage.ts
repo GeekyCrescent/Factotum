@@ -45,16 +45,20 @@ export function useTriage(api: Api, enabled = true, version?: number) {
   const [error, setError] = useState<string | undefined>(undefined)
   const reads = useRef({ started: 0, applied: 0 })
 
-  const reload = useCallback(async (): Promise<void> => {
+  /** Resolves with whether the read went through (or a newer one did). Never rejects. */
+  const reload = useCallback(async (): Promise<boolean> => {
     const mine = ++reads.current.started
     try {
       const next = await api.get<TriageList>('triage')
-      if (mine < reads.current.applied) return
+      // A newer read was applied already: the list is at least as new as this one.
+      if (mine < reads.current.applied) return true
       reads.current.applied = mine
       setList(next)
       setError(undefined)
+      return true
     } catch (cause) {
       if (mine >= reads.current.applied) setError(messageOf(cause))
+      return false
     }
   }, [api])
 

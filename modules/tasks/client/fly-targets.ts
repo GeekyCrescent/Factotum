@@ -73,7 +73,7 @@ export function acceptFlight(fly: MotionBoard['fly'], target: (to: 'todo' | 'bac
   return async (id, to, card, path, body) => {
     const turn: Animate = (copy) => {
       const at = target(to)
-      return at === null ? fade(copy, 1, 0) : flipTo(copy, at, labelOf(to), MS.accept)
+      return at === null ? fade(copy, 1, 0, 'forwards') : flipTo(copy, at, labelOf(to), MS.accept)
     }
     const result = await fly(id, 'triage', card, turn, path, body)
     return result.ok
@@ -87,7 +87,7 @@ export function acceptFlight(fly: MotionBoard['fly'], target: (to: 'todo' | 'bac
 export function toDone(wide: boolean): (copy: HTMLElement) => Promise<void> {
   return async (copy) => {
     const target = doneTarget(wide)
-    if (target === null) return fade(copy, 1, 0)
+    if (target === null) return fade(copy, 1, 0, 'forwards')
     await flyArc(copy, target, wide ? MS.flyDesk : MS.flyPhone)
     // The swell is decoration after the landing: the flight does not wait for it, and an aborted one
     // (the tab re-rendered away) has nothing to report.

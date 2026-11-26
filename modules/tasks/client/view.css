@@ -13,6 +13,14 @@
   outline: none;
 }
 
+/* The bar's line in the task view is where the card is, not a heading: it looks as the bar's h1. */
+.topbar .title .t-bar-crumb {
+  color: var(--text);
+  font-size: var(--text-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 .t-view .t-title-field {
   font-size: var(--text-page);
   letter-spacing: -0.01em;

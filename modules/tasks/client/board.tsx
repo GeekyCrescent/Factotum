@@ -101,7 +101,7 @@ export function Board({
   const motion = useMotionBoard(board, {
     ...(wide ? {} : { phone: { tab, setTab } }),
     // Triage has a list of its own: a flight from it is confirmed once that list was read again.
-    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve()),
+    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve(true)),
   })
   const triageTasks = triageOn ? triage.list?.tasks : undefined
   // The column paints its cards without the one in flight; the column itself stays until the list is read.
@@ -120,7 +120,8 @@ export function Board({
   // A column's «+» points the capture at that column: until the field is left, Enter adds there by hand.
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  useCaptureKey(captureInput, wide && board.view !== undefined)
+  // Not while a card's view is open: the capture is not on screen, and N belongs to the page.
+  useCaptureKey(captureInput, wide && board.view !== undefined && openTask === undefined)
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)

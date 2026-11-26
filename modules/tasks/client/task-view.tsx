@@ -12,6 +12,12 @@
  * «MOVE TO…» go at once: ticking a box is not an edit to review. «Move to… Done» is a Complete.
  *
  * A CARD OF A CLOSED CYCLE is read from `GET /tasks/:id` and shown read-only: its history is a copy.
+ *
+ * HEADINGS: the bar's line is the crumb («Todo · W48»), not a heading; the card's title is the h1, and
+ * Subtasks and Sessions are h2. The page is an `<article>`: the shell already draws the `<main>`.
+ *
+ * ESCAPE goes back, but not from inside a field, and not with changes still to save. With changes,
+ * «Move to… Done» is off too: a Complete leaves the view, and would drop them without a word.
  */
 
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -66,7 +72,9 @@ export function TaskView(props: Props) {
   const lastSeen = useRef<Task | undefined>(undefined)
   if (live !== undefined) lastSeen.current = live
   const neverOnBoard = lastSeen.current === undefined
-  useBackOnEscape(back)
+  // Set by the editor on each render: Escape does not go back over changes still to save.
+  const dirty = useRef(false)
+  useBackOnEscape(back, dirty)
 
   // Never on the board: a card of a closed cycle (or of triage), read by id.
   useEffect(() => {
@@ -90,25 +98,35 @@ export function TaskView(props: Props) {
   const title = task === undefined ? (fetched === null ? 'Card not found' : 'Card') : crumbOf(task, readOnly)
   return (
     <>
-      <PageBar title={title} back={back} pendingTotal={pendingTotal} onMenu={onMenu} />
+      <PageBar title={title} heading={task === undefined} back={back} pendingTotal={pendingTotal} onMenu={onMenu} />
       {task === undefined ? (
         <div class="t-view t-narrow">
           <p class="dim-2">{fetched === null ? 'This card is not on the board any more.' : (fetchError ?? 'Loading…')}</p>
         </div>
       ) : (
-        <Editor {...props} task={task} readOnly={readOnly} />
+        <Editor {...props} task={task} readOnly={readOnly} dirty={dirty} />
       )}
     </>
   )
 }
 
-/** Escape goes back, as it closed the sheet — unless a sheet («Run agent») is open over the view. */
-function useBackOnEscape(back: Back): void {
+/** Where Escape belongs to the control: a field, a select, an editable text. */
+function inField(target: EventTarget | null): boolean {
+  const at = target as HTMLElement | null
+  return at !== null && (at.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(at.tagName))
+}
+
+/**
+ * Escape goes back, as it closed the sheet — unless a sheet («Run agent») is open over the view, the
+ * focus is in a field, or there are changes still to save (`dirty`).
+ */
+function useBackOnEscape(back: Back, dirty: { readonly current: boolean }): void {
   const go = useRef(back.go)
   go.current = back.go
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || document.querySelector('.sheet') !== null) return
+      if (inField(event.target) || inField(document.activeElement) || dirty.current) return
       go.current()
     }
     window.addEventListener('keydown', onKey)
@@ -122,12 +140,21 @@ function crumbOf(task: Task, readOnly: boolean): string {
   return where.filter((part) => part !== undefined).join(' · ')
 }
 
-function Editor({ task, readOnly, view, today, act, error, back, onComplete, edge, hostProjects }: Props & { readonly task: Task; readonly readOnly: boolean }) {
+type EditorProps = Props & { readonly task: Task; readonly readOnly: boolean; readonly dirty: { current: boolean } }
+
+function Editor({ task, readOnly, view, today, act, error, back, onComplete, edge, hostProjects, dirty }: EditorProps) {
   const [edits, setEdits] = useState<Partial<Draft>>({})
   const [saving, setSaving] = useState(false)
   const draft: Draft = { ...draftOf(task), ...edits }
   const patch = patchOf(task, draft)
   const changes = Object.keys(patch).length
+  dirty.current = changes > 0
+  useEffect(
+    () => () => {
+      dirty.current = false
+    },
+    [dirty],
+  )
   const path = `tasks/${encodeURIComponent(task.id)}`
   const edit = (key: keyof Draft, value: string): void => setEdits((was) => ({ ...was, [key]: value }))
   // The page takes the focus as the sheet's title did: a screen reader starts at the card.
@@ -152,15 +179,19 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, edg
   }
 
   return (
-    <main class="t-view t-narrow" ref={root} tabIndex={-1} aria-label={task.title}>
+    <article class="t-view t-narrow" ref={root} tabIndex={-1} aria-label={task.title}>
       {error === undefined ? null : (
         <div class="notice err" role="alert">
           <p>{error}</p>
         </div>
       )}
-      <Fields place="head" ctx={ctx} />
+      <h1>
+        <Fields place="head" ctx={ctx} />
+      </h1>
       <div class="t-props">
-        {task.status === 'triage' ? null : <MoveTo task={task} status={task.status} readOnly={readOnly} act={act} path={path} onComplete={onComplete} />}
+        {task.status === 'triage' ? null : (
+          <MoveTo task={task} status={task.status} readOnly={readOnly} dirty={changes > 0} act={act} path={path} onComplete={onComplete} />
+        )}
         <Fields place="props" ctx={ctx} />
       </div>
       <Subtasks task={task} readOnly={readOnly} act={act} path={path} />
@@ -191,7 +222,7 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, edg
           )}
         </div>
       )}
-    </main>
+    </article>
   )
 }
 
@@ -200,6 +231,7 @@ function MoveTo({
   task,
   status: current,
   readOnly,
+  dirty,
   act,
   path,
   onComplete,
@@ -208,6 +240,8 @@ function MoveTo({
   /** The card's column: never Triage, whose cards are accepted, not moved. */
   readonly status: Column
   readonly readOnly: boolean
+  /** Changes still to save: Done is off, as the foot's Complete is (a Complete leaves the view). */
+  readonly dirty: boolean
   readonly act: Act
   readonly path: string
   readonly onComplete: (task: Task) => void
@@ -221,7 +255,7 @@ function MoveTo({
       <StatusGlyph status={current} />
       <select value={current} disabled={readOnly} onChange={(event) => move((event.target as HTMLSelectElement).value as Column)}>
         {COLUMNS.map((c) => (
-          <option key={c.status} value={c.status}>
+          <option key={c.status} value={c.status} disabled={dirty && c.status === 'done' && current !== 'done'}>
             {c.label}
           </option>
         ))}

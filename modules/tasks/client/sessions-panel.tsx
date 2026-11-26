@@ -108,7 +108,7 @@ export function SessionsPanel({
 
   return (
     <section class="t-sessions" aria-label="Sessions">
-      <h3>Sessions</h3>
+      <h2>Sessions</h2>
       {task.sessions.length === 0 ? <p class="dim-2">No session linked.</p> : null}
       <ul>
         {task.sessions.map((link) => {

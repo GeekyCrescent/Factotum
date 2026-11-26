@@ -5,11 +5,13 @@ import {
   confirm,
   expire,
   fail,
+  flightsKey,
   hasPendingEffects,
   hide,
   inFlightFrom,
   isHidden,
   land,
+  pendingKey,
   settled,
   stepOf,
   type Flight,
@@ -144,4 +146,21 @@ test('stepOf: the 3 frames run whatever the body is — the view, the focus or t
 test('hasPendingEffects: the review waits while a Complete is still to go out, never longer (crit. 5.1)', () => {
   assert.equal(hasPendingEffects([]), false)
   assert.equal(hasPendingEffects([complete]), true)
+})
+
+test('flightsKey: marking a flight confirmed or landed hides nothing new, so the lists need not paint again (design D1)', () => {
+  const one = hide(none, flight('a', 'todo'))
+  assert.equal(flightsKey(confirm(one, 'a')), flightsKey(one))
+  assert.equal(flightsKey(land(one, 'a')), flightsKey(one))
+  assert.notEqual(flightsKey(hide(one, flight('b', 'todo'))), flightsKey(one))
+  assert.notEqual(flightsKey(fail(one, 'a')), flightsKey(one))
+  assert.notEqual(flightsKey(hide(none, flight('a', 'triage'))), flightsKey(one), 'the source counts: inFlightFrom reads it')
+})
+
+test('pendingKey: a frame that only counts does not change the pending effects; adding or sending one does (crit. 1.4)', () => {
+  const a: PendingEffect = { kind: 'complete', id: 'a', status: 'todo' }
+  const b: PendingEffect = { kind: 'complete', id: 'b', status: 'blocked' }
+  assert.equal(pendingKey([a]), pendingKey([{ ...a }]))
+  assert.notEqual(pendingKey([a, b]), pendingKey([a]))
+  assert.notEqual(pendingKey([]), pendingKey([a]))
 })

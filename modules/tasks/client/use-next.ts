@@ -38,12 +38,20 @@ export function useNext(api: Api, onAnswer: () => void): NextState {
   const seen = useRef<string | null | undefined>(undefined)
   const answered = useRef(onAnswer)
   answered.current = onAnswer
+  // An answer that lands after `<Board>` went sets no state.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const reload = useCallback(async (): Promise<NextStatus | undefined> => {
     const mine = ++reads.current.started
     try {
       const next = await api.get<NextStatus>('next')
-      if (mine < reads.current.applied) return next
+      if (!mounted.current || mine < reads.current.applied) return next
       reads.current.applied = mine
       const at = next.last?.at ?? null
       const fresh = isNewAnswer(seen.current, at)
@@ -53,7 +61,7 @@ export function useNext(api: Api, onAnswer: () => void): NextState {
       if (fresh) answered.current()
       return next
     } catch (cause) {
-      if (mine >= reads.current.applied) setError(messageOf(cause))
+      if (mounted.current && mine >= reads.current.applied) setError(messageOf(cause))
       return undefined
     }
   }, [api])
@@ -63,11 +71,18 @@ export function useNext(api: Api, onAnswer: () => void): NextState {
     try {
       await api.post('next')
     } catch (cause) {
-      // Already thinking (another tab, a double tap): wait for that run instead.
-      if (statusOf(cause) !== 409) setError(messageOf(cause))
+      // Already thinking (another tab, a double tap): wait for that run instead. Any other failure is
+      // shown, and NOT read over: the read would clear the error before anyone saw it.
+      if (statusOf(cause) !== 409) {
+        if (mounted.current) {
+          setError(messageOf(cause))
+          setPending(false)
+        }
+        return
+      }
     }
     await reload()
-    setPending(false)
+    if (mounted.current) setPending(false)
   }, [api, reload])
 
   const begin = useCallback(

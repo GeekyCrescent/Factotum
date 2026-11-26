@@ -13,7 +13,8 @@ import { messageOf } from './model.ts'
 export const NO_ANSWER = 0
 
 export type SendResult<T> =
-  | { readonly ok: true; readonly value: T }
+  /** `read`: the board was read again after the post. A flight is confirmed only with it (design D1). */
+  | { readonly ok: true; readonly value: T; readonly read: boolean }
   | { readonly ok: false; readonly status: number; readonly message: string }
 
 export function resultOf(cause: unknown): { readonly ok: false; readonly status: number; readonly message: string } {

@@ -110,10 +110,13 @@ function Answer({
   const rows = nextRows(last.items, view.tasks)
   const list = useRef<HTMLOListElement>(null)
   // A new answer is dealt once (crit. 1.9): before the first paint, so no card shows before it falls.
+  // Claimed only with cards to deal: an answer with none yet is still dealt when they come.
   useLayoutEffect(() => {
-    const ol = list.current
-    if (ol !== null && dealt.claim(DEALT_SHEET, last.at)) void dealCards(Array.from(ol.children))
-  }, [last.at])
+    const cards = list.current === null ? [] : Array.from(list.current.children)
+    if (cards.length === 0 || !dealt.claim(DEALT_SHEET, last.at)) return
+    // Decoration: a deal that could not run leaves the cards where they are, nothing to report.
+    dealCards(cards).catch(() => undefined)
+  }, [last.at, rows.length > 0])
   return (
     <>
       <p class="t-next-at dim-3">{askedAt(last.at, view.timeZone, today)}</p>

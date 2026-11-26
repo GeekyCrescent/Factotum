@@ -32,9 +32,9 @@ export function Subtasks({ task, readOnly, act, path }: { readonly task: Task; r
   const progress = progressOf(task)
   return (
     <section class="t-subtasks" aria-label="Subtasks">
-      <h3>
+      <h2>
         Subtasks {progress === undefined ? null : <span class="num dim-2">{progress}</span>}
-      </h3>
+      </h2>
       <ul>
         {task.subtasks.map((subtask) => (
           <li key={subtask.id} class="t-subtask">

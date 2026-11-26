@@ -33,7 +33,8 @@ export interface BoardState {
   readonly view: BoardView | undefined
   readonly error: string | undefined
   readonly clearError: () => void
-  readonly reload: () => Promise<void>
+  /** Reads the board. Resolves with whether the read went through (or a newer one did). Never rejects. */
+  readonly reload: () => Promise<boolean>
   /**
    * Posts, reads the board again, and resolves with the post's answer, or with the error's `status`
    * (`0` when there was no answer). Same queue and same read as `act`. Never rejects.
@@ -50,16 +51,19 @@ export function useBoard(api: Api): BoardState {
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const reads = useRef({ started: 0, applied: 0 })
 
-  const reload = useCallback(async (): Promise<void> => {
+  const reload = useCallback(async (): Promise<boolean> => {
     const mine = ++reads.current.started
     try {
       const next = await api.get<BoardView>('board')
-      if (mine < reads.current.applied) return
+      // A newer read was applied already: the board is at least as new as this one.
+      if (mine < reads.current.applied) return true
       reads.current.applied = mine
       latest.current = next
       setView(next)
+      return true
     } catch (cause) {
       if (mine >= reads.current.applied) setError(messageOf(cause))
+      return false
     }
   }, [api])
 
@@ -75,17 +79,16 @@ export function useBoard(api: Api): BoardState {
   const send = useCallback(
     <T>(path: string, body?: Body): Promise<SendResult<T>> => {
       const run = async (): Promise<SendResult<T>> => {
-        let result: SendResult<T>
+        let posted: { readonly ok: true; readonly value: T } | ReturnType<typeof resultOf>
         try {
-          const value = await api.post<T>(path, typeof body === 'function' ? body(latest.current) : body)
+          posted = { ok: true, value: await api.post<T>(path, typeof body === 'function' ? body(latest.current) : body) }
           setError(undefined)
-          result = { ok: true, value }
         } catch (cause) {
-          result = resultOf(cause)
-          setError(result.message)
+          posted = resultOf(cause)
+          setError(posted.message)
         }
-        await reload()
-        return result
+        const read = await reload()
+        return posted.ok ? { ...posted, read } : posted
       }
       const next = queue.current.then(run, run)
       queue.current = next

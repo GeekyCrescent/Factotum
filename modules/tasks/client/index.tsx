@@ -11,6 +11,7 @@
  */
 
 import './client.css'
+import './phone.css'
 import './cards.css'
 import './board.css'
 import './sheets.css'

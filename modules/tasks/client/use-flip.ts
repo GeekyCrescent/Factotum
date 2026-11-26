@@ -3,9 +3,11 @@
  * starts where it was and springs to where it is — the gap of a card that left closes, the gap of one
  * that came back (a failed send) opens.
  *
- * The tops are measured after each change of `key` and kept for the next one, so only the column that
- * changed is measured: 200 cards in another column cost nothing. `offsetTop` is layout, not paint, so a
- * row still mid-spring is measured where it belongs, not where its transform has it.
+ * The tops are measured after EVERY render (layout, no paint), so a row that changed height without
+ * a change of ids leaves no stale top behind; only a change of `key` animates. `offsetTop` is layout,
+ * not paint, so a row still mid-spring is measured where it belongs, not where its transform has it.
+ * A row with no id is skipped. The first measure animates nothing, but a list that was measured empty
+ * can still open a gap for a card that comes back.
  *
  * With reduced-motion it animates nothing: the gap closes at once (requirements §0.2).
  */
@@ -23,38 +25,59 @@ function rowsOf(list: HTMLElement): readonly HTMLElement[] {
   return Array.from(list.querySelectorAll<HTMLElement>(':scope > [data-card]'))
 }
 
+function idOf(row: HTMLElement): string | undefined {
+  const id = row.dataset['card']
+  return id === undefined || id === '' ? undefined : id
+}
+
 function topsOf(list: HTMLElement): ReadonlyMap<string, number> {
-  const rows = rowsOf(list)
   // Both are offset from the same parent unless the list is that parent itself.
-  return new Map(rows.map((row) => [row.dataset['card'] ?? '', row.offsetTop - (row.offsetParent === list ? 0 : list.offsetTop)]))
+  const shift = (row: HTMLElement): number => (row.offsetParent === list ? 0 : list.offsetTop)
+  const tops = new Map<string, number>()
+  for (const row of rowsOf(list)) {
+    const id = idOf(row)
+    if (id !== undefined) tops.set(id, row.offsetTop - shift(row))
+  }
+  return tops
+}
+
+/** Each row that moved springs from where it was: `was` is the measure before the change. */
+function animateMoves(list: HTMLElement, was: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>, wide: boolean): void {
+  let moved = 0
+  for (const row of rowsOf(list)) {
+    const id = idOf(row)
+    const from = id === undefined ? undefined : was.get(id)
+    const to = id === undefined ? undefined : now.get(id)
+    if (from === undefined || to === undefined || from === to) continue
+    row.animate([{ transform: `translateY(${from - to}px)` }, { transform: 'none' }], {
+      duration: wide ? MS.gapDesk : MS.gapPhone,
+      easing: easing('--ease-spring'),
+      delay: moved * FLIP_STAGGER_MS,
+      // Held at the start while it waits its turn, or it would jump there first.
+      fill: 'backwards',
+    })
+    moved += 1
+  }
 }
 
 export function useFlip(listRef: RefObject<HTMLElement>, key: string): void {
   const wide = useWide()
   const before = useRef<ReadonlyMap<string, number>>(new Map())
+  const measured = useRef(false)
+  const lastKey = useRef(key)
 
+  // After every render: the tops stay current; only a change of the cards animates.
   useLayoutEffect(() => {
     const list = listRef.current
     if (list === null) return
     const was = before.current
     const now = topsOf(list)
     before.current = now
-    if (was.size === 0 || isReducedMotion()) return
-    let moved = 0
-    for (const row of rowsOf(list)) {
-      const id = row.dataset['card'] ?? ''
-      const from = was.get(id)
-      const to = now.get(id)
-      if (from === undefined || to === undefined || from === to) continue
-      row.animate([{ transform: `translateY(${from - to}px)` }, { transform: 'none' }], {
-        duration: wide ? MS.gapDesk : MS.gapPhone,
-        easing: easing('--ease-spring'),
-        delay: moved * FLIP_STAGGER_MS,
-        // Held at the start while it waits its turn, or it would jump there first.
-        fill: 'backwards',
-      })
-      moved += 1
-    }
-    // Only when the cards changed: a re-render of the same list measures nothing.
-  }, [key])
+    const changed = lastKey.current !== key
+    lastKey.current = key
+    const first = !measured.current
+    measured.current = true
+    if (first || !changed || isReducedMotion()) return
+    animateMoves(list, was, now, wide)
+  })
 }

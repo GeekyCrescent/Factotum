@@ -7,6 +7,7 @@
  * The project is a dot, never a coloured stripe down the side (direccion-visual, «Bordes»).
  */
 
+import { memo } from 'preact/compat'
 import { useRef } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import type { Dragging } from './drag.ts'
@@ -46,7 +47,11 @@ function Progress({ task }: { readonly task: Task }) {
   )
 }
 
-export function Card({
+/**
+ * `memo`: a step of a flight re-renders the column, not every card in it. Its props are stable — the
+ * task object is the read's, `open` and `grip` are callbacks of `<Board>` that do not change.
+ */
+export const Card = memo(function Card({
   task,
   today,
   open,
@@ -98,12 +103,13 @@ export function Card({
       )}
     </li>
   )
-}
+})
 
 /**
  * One column's cards, in order, with the drop line where a dragged card would land. The dragged card
  * keeps its place (dimmed) until it is dropped: the line is placed among the OTHER cards. A card in
- * flight is not drawn (design D1), and the others spring into its gap (`use-flip`).
+ * flight is not drawn (design D1), and the others spring into its gap (`use-flip`). `isHidden` keeps
+ * its identity while the same cards fly (`use-motion-board.ts`), and each `Card` is a `memo`.
  */
 export function ColumnList({
   status,

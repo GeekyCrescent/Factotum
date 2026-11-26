@@ -169,7 +169,7 @@
   font-weight: 500;
 }
 
-.t-subtasks h3,
+.t-subtasks h2,
 .t-notes > span {
   display: flex;
   gap: var(--space-1h);

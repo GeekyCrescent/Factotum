@@ -37,7 +37,7 @@ export type EasingToken = '--ease-out' | '--ease-spring' | '--ease-arc'
 
 /** What `easing()` gives when not even `--ease-out` can be read: a keyword every browser knows. */
 const LAST_RESORT = 'ease-out'
-/** Once per document: a page has one, and a test hands each case a new one. */
+/** Once per document: a page has one, and a test hands each case a new one. Only good reads are kept. */
 const curves = new WeakMap<object, Map<EasingToken, string>>()
 
 function supported(value: string): boolean {
@@ -46,7 +46,8 @@ function supported(value: string): boolean {
 
 /**
  * The curve of a token, read once per page. A curve the browser does not take — `linear()` before
- * Safari 17.2 — comes back as `--ease-out`: no bounce, but no `TypeError` from `animate`.
+ * Safari 17.2 — comes back as `--ease-out`: no bounce, but no `TypeError` from `animate`. A fallback is
+ * never kept: read before the stylesheet arrived, it would stand for the page's whole life.
  */
 export function easing(name: EasingToken): string {
   const root = document.documentElement
@@ -56,34 +57,51 @@ export function easing(name: EasingToken): string {
   const style = getComputedStyle(root)
   const value = style.getPropertyValue(name).trim()
   const out = style.getPropertyValue('--ease-out').trim()
-  const curve = supported(value) ? value : supported(out) ? out : LAST_RESORT
-  curves.set(root, new Map(known).set(name, curve))
-  return curve
+  if (!supported(value)) return supported(out) ? out : LAST_RESORT
+  curves.set(root, new Map(known).set(name, value))
+  return value
 }
 
 async function run(animation: Animation): Promise<void> {
   await animation.finished
 }
 
-/** Opacity only, never longer than `REDUCED_FADE_MS`. What every animation becomes under reduce. */
-export function fade(el: Element, from: number, to: number, ms: number = REDUCED_FADE_MS): Promise<void> {
-  return run(el.animate([{ opacity: from }, { opacity: to }], { duration: Math.min(ms, REDUCED_FADE_MS), fill: 'forwards' }))
+/**
+ * Opacity only, never longer than `REDUCED_FADE_MS`. What every animation becomes under reduce. `fill`
+ * is the caller's: `'forwards'` only for a copy that is removed after (`flyArc`, `flipTo`); a real
+ * element (a tab, a rail, a card) gets `'none'`, or it keeps that opacity for ever.
+ */
+export function fade(el: Element, from: number, to: number, fill: 'none' | 'forwards', ms: number = REDUCED_FADE_MS): Promise<void> {
+  return run(el.animate([{ opacity: from }, { opacity: to }], { duration: Math.min(ms, REDUCED_FADE_MS), fill }))
 }
 
 /** The tab or the rail that receives a card swells and comes back (crit. 1.4). */
 export function pulse(el: Element, scale: number, ms: number): Promise<void> {
-  if (isReducedMotion()) return fade(el, 0.6, 1)
+  if (isReducedMotion()) return fade(el, 0.6, 1, 'none')
   const frames = [{ transform: 'scale(1)' }, { transform: `scale(${scale})` }, { transform: 'scale(1)' }]
   return run(el.animate(frames, { duration: ms, easing: easing('--ease-out') }))
+}
+
+/** What a query finds a card by, or what is unique on the page: the copy carries none of them. */
+const COPY_DROPS = ['id', 'data-card', 'data-triage-card', 'data-today-card', 'data-triage-first'] as const
+
+/** The copy is decoration: no id twice on the page, no `[data-card]` a lookup could take, no focus. */
+function outOfReach(copy: HTMLElement): void {
+  const marked = Array.from(copy.querySelectorAll(COPY_DROPS.map((name) => `[${name}]`).join(',')))
+  for (const el of [copy, ...marked]) for (const name of COPY_DROPS) el.removeAttribute(name)
+  copy.setAttribute('inert', '')
+  copy.setAttribute('aria-hidden', 'true')
 }
 
 /**
  * A fixed copy of `card` on `body`, exactly where the card is: the thing that flies. The original is
  * left alone (the flight hides it), and the caller removes the copy when it lands or the send fails.
+ * The copy is inert and hidden from assistive tech, with no id and no `data-*` of a card (`outOfReach`).
  */
 export function flyerOf(card: HTMLElement): HTMLElement {
   const r = card.getBoundingClientRect()
   const copy = card.cloneNode(true) as HTMLElement
+  outOfReach(copy)
   copy.classList.add('t-flyer')
   Object.assign(copy.style, {
     left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
@@ -98,7 +116,7 @@ export function flyerOf(card: HTMLElement): HTMLElement {
  * last frame, so it never snaps back before it is removed.
  */
 export function flyArc(card: Element, target: Element, ms: number): Promise<void> {
-  if (isReducedMotion()) return fade(card, 1, 0)
+  if (isReducedMotion()) return fade(card, 1, 0, 'forwards')
   const r = card.getBoundingClientRect()
   const t = target.getBoundingClientRect()
   const tx = t.left + t.width / 2 - r.left - r.width * 0.06
@@ -123,7 +141,7 @@ function shadow(name: '--shadow' | '--shadow-lift'): string {
  * already painted where it belongs; the frames only start it where the field was.
  */
 export function landFrom(card: HTMLElement, from: DOMRect, ms: number): Promise<void> {
-  if (isReducedMotion()) return fade(card, 0, 1)
+  if (isReducedMotion()) return fade(card, 0, 1, 'none')
   const r = card.getBoundingClientRect()
   const dx = from.left - r.left
   const dy = from.top - r.top
@@ -160,7 +178,7 @@ function faceOf(className: string): HTMLElement {
  * The fade goes on the faces, on the same timing. Held at its last frame, as `flyArc`.
  */
 export function flipTo(card: HTMLElement, target: Element, backLabel: string, ms: number): Promise<void> {
-  if (isReducedMotion()) return fade(card, 1, 0)
+  if (isReducedMotion()) return fade(card, 1, 0, 'forwards')
   const r = card.getBoundingClientRect()
   const t = target.getBoundingClientRect()
   const front = faceOf('t-flip-front')
@@ -192,7 +210,7 @@ const HAND_FROM = 'translateY(-28px) rotate(-6deg)'
  */
 export async function dealCards(cards: readonly Element[]): Promise<void> {
   if (isReducedMotion()) {
-    await Promise.all(cards.map((card) => fade(card, 0, 1)))
+    await Promise.all(cards.map((card) => fade(card, 0, 1, 'none')))
     return
   }
   const frames = [{ transform: HAND_FROM, opacity: 0 }, { transform: 'none', opacity: 1 }]

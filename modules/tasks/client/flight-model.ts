@@ -23,7 +23,7 @@ export type Source = Column | 'triage'
 export interface Flight {
   readonly id: string
   readonly source: Source
-  /** When it took off, in ms (`Date.now()`), for the guard. */
+  /** When it took off, in ms of a monotonic clock (`performance.now()`), for the guard. */
   readonly since: number
   /** The daemon confirmed: `send` resolved ok AND, if the source has a list of its own, it was re-read. */
   readonly confirmed: boolean
@@ -74,6 +74,14 @@ export function isHidden(flights: readonly Flight[], id: string, _source: Source
 }
 
 /**
+ * What the lists paint from: which cards fly, and from where. `confirm` and `land` leave it as it is,
+ * so the hook can hand the lists the same `isHidden` and none of them paints again (design D1).
+ */
+export function flightsKey(flights: readonly Flight[]): string {
+  return flights.map((f) => `${f.source}:${f.id}`).join(' ')
+}
+
+/**
  * Whether a card from `source` is in flight: the desk keeps the Triage column mounted, empty or not,
  * until its last flight lets go, so the columns do not shift under a card that is turning (crit. 1.8).
  */
@@ -110,6 +118,11 @@ export function stepOf(effect: PendingEffect, mounted: boolean, tab: Column | un
   if (frames >= AFTER_FRAMES) return { kind: 'send-plain' }
   if (tab !== undefined && tab !== effect.status) return { kind: 'switch-tab', to: effect.status }
   return { kind: 'wait' }
+}
+
+/** The pending effects as a key: a frame of `after()` that only counts leaves it as it is. */
+export function pendingKey(pending: readonly PendingEffect[]): string {
+  return pending.map((p) => `${p.kind}:${p.status}:${p.id}`).join(' ')
 }
 
 /** Whether a Complete is still to go out: the redirect to the review waits for it (crit. 5.1). */

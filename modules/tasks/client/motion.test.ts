@@ -39,6 +39,7 @@ class FakeElement {
   readonly classes = new Set<string>()
   readonly style: Record<string, string> = {}
   readonly classList = { add: (...names: string[]) => names.forEach((n) => this.classes.add(n)) }
+  attributes = new Map<string, string>()
   children: FakeElement[] = []
   parent: FakeElement | undefined
   className = ''
@@ -54,8 +55,22 @@ class FakeElement {
   getBoundingClientRect(): Rect {
     return this.rect
   }
+  /** Deep, as `cloneNode(true)`: the attributes and the children come along. */
   cloneNode(): FakeElement {
-    return new FakeElement(this.rect)
+    const copy = new FakeElement(this.rect)
+    copy.attributes = new Map(this.attributes)
+    copy.append(...this.children.map((child) => child.cloneNode()))
+    return copy
+  }
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value)
+  }
+  removeAttribute(name: string): void {
+    this.attributes.delete(name)
+  }
+  /** Every descendant: the selector is not parsed, so a test asserts on the attributes, not the query. */
+  querySelectorAll(_selector: string): readonly FakeElement[] {
+    return this.children.flatMap((child) => [child, ...child.querySelectorAll(_selector)])
   }
   get childNodes(): readonly FakeElement[] {
     return this.children
@@ -92,7 +107,7 @@ async function everyCall(): Promise<readonly Call[]> {
   const field: Rect = { left: 0, top: 780, width: 390, height: 44 }
   await motion.flyArc(card as unknown as Element, target as unknown as Element, motion.MS.flyDesk)
   await motion.pulse(tab as unknown as Element, motion.TAB_PULSE_SCALE, motion.MS.tabPulse)
-  await motion.fade(faded as unknown as Element, 1, 0)
+  await motion.fade(faded as unknown as Element, 1, 0, 'none')
   await motion.landFrom(landed as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
   await motion.flipTo(flipped as unknown as HTMLElement, target as unknown as Element, 'Todo', motion.MS.accept)
   const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
@@ -123,9 +138,33 @@ test('with reduced-motion no function animates transform, and every one lasts 15
 test('fade never runs longer than REDUCED_FADE_MS, whatever it is asked', async () => {
   fake({ reduce: true, linear: true })
   const el = new FakeElement()
-  await motion.fade(el as unknown as Element, 0, 1, 900)
+  await motion.fade(el as unknown as Element, 0, 1, 'none', 900)
   assert.equal(el.calls[0]?.options.duration, motion.REDUCED_FADE_MS)
   assert.deepEqual(el.calls[0]?.keyframes, [{ opacity: 0 }, { opacity: 1 }])
+})
+
+test('fade holds its last frame only when asked: a copy that is removed, never a real element', async () => {
+  fake({ reduce: true, linear: true })
+  const copy = new FakeElement()
+  const real = new FakeElement()
+  await motion.fade(copy as unknown as Element, 1, 0, 'forwards')
+  await motion.fade(real as unknown as Element, 0, 1, 'none')
+  assert.equal(copy.calls[0]?.options.fill, 'forwards')
+  assert.equal(real.calls[0]?.options.fill, 'none')
+})
+
+test('with reduced-motion, pulse holds no opacity on the tab: it is a real element (crit. 1.10)', async () => {
+  fake({ reduce: true, linear: true })
+  const tab = new FakeElement()
+  await motion.pulse(tab as unknown as Element, motion.TAB_PULSE_SCALE, motion.MS.tabPulse)
+  assert.deepEqual(tab.calls, [{ keyframes: [{ opacity: 0.6 }, { opacity: 1 }], options: { duration: 150, fill: 'none' } }])
+})
+
+test('with reduced-motion, flyArc holds its fade: the copy stays gone until it is removed', async () => {
+  fake({ reduce: true, linear: true })
+  const copy = new FakeElement()
+  await motion.flyArc(copy as unknown as Element, new FakeElement() as unknown as Element, motion.MS.flyDesk)
+  assert.deepEqual(copy.calls, [{ keyframes: [{ opacity: 1 }, { opacity: 0 }], options: { duration: 150, fill: 'forwards' } }])
 })
 
 test('without linear(), easing(--ease-spring) is the curve of --ease-out: no bounce, but no TypeError (design D2)', async () => {
@@ -158,6 +197,14 @@ test('a token that is missing falls back to --ease-out, and with no tokens at al
   g.document = { documentElement: {}, body: {} }
   g.getComputedStyle = () => ({ getPropertyValue: () => '' })
   assert.equal(motion.easing('--ease-arc'), 'ease-out')
+})
+
+test('a fallback is not kept: once the stylesheet is there, the token is read (design D2)', async () => {
+  fake({ reduce: false, linear: true })
+  g.getComputedStyle = () => ({ getPropertyValue: () => '' })
+  assert.equal(motion.easing('--ease-arc'), 'ease-out')
+  g.getComputedStyle = () => ({ getPropertyValue: (name: string) => TOKENS[name] ?? '' })
+  assert.equal(motion.easing('--ease-arc'), ARC)
 })
 
 test('flyArc: the arc of the mockup, towards the middle of the target, on --ease-arc, held at its end', async () => {
@@ -196,6 +243,22 @@ test('flyerOf: a fixed copy on body, with the class t-flyer, where the card is a
   assert.deepEqual(copy.style, { left: '12px', top: '340px', width: '366px', height: '90px', transform: 'none', visibility: 'visible' })
 })
 
+test('flyerOf: the copy is out of reach — no id, no data-* a query finds a card by, inert and hidden (design D1)', async () => {
+  fake({ reduce: false, linear: true })
+  const card = new FakeElement()
+  for (const [name, value] of [['id', 'c1'], ['data-card', 'c1'], ['data-triage-card', 'c1'], ['data-today-card', 'c1'], ['class', 't-card']]) {
+    card.setAttribute(name as string, value as string)
+  }
+  const button = new FakeElement()
+  button.setAttribute('id', 'open-c1')
+  button.setAttribute('data-triage-first', '')
+  card.append(button)
+  const copy = motion.flyerOf(card as unknown as HTMLElement) as unknown as FakeElement
+  assert.deepEqual([...copy.attributes], [['class', 't-card'], ['inert', ''], ['aria-hidden', 'true']])
+  assert.deepEqual([...(copy.children[0]?.attributes ?? [])], [], 'a button inside loses its id and its data-* too')
+  assert.equal(card.attributes.get('data-card'), 'c1', 'the original keeps them')
+})
+
 test('the durations and constants of design D2', async () => {
   fake({ reduce: false, linear: true })
   assert.deepEqual(motion.MS, {
@@ -229,7 +292,7 @@ test('landFrom with reduced-motion: the card only fades in, in 150 ms or less (c
   fake({ reduce: true, linear: true })
   const card = new FakeElement()
   await motion.landFrom(card as unknown as HTMLElement, { left: 0, top: 0, width: 10, height: 10 } as DOMRect, motion.MS.capture)
-  assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'forwards' } }])
+  assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'none' } }])
 })
 
 test('landFrom: a card with no width yet keeps its own width instead of an infinite scale', async () => {
@@ -308,7 +371,7 @@ test('dealCards with reduced-motion: every card only fades in, at once, in 150 m
   const hand = Array.from({ length: 7 }, () => new FakeElement())
   await motion.dealCards(hand as unknown as readonly Element[])
   for (const card of hand) {
-    assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'forwards' } }])
+    assert.deepEqual(card.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'none' } }])
   }
 })
 

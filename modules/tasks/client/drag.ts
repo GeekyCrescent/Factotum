@@ -16,7 +16,7 @@
  */
 
 import type { RefObject } from 'preact'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { dropAt, type CardBox, type Column, type ColumnBox, type Drop } from './model.ts'
 
 /** How far the pointer moves before a press on the grip is a drag and not a tap. */
@@ -67,7 +67,8 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: (id: string, 
   dropped.current = onDrop
   useEffect(() => () => stop.current?.(), [])
 
-  const start = (id: string, event: PointerEvent): void => {
+  // Stable across renders (refs and a state setter only), so a `memo` card is not painted again for it.
+  const start = useCallback((id: string, event: PointerEvent): void => {
     const board = root.current
     // One drag at a time: a second finger on another grip is ignored.
     if (board === null || event.button !== 0 || stop.current !== undefined) return
@@ -140,7 +141,7 @@ export function useBoardDrag(root: RefObject<HTMLElement>, onDrop: (id: string, 
     handle.addEventListener('lostpointercapture', cancel)
     window.addEventListener('keydown', key)
     frame = requestAnimationFrame(scroll)
-  }
+  }, [root])
 
   return { dragging, start }
 }
