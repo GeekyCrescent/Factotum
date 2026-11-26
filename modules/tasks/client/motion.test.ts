@@ -39,7 +39,8 @@ class FakeElement {
   readonly classes = new Set<string>()
   readonly style: Record<string, string> = {}
   readonly classList = { add: (...names: string[]) => names.forEach((n) => this.classes.add(n)) }
-  readonly children: FakeElement[] = []
+  children: FakeElement[] = []
+  parent: FakeElement | undefined
   className = ''
   textContent = ''
   readonly rect: Rect
@@ -56,8 +57,16 @@ class FakeElement {
   cloneNode(): FakeElement {
     return new FakeElement(this.rect)
   }
+  get childNodes(): readonly FakeElement[] {
+    return this.children
+  }
+  /** As the DOM: a node appended elsewhere leaves its old parent. */
   append(...els: FakeElement[]): void {
-    this.children.push(...els)
+    for (const el of els) {
+      if (el.parent !== undefined) el.parent.children = el.parent.children.filter((c) => c !== el)
+      el.parent = this
+      this.children.push(el)
+    }
   }
 }
 
@@ -239,10 +248,16 @@ test('landFrom with no shadow tokens: the frames say none, never an empty value'
 test('flipTo: turns on its vertical axis from the Triage face to the destination\'s, and goes down to it (crit. 1.8)', async () => {
   fake({ reduce: false, linear: true })
   const card = new FakeElement({ left: 20, top: 300, width: 300, height: 100 })
+  const title = new FakeElement()
+  const actions = new FakeElement()
+  card.append(title, actions)
   const target = new FakeElement({ left: 400, top: 40, width: 100, height: 20 })
   await motion.flipTo(card as unknown as HTMLElement, target as unknown as Element, 'Backlog', motion.MS.accept)
-  const [back] = card.children
-  assert.ok(back)
+  const [front, back] = card.children
+  assert.ok(front && back)
+  assert.equal(card.children.length, 2, 'the copy holds the two faces and nothing else')
+  assert.equal(front.className, 't-flip-front')
+  assert.deepEqual(front.children, [title, actions], 'the Triage face is the card as it was')
   assert.equal(back.className, 't-flip-back')
   assert.equal(back.textContent, 'Backlog')
   assert.ok(card.classes.has('t-flip'))
@@ -251,11 +266,17 @@ test('flipTo: turns on its vertical axis from the Triage face to the destination
   const tx = 400 + 50 - 20 - 150
   const ty = 40 + 10 - 300 - 50
   assert.deepEqual(call.keyframes, [
-    { transform: 'perspective(800px) translate(0px, 0px) rotateY(0deg) scale(1)', opacity: 1 },
-    { transform: 'perspective(800px) translate(0px, 0px) rotateY(180deg) scale(0.9)', opacity: 1, offset: 0.55 },
-    { transform: `perspective(800px) translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)`, opacity: 0.2 },
+    { transform: 'perspective(800px) translate(0px, 0px) rotateY(0deg) scale(1)' },
+    { transform: 'perspective(800px) translate(0px, 0px) rotateY(180deg) scale(0.9)', offset: 0.55 },
+    { transform: `perspective(800px) translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)` },
   ])
+  assert.ok(call.keyframes.every((frame) => !('opacity' in frame)), 'opacity on the copy flattens its 3D: both faces would show, one mirrored')
   assert.deepEqual(call.options, { duration: 240, easing: ARC, fill: 'forwards' })
+  for (const face of [front, back]) {
+    assert.deepEqual(face.calls, [
+      { keyframes: [{ opacity: 1 }, { opacity: 1, offset: 0.55 }, { opacity: 0.2 }], options: { duration: 240, easing: ARC, fill: 'forwards' } },
+    ])
+  }
 })
 
 test('flipTo with reduced-motion: no back face and no turn, only a fade of 150 ms or less (crit. 1.10)', async () => {

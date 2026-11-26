@@ -21,3 +21,13 @@ export function ErrorNotice({
     </div>
   )
 }
+
+/** The notice with Dismiss, padded to the page, or nothing while there is no message. */
+export function DismissibleError({ message, dismiss }: { readonly message: string | undefined; readonly dismiss: () => void }) {
+  if (message === undefined) return null
+  return (
+    <div class="t-pad-x">
+      <ErrorNotice message={message} action={{ label: 'Dismiss', run: dismiss }} />
+    </div>
+  )
+}

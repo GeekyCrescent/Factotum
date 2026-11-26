@@ -140,27 +140,44 @@ export function landFrom(card: HTMLElement, from: DOMRect, ms: number): Promise<
 
 /** The depth of the turn of `flipTo`: enough to read as a card, not a spin. */
 const FLIP_PERSPECTIVE = 'perspective(800px)'
+/** Where in the flip the card has turned over, and starts going down. */
+const FLIP_TURNED = 0.55
+
+/** A face of the flip: a plain box the copy's content or the destination's name goes in. */
+function faceOf(className: string): HTMLElement {
+  const face = document.createElement('div')
+  face.className = className
+  return face
+}
 
 /**
  * An accepted Triage card (crit. 1.8): the copy turns on its vertical axis, from its Triage face to a
- * back face that names the destination (`backLabel`), and goes down into `target`. The back face is a
- * child of the copy, so it goes when the copy goes. Held at its last frame, as `flyArc`.
+ * back face that names the destination (`backLabel`), and goes down into `target`.
+ *
+ * TWO FACES, ONE AT A TIME. The copy's content moves into `.t-flip-front`, and `.t-flip-back` is the
+ * other face; the copy itself keeps its 3D (`preserve-3d`) and each face hides its back. So the copy
+ * never animates opacity — an opacity under 1 flattens its 3D, and then both faces show, one mirrored.
+ * The fade goes on the faces, on the same timing. Held at its last frame, as `flyArc`.
  */
 export function flipTo(card: HTMLElement, target: Element, backLabel: string, ms: number): Promise<void> {
   if (isReducedMotion()) return fade(card, 1, 0)
   const r = card.getBoundingClientRect()
   const t = target.getBoundingClientRect()
-  const back = document.createElement('div')
-  back.className = 't-flip-back'
+  const front = faceOf('t-flip-front')
+  front.append(...Array.from(card.childNodes))
+  const back = faceOf('t-flip-back')
   back.textContent = backLabel
   card.classList.add('t-flip')
-  card.append(back)
+  card.append(front, back)
   const tx = t.left + t.width / 2 - r.left - r.width / 2
   const ty = t.top + t.height / 2 - r.top - r.height / 2
-  const frames = [
-    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(0deg) scale(1)`, opacity: 1 },
-    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(180deg) scale(0.9)`, opacity: 1, offset: 0.55 },
-    { transform: `${FLIP_PERSPECTIVE} translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)`, opacity: 0.2 },
+  const options = { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' } as const
+  const turn = [
+    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(0deg) scale(1)` },
+    { transform: `${FLIP_PERSPECTIVE} translate(0px, 0px) rotateY(180deg) scale(0.9)`, offset: FLIP_TURNED },
+    { transform: `${FLIP_PERSPECTIVE} translate(${tx}px, ${ty}px) rotateY(180deg) scale(0.2)` },
   ]
-  return run(card.animate(frames, { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' }))
+  const dim = [{ opacity: 1 }, { opacity: 1, offset: FLIP_TURNED }, { opacity: 0.2 }]
+  for (const face of [front, back]) face.animate(dim, options)
+  return run(card.animate(turn, options))
 }

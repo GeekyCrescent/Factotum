@@ -7,6 +7,7 @@ import {
   fail,
   hasPendingEffects,
   hide,
+  inFlightFrom,
   isHidden,
   land,
   settled,
@@ -100,6 +101,14 @@ test(`expire lets go of a flight older than FLIGHT_GUARD_MS (${FLIGHT_GUARD_MS} 
   assert.equal(FLIGHT_GUARD_MS, 10_000)
   assert.deepEqual(expire(flights, T0 + FLIGHT_GUARD_MS), flights)
   assert.deepEqual(expire(flights, T0 + FLIGHT_GUARD_MS + 1), [flight('young', 'todo', T0 + 5_000)])
+})
+
+test('inFlightFrom: the desk keeps the Triage column while a card from it flies, and drops it once the flight lets go (crit. 1.8)', () => {
+  const flying = hide(hide(none, flight('a', 'triage')), flight('b', 'todo'))
+  assert.equal(inFlightFrom(flying, 'triage'), true)
+  assert.equal(inFlightFrom(flying, 'backlog'), false)
+  assert.equal(inFlightFrom(settled(land(confirm(flying, 'a'), 'a')), 'triage'), false)
+  assert.equal(inFlightFrom(none, 'triage'), false)
 })
 
 const complete: PendingEffect = { kind: 'complete', id: 'a', status: 'in_progress' }

@@ -35,32 +35,41 @@
 }
 
 /*
- * An accepted Triage card turning (`flipTo`, crit. 1.8): the copy's own content is its front face, and
- * `.t-flip-back`, a child, is the back one, naming the destination. 1px in front of the copy once turned,
- * so the two never fight for the same plane.
+ * An accepted Triage card turning (`flipTo`, crit. 1.8). The copy is only the 3D holder: no card of its
+ * own, nothing that flattens its 3D. Its content is `.t-flip-front`, the Triage face; `.t-flip-back`,
+ * turned beforehand, names the destination. Each face hides its back, so one shows at a time.
  */
-.t-flip {
+.t-flyer.t-flip {
   transform-style: preserve-3d;
+  background: none;
+  box-shadow: none;
+  border-color: transparent;
 }
 
-.t-flip > :not(.t-flip-back) {
-  backface-visibility: hidden;
-}
-
+.t-flip-front,
 .t-flip-back {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  background: var(--t-card);
+  backface-visibility: hidden;
+}
+
+/* The card's own layout (`.t-tcard` is a grid), now that its content lives in the face. */
+.t-flip-front {
+  display: inherit;
+  box-shadow: var(--shadow);
+}
+
+.t-flip-back {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: inherit;
-  background: var(--t-card);
   box-shadow: var(--shadow-lift);
   color: var(--accent-text);
   font-size: var(--text-heading);
   font-weight: 600;
-  transform: rotateY(180deg) translateZ(1px);
-  backface-visibility: hidden;
+  transform: rotateY(180deg);
 }
 
 /* The bar sits on the page, so the page reads as one surface under it. */

@@ -73,6 +73,14 @@ export function isHidden(flights: readonly Flight[], id: string, _source: Source
   return flights.some((f) => f.id === id)
 }
 
+/**
+ * Whether a card from `source` is in flight: the desk keeps the Triage column mounted, empty or not,
+ * until its last flight lets go, so the columns do not shift under a card that is turning (crit. 1.8).
+ */
+export function inFlightFrom(flights: readonly Flight[], source: Source): boolean {
+  return flights.some((f) => f.source === source)
+}
+
 // --- after(): an effect for the first frame the board is in view again --------------------------
 
 /** «Complete» from the task view or the focus: the card flies to Done once the columns are back. */

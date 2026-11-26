@@ -15,7 +15,7 @@ import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
 import { isOverdue, shortDay } from './model.ts'
 import { agoOf, readingOf, sourceOf, wroteOf } from './triage-model.ts'
-import type { Decision } from './use-triage.ts'
+import type { Decision, useDecide } from './use-triage.ts'
 
 export function TriageCard({
   task,
@@ -131,5 +131,34 @@ export function TriageColumn({ count, children }: { readonly count: number; read
       </header>
       {children}
     </section>
+  )
+}
+
+/**
+ * The desk's Triage column with its cards (the one in flight left out by the caller). Mounted by the
+ * board while it holds cards, and empty until its last flight lets go (crit. 1.8).
+ */
+export function DeskTriage({
+  tasks,
+  today,
+  decider,
+  open,
+}: {
+  readonly tasks: readonly Task[]
+  readonly today: string
+  readonly decider: Pick<ReturnType<typeof useDecide>, 'busy' | 'listRef' | 'decide'>
+  readonly open: (id: string) => void
+}) {
+  return (
+    <TriageColumn count={tasks.length}>
+      <TriageCards
+        tasks={tasks}
+        today={today}
+        busy={decider.busy}
+        listRef={decider.listRef}
+        open={open}
+        decide={(id, index, what) => void decider.decide(id, index, what)}
+      />
+    </TriageColumn>
   )
 }

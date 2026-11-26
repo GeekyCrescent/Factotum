@@ -31,7 +31,7 @@ import type { ViewProps } from './contract.ts'
 import { DesktopBoard } from './desktop.tsx'
 import { useBoardEdge } from './edge.ts'
 import { NextSheet } from './next.tsx'
-import { TriageCards, TriageColumn } from './triage-card.tsx'
+import { DeskTriage } from './triage-card.tsx'
 import { useBoardDrag } from './drag.ts'
 import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx'
 import { acceptFlight, columnHead } from './fly-targets.ts'
@@ -52,7 +52,7 @@ import {
   type Filter,
   type Pinned,
 } from './model.ts'
-import { ErrorNotice } from './notice.tsx'
+import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { TaskView } from './task-view.tsx'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
@@ -102,6 +102,9 @@ export function Board({
   const triageTasks = triageOn ? triage.list?.tasks : undefined
   // The column paints its cards without the one in flight; the column itself stays until the list is read.
   const triageShown = triageTasks?.filter((task) => !motion.isHidden(task.id, 'triage'))
+  // The desk's column: while it holds cards, and — empty — until its last flight lets go, so the
+  // columns never shift under a card that is turning towards one of them (crit. 1.8).
+  const triageColumn = wide && ((triageTasks?.length ?? 0) > 0 || motion.inFlight('triage'))
   const captureInput = useRef<HTMLInputElement>(null)
   // When the last card of the column is decided, the focus goes to the capture, not to the page.
   const decider = useDecide(actAll, triageShown, captureInput, acceptFlight(motion.fly, columnHead))
@@ -208,7 +211,7 @@ export function Board({
         late={late}
         onLate={openLate}
         // On a wide screen Triage is the board's first column: the chip is the phone's way in.
-        showTriage={view.triage > 0 && !(wide && triageTasks !== undefined && triageTasks.length > 0)}
+        showTriage={view.triage > 0 && !triageColumn}
         filters={filterCount(filter)}
         onFilter={() => setFiltering(true)}
         navigate={navigate}
@@ -219,20 +222,13 @@ export function Board({
       {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
 
       {/* The column's own read can fail too: one notice for both, and Dismiss clears both. */}
-      {(board.error ?? (triageOn ? triage.error : undefined)) === undefined ? null : (
-        <div class="t-pad-x">
-          <ErrorNotice
-            message={board.error ?? triage.error ?? ''}
-            action={{
-              label: 'Dismiss',
-              run: () => {
-                board.clearError()
-                triage.clearError()
-              },
-            }}
-          />
-        </div>
-      )}
+      <DismissibleError
+        message={board.error ?? (triageOn ? triage.error : undefined)}
+        dismiss={() => {
+          board.clearError()
+          triage.clearError()
+        }}
+      />
 
       {wide ? (
         <>
@@ -259,22 +255,7 @@ export function Board({
             addTo={addTo}
             dropOn={dragging?.drop?.status}
             rootRef={root}
-            {...(triageTasks === undefined || triageTasks.length === 0
-              ? {}
-              : {
-                  triage: (
-                    <TriageColumn count={triageShown?.length ?? 0}>
-                      <TriageCards
-                        tasks={triageShown ?? []}
-                        today={today}
-                        busy={decider.busy}
-                        listRef={decider.listRef}
-                        open={open}
-                        decide={(id, index, what) => void decider.decide(id, index, what)}
-                      />
-                    </TriageColumn>
-                  ),
-                })}
+            {...(triageColumn ? { triage: <DeskTriage tasks={triageShown ?? []} today={today} decider={decider} open={open} /> } : {})}
           />
           <p class="sr-only" role="status">
             {decidedLine(decider.said, triageTasks?.length ?? 0)}

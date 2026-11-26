@@ -25,6 +25,7 @@ import {
   fail,
   hasPendingEffects,
   hide,
+  inFlightFrom,
   isHidden as hiddenIn,
   land,
   settled,
@@ -48,6 +49,8 @@ export type Animate = (copy: HTMLElement) => Promise<void>
 
 export interface MotionBoard {
   readonly isHidden: (id: string, source: Source) => boolean
+  /** A card from `source` is in flight (the desk keeps the Triage column until it lets go). */
+  readonly inFlight: (source: Source) => boolean
   /** Animates `el` and sends `path` AT ONCE. Lets go when the daemon confirmed AND the copy landed. */
   readonly fly: <T = unknown>(id: string, source: Source, el: HTMLElement, animate: Animate, path: string, body?: Body) => Promise<SendResult<T>>
   /** A Complete for the first frame the board is in view again («Complete» from the view or the focus). */
@@ -197,5 +200,6 @@ export function useMotionBoard(board: BoardState, options: MotionOptions = {}): 
   )
 
   const isHidden = useCallback((id: string, source: Source): boolean => hiddenIn(flights, id, source), [flights])
-  return { isHidden, fly, after, hasPending: hasPendingEffects(pending) }
+  const inFlight = useCallback((source: Source): boolean => inFlightFrom(flights, source), [flights])
+  return { isHidden, inFlight, fly, after, hasPending: hasPendingEffects(pending) }
 }
