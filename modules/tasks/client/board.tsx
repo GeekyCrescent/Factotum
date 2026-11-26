@@ -14,7 +14,8 @@
  * the card flies to Done from there (`after`). A capture lands from the field (`land-capture.ts`, 1.7);
  * a card accepted from the Triage column turns towards its column (1.8).
  * SNOOZED CARDS (D6) are taken out FIRST (`visible`): columns, their counts, overdue and the order of
- * `j`/`k` never see them, and Today leaves them out itself. The sheet is `use-snooze.ts`'s (crit. 4.1).
+ * `j`/`k` never see them, and Today leaves them out itself. The sheet is `use-snooze.ts`'s (crit. 4.1);
+ * «N snoozed» in the bar opens their list (`snoozed-sheet.tsx`), and a card back falls in once (`use-back-drop.ts`).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
@@ -57,8 +58,11 @@ import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
 import { useDesk } from './use-desk.ts'
-import { visible } from './snooze-model.ts'
+import { snoozedOf, visible } from './snooze-model.ts'
 import { SnoozeSheet } from './snooze-sheet.tsx'
+import { SnoozedSheet } from './snoozed-sheet.tsx'
+import { useBackDrop } from './use-back-drop.ts'
+import { useSendAll } from './use-send-all.ts'
 import { useSnooze } from './use-snooze.ts'
 import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
@@ -90,23 +94,12 @@ export function Board({
   const triageCount = board.view?.triage ?? 0
   const triageOn = wide && triageCount > 0
   const triage = useTriage(api, triageOn, triageCount)
-  const { send: boardSend } = board
-  const { reload: triageReload } = triage
-  /** A change, then Triage read again while the column shows: a card accepted from it leaves it. */
-  const sendAll = useCallback(
-    async <T,>(path: string, body?: unknown) => {
-      const sent = await boardSend<T>(path, body)
-      if (triageOn) await triageReload()
-      return sent
-    },
-    [boardSend, triageReload, triageOn],
-  )
-  const actAll = useCallback(async (path: string, body?: unknown): Promise<boolean> => (await sendAll(path, body)).ok, [sendAll])
+  const { sendAll, actAll } = useSendAll(board.send, triage.reload, triageOn)
   const [tab, setTab] = useState<Column>('todo')
   const motion = useMotionBoard(board, {
     ...(wide ? {} : { phone: { tab, setTab } }),
     // Triage has a list of its own: a flight from it is confirmed once that list was read again.
-    confirm: (source) => (source === 'triage' && triageOn ? triageReload() : Promise.resolve(true)),
+    confirm: (source) => (source === 'triage' && triageOn ? triage.reload() : Promise.resolve(true)),
   })
   const triageTasks = triageOn ? triage.list?.tasks : undefined
   // The column paints its cards without the one in flight; the column itself stays until the list is read.
@@ -120,6 +113,8 @@ export function Board({
   const [filter, setFilterState] = useState<Filter>(readFilter)
   const [closeLater, setCloseLater] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [listing, setListing] = useState(false)
+  const closeListing = useCallback(() => setListing(false), [])
   const [opened, setOpened] = useState<ReadonlySet<Pinned>>(new Set())
   const [target, setTarget] = useState<Target>('todo')
   // A column's «+» points the capture at that column: until the field is left, Enter adds there by hand.
@@ -139,6 +134,7 @@ export function Board({
   const shown = view === undefined ? [] : visible(view.tasks, view.today).filter((task) => matches(task, filter))
   const columns = columnsOf(shown)
   const today = view?.today ?? ''
+  useBackDrop(view?.tasks, today)
 
   const open = useCallback((id: string) => navigate(encodeURIComponent(id)), [navigate])
   const idOf = (sent: SendResult<Task>): string | undefined => (sent.ok ? sent.value.id : undefined)
@@ -168,6 +164,7 @@ export function Board({
 
   const closing = view.needsClose && !closeLater && !asking
   const late = overdueOf(visible(view.tasks, today), today)
+  const snoozed = snoozedOf(view.tasks, today)
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
   // On the phone the card's tab comes first, as the overdue strip did: going back shows it.
   const openLate = (task: Task): void => {
@@ -218,6 +215,8 @@ export function Board({
         week={week}
         late={late}
         onLate={openLate}
+        snoozed={snoozed.length}
+        onSnoozed={() => setListing(true)}
         // On a wide screen Triage is the board's first column: the chip is the phone's way in.
         showTriage={view.triage > 0 && !triageColumn}
         filters={filterCount(filter)}
@@ -292,6 +291,7 @@ export function Board({
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />
       ) : null}
       {snooze.task === undefined ? null : <SnoozeSheet title={snooze.task.title} today={today} onPick={snooze.pick} onClose={snooze.close} />}
+      {listing ? <SnoozedSheet tasks={snoozed} act={board.act} open={open} onClose={closeListing} /> : null}
       {asking ? <NextSheet next={next} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>

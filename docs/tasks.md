@@ -84,6 +84,20 @@ away, and restart.
 
 Done and canceled cards are kept, forever, in the history of their cycle.
 
+**Going back to an older build.** A snoozed card carries one key more in the file, `snoozedUntil`, and
+only while it is snoozed: a card that is not snoozed has no such key, and completing or canceling a card
+removes it, so the cycles in the history never carry it. A build from before snooze (`cb5c47b` and
+older) does not know that key, and its schema is strict:
+
+| Going back with… | What happens | Remedy |
+|---|---|---|
+| no snoozed card | it starts as usual; nothing is lost | — |
+| a snoozed card | `tasks` switches off with the reason `tasks.N: Unrecognized key: "snoozedUntil"` (`N` is the card's place in the list); `board.json.bad-<date>` is written next to it; the original is left untouched | go forward again, or unsnooze every card before going back |
+| a card canceled from the Monday pile | it starts as usual: in the file it is one more `canceled` card | — |
+
+So before a rollback, open **N snoozed** and unsnooze them all; or, if it already happened, start the
+newer build again: it reads the untouched `board.json` as it was, with nothing lost.
+
 ## 6. Who can create tasks
 
 Like every route of factotum ([ADR-0002](adr/0002-no-credential-private-bind.md)), the board has no credential:
@@ -107,8 +121,8 @@ warning in the log.
 ## 8. The board, and how it moves
 
 **The bar.** One bar for both widths: the cycle, a pill with **N overdue** (it opens the oldest overdue
-card, switching the phone to its tab first), **What's next?**, the Triage chip on the phone, and the
-filter.
+card, switching the phone to its tab first), **What's next?**, **N snoozed** while a card is (§9), the
+Triage chip on the phone, and the filter.
 
 **A card is a page.** Tapping a card opens `/m/tasks/<id>` *in place of* the columns, not over them:
 the title, its properties in a list (column, priority, due date, reminder, estimate, area, labels,
@@ -193,6 +207,24 @@ back without changing anything, to the card of Today you came from. **The focus 
 lives only on that screen, and reloading the page restarts it from 25 minutes. A card finished elsewhere
 shows without the timer and with its subtasks read-only. A card deleted or closed on another device (or
 a `focus/` link with no card) says «This card is no longer on the board», with the way back.
+
+**Snooze.** A card you cannot do yet can leave the board until a day you choose. Swipe it to the left
+on the phone, press `s` on a wide screen with the card selected, or press **Snooze** in its view: a sheet
+offers **Tomorrow**, **Monday** (the next one; on a Monday, the one after) and **Pick a date**, any day
+from tomorrow to a year and a day from today — the same limits the daemon checks. Only an open card
+snoozes: not one in Triage, Done or Canceled. The card shrinks and fades where it is and leaves its
+column and its count. While it is snoozed it **does not count as overdue**, does not show in **Today**,
+and **What's next?** never proposes it. It stays in its cycle: a cycle that closes takes it to the next
+one with its day of return. **A reminder you set still rings**: snoozing a card never silences an
+explicit reminder that falls before it comes back.
+
+**N snoozed**, in the bar, shows only while some card is snoozed. It opens their list, the soonest back
+first, each with its column and its day of return, and **Unsnooze**, which puts the card back in its
+column at once. Opening a card from that list, or editing it there, does not wake it.
+
+On its day of return (the board's day, as everything here) the card is back **at the top of its column**,
+with **Back** in its line of signals, and the first time you see it in a visit it falls into its place.
+**Back** goes as soon as you open the card, or with any change to it — an edit, a move, Complete.
 
 The day the board is on is the daemon's (`today` in `GET /board`). A board left open past midnight is
 read again a little after the board's midnight, so Today and what is overdue move on by themselves.

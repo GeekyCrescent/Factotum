@@ -27,6 +27,7 @@ import { Icon } from './icon.tsx'
 import { focusesCard } from './keys-model.ts'
 import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
 import { easing, MS } from './motion.ts'
+import { isBack } from './snooze-model.ts'
 import type { CardKeys } from './use-board-keys.ts'
 import { useFlip } from './use-flip.ts'
 
@@ -125,6 +126,8 @@ export const Card = memo(function Card({
         <span class="t-card-title">{task.title}</span>
       )}
       <span class="t-card-meta">
+        {/* Back from a snooze (crit. 4.3): it falls in once (`use-back-drop.ts`), and opening it clears the mark. */}
+        {isBack(task, today) ? <span class="t-back">Back</span> : null}
         <PriorityGlyph priority={task.priority} labelled />
         {task.due === null ? null : (
           <span class={dueClass}>

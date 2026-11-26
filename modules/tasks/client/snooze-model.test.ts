@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isBack, isSnoozed, MAX_SNOOZE_DAYS, pickable, plusDays, snoozeOptions, visible } from './snooze-model.ts'
+import { backToDrop, isBack, isSnoozed, MAX_SNOOZE_DAYS, pickable, plusDays, snoozedOf, snoozeOptions, visible, wakesOnOpen } from './snooze-model.ts'
 
 const TODAY = '2026-11-27' // a Friday
 
@@ -75,4 +75,27 @@ test('crit. 4.1: «Pick a date» takes a day from tomorrow to today + 366, and n
   assert.equal(pickable(plusDays(TODAY, MAX_SNOOZE_DAYS + 1), options), false, 'one day past')
   assert.equal(pickable('', options), false, 'an empty field')
   assert.equal(pickable('2026-12-1', options), false, 'not a calendar date')
+})
+
+test('crit. 4.2: the «N snoozed» list is the snoozed cards only, the soonest back first', () => {
+  const soon: Card = { id: 'e', snoozedUntil: '2026-11-29' }
+  const tasks = [awake, { id: 'f', snoozedUntil: '2026-12-10' }, later, backToday, soon, { id: 'g', snoozedUntil: '2026-11-28' }]
+  assert.deepEqual(snoozedOf(tasks, TODAY).map((t) => t.id), ['b', 'g', 'e', 'f'], 'by day of return; a tie keeps the board order')
+  assert.equal(tasks[1]?.id, 'f', 'the input is not touched')
+  assert.deepEqual(snoozedOf([awake, backBefore], TODAY), [], 'none snoozed: no chip')
+})
+
+test('crit. 4.4: opening a card that is back wakes it once, and only a card that is back', () => {
+  assert.equal(wakesOnOpen(backToday, TODAY, false), true)
+  assert.equal(wakesOnOpen(backToday, TODAY, true), false, 'already sent in this opening: a re-read does not send again')
+  assert.equal(wakesOnOpen(later, TODAY, false), false, 'still snoozed: opening it from the list does not wake it')
+  assert.equal(wakesOnOpen(awake, TODAY, false), false)
+  assert.equal(wakesOnOpen(undefined, TODAY, false), false, 'not read yet')
+})
+
+test('crit. 4.3: a card that is back drops in the first time it is drawn in this visit, never again', () => {
+  const tasks = [awake, later, backToday, backBefore]
+  assert.deepEqual(backToDrop(tasks, TODAY, new Set()), ['c', 'd'])
+  assert.deepEqual(backToDrop(tasks, TODAY, new Set(['c'])), ['d'], 'one already dropped in')
+  assert.deepEqual(backToDrop([awake, later], TODAY, new Set()), [])
 })

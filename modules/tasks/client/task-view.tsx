@@ -34,6 +34,7 @@ import { SessionsPanel } from './sessions-panel.tsx'
 import { Delete, ViewActions } from './task-actions.tsx'
 import { Fields } from './task-fields.tsx'
 import { Subtasks } from './task-subtasks.tsx'
+import { useWakeOnOpen } from './use-snooze.ts'
 import { originSessionOf, sourceOf } from './triage-model.ts'
 
 type Act = (path: string, body?: unknown) => Promise<boolean>
@@ -77,6 +78,8 @@ export function TaskView(props: Props) {
   // Set by the editor on each render: Escape does not go back over changes still to save.
   const dirty = useRef(false)
   useBackOnEscape(back, dirty)
+  // A card back from a snooze loses its «Back» when it is opened: one write per opening (crit. 4.4).
+  useWakeOnOpen(live, props.today, props.act)
 
   // Never on the board: a card of a closed cycle (or of triage), read by id.
   useEffect(() => {

@@ -98,23 +98,20 @@ function fake(world: { readonly reduce: boolean; readonly linear: boolean }): vo
 
 /** Each animating function, run once on fresh elements; returns every `animate` call they made. */
 async function everyCall(): Promise<readonly Call[]> {
-  const card = new FakeElement()
+  const fresh = (): FakeElement => new FakeElement()
+  const [card, tab, faded, landed, flipped, sunk, dropped] = [fresh(), fresh(), fresh(), fresh(), fresh(), fresh(), fresh()]
   const target = new FakeElement({ left: 900, top: 20, width: 120, height: 40 })
-  const tab = new FakeElement()
-  const faded = new FakeElement()
-  const landed = new FakeElement()
-  const flipped = new FakeElement()
   const field: Rect = { left: 0, top: 780, width: 390, height: 44 }
   await motion.flyArc(card as unknown as Element, target as unknown as Element, motion.MS.flyDesk)
   await motion.pulse(tab as unknown as Element, motion.TAB_PULSE_SCALE, motion.MS.tabPulse)
   await motion.fade(faded as unknown as Element, 1, 0, 'none')
   await motion.landFrom(landed as unknown as HTMLElement, field as DOMRect, motion.MS.capture)
   await motion.flipTo(flipped as unknown as HTMLElement, target as unknown as Element, 'Todo', motion.MS.accept)
-  const sunk = new FakeElement()
   await motion.sink(sunk as unknown as Element, motion.MS.snooze)
+  await motion.dropIn(dropped as unknown as Element, motion.MS.drop)
   const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
   await motion.dealCards(hand as unknown as readonly Element[])
-  return [card, tab, faded, landed, flipped, sunk, ...hand].flatMap((el) => el.calls)
+  return [card, tab, faded, landed, flipped, sunk, dropped, ...hand].flatMap((el) => el.calls)
 }
 
 beforeEach(() => {
@@ -128,7 +125,7 @@ afterEach(() => {
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 9, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 10, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
@@ -361,6 +358,15 @@ test('sink: a snoozed card sinks — scale 0.96 and opacity 0 in 200 ms — held
   assert.deepEqual(copy.calls, [
     { keyframes: [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.96)', opacity: 0 }], options: { duration: 200, easing: OUT, fill: 'forwards' } },
   ])
+})
+
+test('dropIn: a card back from a snooze falls from above into its place, 240 ms on --ease-spring (crit. 4.3)', async () => {
+  fake({ reduce: false, linear: true })
+  const card = new FakeElement()
+  await motion.dropIn(card as unknown as Element, motion.MS.drop)
+  const frames = [{ transform: 'translateY(-24px)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+  // A real card, not a copy: it holds nothing once it has landed.
+  assert.deepEqual(card.calls, [{ keyframes: frames, options: { duration: 240, easing: SPRING, fill: 'none' } }])
 })
 
 test('dealCards: each card falls as a card of a hand, in 240 ms, 50 ms after the one before (crit. 1.9)', async () => {

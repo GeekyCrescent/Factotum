@@ -2,7 +2,8 @@
  * The board's bar, one for both widths (design D3): the ☰, the cycle and how the week goes, the
  * «N overdue» pill at the end of the cycle's line — under the title on the phone, so the title is
  * never cut, as in the mockup; beside it on a wide screen (it replaces the overdue strip, crit. 1.3) —
- * What's next, the Triage chip and — on the phone — the filter.
+ * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2), the Triage chip and —
+ * on the phone — the filter.
  *
  * The Triage chip carries `data-triage-chip`: it is where a capture lands on the phone (D1). On a
  * wide screen with Triage as the board's first column, the chip is not drawn.
@@ -19,6 +20,8 @@ export function BoardHeader({
   week,
   late,
   onLate,
+  snoozed,
+  onSnoozed,
   showTriage,
   filters,
   onFilter,
@@ -32,6 +35,9 @@ export function BoardHeader({
   /** Overdue cards, oldest first: the pill opens the first. */
   readonly late: readonly Task[]
   readonly onLate: (task: Task) => void
+  /** How many cards are snoozed: the chip shows only above 0. */
+  readonly snoozed: number
+  readonly onSnoozed: () => void
   readonly showTriage: boolean
   /** How many filters are on: the phone's funnel shows a dot. */
   readonly filters: number
@@ -73,6 +79,11 @@ export function BoardHeader({
           <Icon name="lightbulb" size={20} />
         </button>
       )}
+      {snoozed > 0 ? (
+        <button type="button" class="btn sm quiet t-snoozed-chip" onClick={onSnoozed}>
+          <span class="num">{snoozed}</span> snoozed
+        </button>
+      ) : null}
       {showTriage ? (
         <button type="button" class="t-triage" data-triage-chip onClick={() => navigate('triage')}>
           <Icon name="tray" size={wide ? 16 : 20} />

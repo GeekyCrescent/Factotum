@@ -8,10 +8,11 @@
  * with no animation. `begin` is stable, so the `memo` rows keep it.
  */
 
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import { cardIn } from './fly-targets.ts'
 import { MS, sink } from './motion.ts'
+import { wakesOnOpen } from './snooze-model.ts'
 import { isOpen } from './status-model.ts'
 import type { Body } from './use-board.ts'
 import type { MotionBoard } from './use-motion-board.ts'
@@ -42,4 +43,18 @@ export function useSnooze(fly: MotionBoard['fly'], act: (path: string, body?: Bo
     else void fly(task.id, task.status, el, sinking, path, { until })
   }
   return { task, begin, pick, close }
+}
+
+/**
+ * Opening a card that is back sends `snooze { until: null }` ONCE (crit. 4.4). The task view is keyed
+ * by the card, so this ref is one opening's: the re-read that follows the send, or any re-render, sends
+ * nothing more. Any other change (patch, move, complete) clears the key in the daemon by itself.
+ */
+export function useWakeOnOpen(task: Task | undefined, today: string, act: (path: string, body?: Body) => Promise<boolean>): void {
+  const sent = useRef(false)
+  useEffect(() => {
+    if (task === undefined || !wakesOnOpen(task, today, sent.current)) return
+    sent.current = true
+    void act(snoozePath(task.id), { until: null })
+  }, [task, today, act])
 }

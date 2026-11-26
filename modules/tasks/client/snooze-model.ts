@@ -60,3 +60,19 @@ const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/
 export function pickable(date: string, options: SnoozeOptions): boolean {
   return CALENDAR_DATE.test(date) && plusDays(date, 0) === date && date >= options.min && date <= options.max
 }
+
+/** The «N snoozed» list (crit. 4.2): the snoozed cards only, the soonest back first; a tie keeps the board's order. */
+export function snoozedOf<T extends Snoozable>(tasks: readonly T[], today: string): readonly T[] {
+  const snoozed = tasks.filter((task) => isSnoozed(task, today))
+  return [...snoozed].sort((a, b) => (a.snoozedUntil ?? '').localeCompare(b.snoozedUntil ?? ''))
+}
+
+/** Opening a card that is back clears its mark with ONE write per opening (crit. 4.4): `sent` is that opening's. */
+export function wakesOnOpen(task: Snoozable | undefined, today: string, sent: boolean): boolean {
+  return !sent && task !== undefined && isBack(task, today)
+}
+
+/** The cards that are back and have not dropped in yet in this visit (`seen`): each falls in once (crit. 4.3). */
+export function backToDrop<T extends Snoozable & { readonly id: string }>(tasks: readonly T[], today: string, seen: ReadonlySet<string>): readonly string[] {
+  return tasks.filter((task) => isBack(task, today) && !seen.has(task.id)).map((task) => task.id)
+}

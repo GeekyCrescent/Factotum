@@ -139,6 +139,20 @@ export function sink(card: Element, ms: number): Promise<void> {
   return run(card.animate(frames, { duration: ms, easing: easing('--ease-out'), fill: 'forwards' }))
 }
 
+/** Where a card back from a snooze starts: a little above its place, as if it fell in. */
+const DROP_FROM = 'translateY(-24px)'
+
+/**
+ * A card back from a snooze (crit. 4.3), the first time it is drawn in this visit: it falls from above
+ * into its place, with a light bounce. It is the real card, so it holds nothing at its end; under reduce,
+ * it only fades in.
+ */
+export function dropIn(card: Element, ms: number): Promise<void> {
+  if (isReducedMotion()) return fade(card, 0, 1, 'none')
+  const frames = [{ transform: DROP_FROM, opacity: 0 }, { transform: 'none', opacity: 1 }]
+  return run(card.animate(frames, { duration: ms, easing: easing('--ease-spring'), fill: 'none' }))
+}
+
 /** A shadow token as the current theme has it: read on every call, the theme can change. */
 export function shadow(name: '--shadow' | '--shadow-lift'): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
