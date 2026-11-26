@@ -30,6 +30,12 @@ test('crit. 36: 24 h minus a minute late is still sent; 24 h plus a minute is mi
   assert.deepEqual(result.missed.map((t) => t.id), ['gone'])
 })
 
+test('crit. 4.9: a reminder that falls while the card is snoozed is sent all the same', () => {
+  const asleep = task({ id: 'asleep', status: 'todo', remindAt: at(0), snoozedUntil: '2026-10-20' })
+  const backlog = task({ id: 'shelved', status: 'backlog', remindAt: at(-MINUTE), snoozedUntil: '2027-01-04' })
+  assert.deepEqual(due(board([asleep, backlog]), NOW).send.map((t) => t.id), ['asleep', 'shelved'])
+})
+
 test('crit. 35 and 37: already sent, already missed, or in Done or Canceled — never again', () => {
   const sent = task({ id: 'sent', status: 'todo', remindAt: at(-MINUTE), remindedAt: at(-MINUTE) })
   const missed = task({ id: 'missed', status: 'todo', remindAt: at(-(MISSED_AFTER_MS + MINUTE)), reminderMissed: true })

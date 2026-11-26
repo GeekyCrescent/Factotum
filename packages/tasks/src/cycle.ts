@@ -48,6 +48,19 @@ function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** `date` moved by `days` calendar days. UTC arithmetic: no daylight saving can shift it. */
+export function plusDays(date: string, days: number): string {
+  return isoDay(new Date(utcDay(date).getTime() + days * DAY_MS))
+}
+
+const MONDAY = 1
+
+/** The coming Monday; on a Monday, the one of the week after (crit. 4.1). */
+export function nextMonday(date: string): string {
+  const ahead = (MONDAY - utcDay(date).getUTCDay() + 7) % 7
+  return plusDays(date, ahead === 0 ? 7 : ahead)
+}
+
 /** ISO week of a day held as a UTC date: the year and week of its Thursday. */
 function weekOfDay(day: Date): CycleId {
   const weekday = day.getUTCDay() === 0 ? 7 : day.getUTCDay()

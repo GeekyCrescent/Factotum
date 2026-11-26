@@ -67,6 +67,8 @@ export interface Task {
   readonly createdAt: string
   readonly updatedAt: string
   readonly completedAt: string | null
+  /** `YYYY-MM-DD`, the day it comes back. ABSENT when not snoozed: never `null` (crit. 4.8). */
+  readonly snoozedUntil?: string
 }
 
 export interface ClosedCycle {
@@ -169,6 +171,8 @@ export interface Tasks {
   readonly patch: (id: string, patch: unknown) => Promise<Result<Task>>
   readonly move: (id: string, to: unknown) => Promise<Result<Task>>
   readonly accept: (id: string, to: unknown) => Promise<Result<Task>>
+  /** `{ until: 'YYYY-MM-DD' | null }`: snoozes the card until that day, or wakes it (design D6). */
+  readonly snooze: (id: string, input: unknown) => Promise<Result<Task>>
   readonly remove: (id: string) => Promise<Result<{ readonly id: string }>>
   readonly linkSession: (id: string, link: unknown) => Promise<Result<Task>>
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>

@@ -187,6 +187,18 @@ test('the log of a create carries no title (criterion 41)', async (t) => {
   assert.ok(!log.lines.some((line) => line.includes('SECRET')))
 })
 
+test('snooze: shaped, run on the board, on disk; and the log carries no title, notes nor date (crit. 4.5 and 6.5)', async (t) => {
+  const { tasks, dir, log } = await harness(t)
+  const card = ok(await tasks.create({ title: 'SECRET-TITLE', status: 'todo', notes: 'SECRET-NOTES' }))
+  assert.equal(ok(await tasks.snooze(card.id, { until: '2026-11-03' })).snoozedUntil, '2026-11-03')
+  assert.ok((await readFile(join(dir, BOARD_FILE), 'utf8')).includes('"snoozedUntil":"2026-11-03"'))
+  assert.deepEqual(errorOf(await tasks.snooze(card.id, { until: '2026-10-14' })), { code: 'invalid', field: 'until' })
+  assert.deepEqual(errorOf(await tasks.snooze(card.id, { until: 'soon' })), { code: 'invalid', field: 'until' })
+  assert.deepEqual(errorOf(await tasks.snooze('ghost', { until: null })), { code: 'not-found' })
+  assert.equal('snoozedUntil' in ok(await tasks.snooze(card.id, { until: null })), false)
+  assert.ok(!log.lines.some((line) => line.includes('SECRET') || line.includes('2026-11-03')), log.lines.join('\n'))
+})
+
 // --- what does not start -------------------------------------------------------------------
 
 async function refused(config: unknown, seed?: string): Promise<string> {

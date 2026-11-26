@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compareCycles, cycleOf, cyclesBetween, isCycleId, localDate, nextCycle, rangeOf } from './cycle.ts'
+import { compareCycles, cycleOf, cyclesBetween, isCycleId, localDate, nextCycle, nextMonday, plusDays, rangeOf } from './cycle.ts'
 
 const SYDNEY = 'Australia/Sydney'
 const at = (iso: string): Date => new Date(iso)
@@ -87,4 +87,20 @@ test('rangeOf gives the Monday and the Sunday of a cycle', () => {
 test('localDate is the calendar day in the zone, not in UTC', () => {
   assert.equal(localDate(at('2026-10-11T13:00:00Z'), SYDNEY), '2026-10-12')
   assert.equal(localDate(at('2026-10-11T13:00:00Z'), 'UTC'), '2026-10-11')
+})
+
+test('plusDays counts calendar days, across a month, a year and a change of daylight saving', () => {
+  assert.equal(plusDays('2026-10-14', 1), '2026-10-15')
+  assert.equal(plusDays('2026-10-31', 1), '2026-11-01')
+  assert.equal(plusDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(plusDays('2026-10-04', 1), '2026-10-05')
+  assert.equal(plusDays('2026-10-14', 366), '2027-10-15')
+  assert.equal(plusDays('2026-10-14', -14), '2026-09-30')
+})
+
+test('crit. 4.1: nextMonday is the coming Monday; on a Monday, the one of the week after', () => {
+  assert.equal(nextMonday('2026-10-14'), '2026-10-19')
+  assert.equal(nextMonday('2026-10-18'), '2026-10-19')
+  assert.equal(nextMonday('2026-10-12'), '2026-10-19')
+  assert.equal(nextMonday('2026-12-30'), '2027-01-04')
 })

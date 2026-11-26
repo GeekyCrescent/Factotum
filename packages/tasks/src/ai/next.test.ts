@@ -48,6 +48,16 @@ test(`candidates: never more than ${MAX_NEXT_CANDIDATES}`, () => {
   assert.equal(nextCandidates(board(cards), TODAY).length, MAX_NEXT_CANDIDATES)
 })
 
+test('crit. 4.6: a snoozed card is not a candidate, overdue or in the open cycle; one whose day has come is', () => {
+  const cards = [
+    task({ id: 'asleep', status: 'todo', cycle: '2026-W42', snoozedUntil: '2026-10-15' }),
+    task({ id: 'asleep-late', status: 'backlog', due: '2026-10-01', snoozedUntil: '2026-11-02' }),
+    task({ id: 'back', status: 'todo', cycle: '2026-W42', snoozedUntil: TODAY }),
+    task({ id: 'awake', status: 'todo', cycle: '2026-W42' }),
+  ]
+  assert.deepEqual(ids(nextCandidates(board(cards), TODAY)), ['back', 'awake'])
+})
+
 test('the prompt: short ids, the fields of guardrail 3, today — and never the notes or the subtasks', () => {
   const card = task({
     id: 'real-id',

@@ -14,6 +14,7 @@ import {
   parseMove,
   parseNewTask,
   parsePatch,
+  parseSnooze,
   type Shaped,
 } from './shape.ts'
 
@@ -159,4 +160,13 @@ test('a link takes a session id of the uuidv7 shape and a host or null', () => {
   assert.deepEqual(value(parseLink({ host: 'omarchy', sessionId })), { host: 'omarchy', sessionId })
   assert.equal(refusedField(parseLink({ host: null, sessionId: '../x' })), 'sessionId')
   assert.equal(refusedField(parseLink({ sessionId })), 'host')
+})
+
+test('crit. 4.5: a snooze takes a calendar day or null, and nothing else', () => {
+  assert.deepEqual(value(parseSnooze({ until: '2026-10-15' })), { until: '2026-10-15' })
+  assert.deepEqual(value(parseSnooze({ until: null })), { until: null })
+  for (const until of ['2026-02-30', '2026-10-5', 'tomorrow', 20261015]) assert.equal(refusedField(parseSnooze({ until })), 'until', String(until))
+  assert.equal(refusedField(parseSnooze({})), 'until')
+  assert.equal(refusedField(parseSnooze({ until: null, days: 3 })), 'days')
+  assert.equal(refusedField(parseSnooze('2026-10-15')), 'body')
 })

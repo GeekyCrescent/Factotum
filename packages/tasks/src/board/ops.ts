@@ -7,7 +7,9 @@
  *   the OPEN cycle, which during a pending close is the previous one (criterion 8);
  * - `done` stamps `completedAt`, and leaving it clears it;
  * - `done` and `canceled` drop a reminder not yet sent (criterion 37);
- * - `triage` is left only by `accept`, to `backlog` or `todo`.
+ * - `triage` is left only by `accept`, to `backlog` or `todo`;
+ * - `snoozedUntil` is never written empty: a move drops it, a patch drops it once its day has come,
+ *   and Done and Canceled never carry it (design D6; crit. 4.4 and 4.8).
  *
  * NOTHING IS CHANGED IN PLACE. The store applies an op to its copy, writes the result, and only then
  * swaps it in: a write that fails leaves memory as it was, which only holds if the op never touched
@@ -16,7 +18,7 @@
  * The input arrives already shaped (`shape.ts`); what is checked here is what needs the board.
  */
 
-import { compareCycles, cycleOf, cyclesBetween } from '../cycle.ts'
+import { compareCycles, cycleOf, cyclesBetween, localDate, plusDays } from '../cycle.ts'
 import type {
   Board,
   CloseInput,
@@ -52,6 +54,10 @@ export interface Closed {
 }
 
 const UNFINISHED: readonly Status[] = ['todo', 'in_progress', 'blocked']
+/** Triage is not on the board yet, and a finished card has nothing to come back to. */
+const NOT_SNOOZABLE: readonly Status[] = ['triage', 'done', 'canceled']
+/** The furthest a snooze reaches, from today (crit. 4.5). */
+export const MAX_SNOOZE_DAYS = 366
 
 function fail<T>(error: TaskError): Result<T> {
   return { ok: false, error }
@@ -105,6 +111,13 @@ function subtasksFrom(input: readonly SubtaskInput[], newId: () => string): read
     seen.add(id)
     return { id, text: item.text, done: item.done ?? false }
   })
+}
+
+/** The card without `snoozedUntil`: the key goes, it is never written `undefined`. */
+function awake(card: Task): Task {
+  if (card.snoozedUntil === undefined) return card
+  const { snoozedUntil: _gone, ...rest } = card
+  return rest
 }
 
 function withTask(board: Board, tasks: readonly Task[], id: string): Changed {
@@ -219,8 +232,10 @@ export function patchTask(board: Board, id: string, patch: TaskPatch, ctx: OpCon
   const reminderMoved = patch.remindAt !== undefined && patch.remindAt !== card.remindAt
   // A finished card does not take a new reminder: it would remind of finished work (criterion 37).
   const finished = card.status === 'done' || card.status === 'canceled'
+  // Its day has come: a change is the owner seeing it. Before that, editing it does not wake it.
+  const back = card.snoozedUntil !== undefined && card.snoozedUntil <= localDate(ctx.now, ctx.timeZone)
   const next: Task = {
-    ...card,
+    ...(back ? awake(card) : card),
     ...fields,
     ...(subtasks === undefined ? {} : { subtasks: subtasksFrom(subtasks, ctx.newId) }),
     ...(reminderMoved ? { remindedAt: null, reminderMissed: false } : {}),
@@ -235,7 +250,7 @@ function moved(card: Task, status: Status, board: Board, ctx: OpContext): Task {
   const at = ctx.now.toISOString()
   const leavesReminder = (status === 'done' || status === 'canceled') && card.remindAt !== null && card.remindedAt === null
   return {
-    ...card,
+    ...awake(card),
     status,
     cycle: status === 'backlog' || status === 'triage' ? null : (card.cycle ?? board.openCycle),
     completedAt: status === 'done' ? (card.status === 'done' ? card.completedAt : at) : null,
@@ -266,6 +281,26 @@ export function moveTask(board: Board, id: string, to: MoveInput, ctx: OpContext
   const index = neighbourIndex(columnOf(board.tasks, to.status, id), to)
   if (typeof index !== 'number') return fail(index)
   return { ok: true, value: withTask(board, place(board.tasks, moved(card, to.status, board, ctx), index), id) }
+}
+
+/**
+ * Snoozes a card until a day after today and at most `MAX_SNOOZE_DAYS` away, or wakes it with `null`
+ * (design D6; crit. 4.5). A snoozed card goes to the TOP of its column, so on the day it comes back it
+ * is already there without anything written (crit. 4.3).
+ */
+export function snoozeTask(board: Board, id: string, until: string | null, ctx: OpContext): Result<Changed> {
+  const card = board.tasks.find((t) => t.id === id)
+  if (card === undefined) return notFound(id)
+  if (NOT_SNOOZABLE.includes(card.status)) return fail({ code: 'conflict', reason: `a card in ${card.status} cannot be snoozed` })
+  const at = ctx.now.toISOString()
+  if (until === null) {
+    const next: Task = { ...awake(card), updatedAt: at }
+    return { ok: true, value: withTask(board, board.tasks.map((t) => (t.id === id ? next : t)), id) }
+  }
+  const today = localDate(ctx.now, ctx.timeZone)
+  if (until <= today) return fail({ code: 'invalid', field: 'until', reason: 'must be a day after today' })
+  if (until > plusDays(today, MAX_SNOOZE_DAYS)) return fail({ code: 'invalid', field: 'until', reason: `is more than ${MAX_SNOOZE_DAYS} days away` })
+  return { ok: true, value: withTask(board, place(board.tasks, { ...card, snoozedUntil: until, updatedAt: at }, 0), id) }
 }
 
 export function acceptTask(board: Board, id: string, to: 'backlog' | 'todo', ctx: OpContext): Result<Changed> {

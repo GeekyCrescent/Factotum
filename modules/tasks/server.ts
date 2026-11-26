@@ -100,6 +100,7 @@ function routeTable(holder: Holder): RouteTable {
     'POST /tasks/:id': withTasks(async (tasks, req) => answer(await tasks.patch(id(req), req.body))),
     'POST /tasks/:id/move': withTasks(async (tasks, req) => answer(await tasks.move(id(req), req.body))),
     'POST /tasks/:id/accept': withTasks(async (tasks, req) => answer(await tasks.accept(id(req), req.body))),
+    'POST /tasks/:id/snooze': withTasks(async (tasks, req) => answer(await tasks.snooze(id(req), req.body))),
     'POST /tasks/:id/remove': withTasks(async (tasks, req) => answer(await tasks.remove(id(req)))),
     'POST /tasks/:id/sessions': withTasks(async (tasks, req) => answer(await tasks.linkSession(id(req), req.body))),
 

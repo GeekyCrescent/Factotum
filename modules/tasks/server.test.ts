@@ -63,7 +63,7 @@ function fakeTasks(calls: Calls, over: Partial<Tasks> = {}): Tasks {
     create: answer('create', { ok: true, value: CARD }),
     patch: answer('patch', { ok: true, value: CARD }),
     move: answer('move', { ok: true, value: CARD }),
-    accept: answer('accept', { ok: true, value: CARD }),
+    accept: answer('accept', { ok: true, value: CARD }), snooze: answer('snooze', { ok: true, value: CARD }),
     remove: async (id) => ({ ok: true, value: { id } }),
     linkSession: answer('linkSession', { ok: true, value: CARD }),
     closeCycles: async () => ({ ok: true, value: [CLOSED] }),

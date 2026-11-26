@@ -21,11 +21,11 @@ import { createRelay } from './relay.ts'
 import { createReminders } from './reminders.ts'
 import { createNext } from './ai/next.ts'
 import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputSchema } from './ai/schema.ts'
-import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, type Changed, type OpContext } from './board/ops.ts'
+import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
 import { parseTasksConfig } from './config.ts'
-import { parseAccept, parseCapture, parseClose, parseLink, parseMove, parseNewTask, parsePatch, type Shaped } from './shape.ts'
+import { parseAccept, parseCapture, parseClose, parseLink, parseMove, parseNewTask, parsePatch, parseSnooze, type Shaped } from './shape.ts'
 import type { Board, CreateTasksResult, Result, Task, Tasks, TasksDeps } from './types.ts'
 
 /** A capture is read within this, or it is `failed` and keeps its text (criterion 22). */
@@ -120,6 +120,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     patch: (id, raw) => shaped(parsePatch, (input) => (board) => patchTask(board, id, input, opContext()))(raw),
     move: (id, raw) => shaped(parseMove, (input) => (board) => moveTask(board, id, input, opContext()))(raw),
     accept: (id, raw) => shaped(parseAccept, (to) => (board) => acceptTask(board, id, to, opContext()))(raw),
+    snooze: (id, raw) => shaped(parseSnooze, ({ until }) => (board) => snoozeTask(board, id, until, opContext()))(raw),
     linkSession: (id, raw) => shaped(parseLink, (link) => (board) => linkSession(board, id, link, opContext()))(raw),
 
     remove: async (id) => {

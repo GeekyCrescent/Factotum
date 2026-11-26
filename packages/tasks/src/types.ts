@@ -75,6 +75,12 @@ export interface Task {
   readonly createdAt: string
   readonly updatedAt: string
   readonly completedAt: string | null
+  /**
+   * `YYYY-MM-DD` in the board's zone: the day the card comes back (design D6). ABSENT when it is not
+   * snoozed — never `null`, never a written `undefined`. A key that is not written is today's format,
+   * and the build before reads it (crit. 4.8).
+   */
+  readonly snoozedUntil?: string
 }
 
 /** A closed cycle keeps COPIES of what was done and canceled in it; nothing is ever pruned (S9). */
@@ -268,6 +274,8 @@ export interface Tasks {
   readonly patch: (id: string, patch: unknown) => Promise<Result<Task>>
   readonly move: (id: string, to: unknown) => Promise<Result<Task>>
   readonly accept: (id: string, to: unknown) => Promise<Result<Task>>
+  /** `{ until: 'YYYY-MM-DD' | null }`: snoozes the card until that day, or wakes it (design D6). */
+  readonly snooze: (id: string, input: unknown) => Promise<Result<Task>>
   readonly remove: (id: string) => Promise<Result<{ readonly id: string }>>
   readonly linkSession: (id: string, link: unknown) => Promise<Result<Task>>
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>
