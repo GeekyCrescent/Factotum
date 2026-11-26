@@ -6,8 +6,11 @@
  * else a card id, opened as the task view in place of the columns, with `<Board>` still mounted — the
  * path a reminder's push opens (D6; spec 2026-11-25, D4). `triage` is the AI's inbox (E4), and
  * `triage/<id>` the task view of one of its cards, with «‹ Triage»; `next` is «What's next?» as a
- * sheet over the board (F2); `focus/<id>` is where a card of Today goes (spec 2026-11-25, D7). A card
- * id is a UUIDv7, so it can never be one of these words.
+ * sheet over the board (F2); `focus/<id>` is one card in focus mode (spec 2026-11-25, D7), where a
+ * card of Today goes. `''`, `<id>`, `next` and `focus/<id>` all return `<Board>` IN THE SAME POSITION,
+ * so Preact keeps its state between them — `useMotionBoard` and the `after()` that flies a Complete
+ * from the view or the focus (D9). `cycles` and `triage` are components of their own and unmount it.
+ * A card id is a UUIDv7, so it can never be one of these words.
  */
 
 import './client.css'
@@ -20,6 +23,7 @@ import './next.css'
 import './agent.css'
 import './view.css'
 import './today.css'
+import './focus.css'
 import { Board } from './board.tsx'
 import type { ViewProps } from './contract.ts'
 import { CycleDetail, Cycles } from './cycles.tsx'
@@ -44,10 +48,12 @@ function TasksView(props: ViewProps) {
 function Screen(props: ViewProps) {
   const { rest } = props
   if (rest === NEXT) return <Board props={props} openTask={undefined} asking />
+  if (rest.startsWith(`${FOCUS}/`)) {
+    const focusing = safeDecode(rest.slice(FOCUS.length + 1))
+    return <Board props={props} openTask={undefined} {...(focusing === undefined ? {} : { focusing })} />
+  }
   if (rest === TRIAGE) return <Triage props={props} editing={undefined} />
   if (rest.startsWith(`${TRIAGE}/`)) return <Triage props={props} editing={safeDecode(rest.slice(TRIAGE.length + 1))} />
-  // Until focus mode (T6), a card of Today opens its task view.
-  if (rest.startsWith(`${FOCUS}/`)) return <Board props={props} openTask={safeDecode(rest.slice(FOCUS.length + 1))} />
   if (rest === CYCLES) return <Cycles props={props} />
   if (rest.startsWith(`${CYCLES}/`)) return <CycleDetail key={rest} props={props} id={rest.slice(CYCLES.length + 1)} />
   // A malformed segment (`%E0%A4%A`) opens no card rather than blanking the screen.
