@@ -4,7 +4,7 @@
  * screen, not a heading under the shell's «Tasks».
  *
  * DESKTOP (≥ 900 px): a toolbar with the capture (`N` focuses it) and the filters, then the board of
- * `desktop.tsx`. A card is dragged by its grip to another column and place (criterion 7), Done and
+ * `desktop.tsx`, with the shortcuts of `use-board-keys.ts` (j/k/x/0–4/e/Enter/z) on a selected card. A card is dragged by its grip to another column and place (criterion 7), Done and
  * Canceled rails included.
  *
  * PHONE: `phone-board.tsx` — tabs with the count of each column, one column at a time, and the capture
@@ -57,7 +57,7 @@ import { TaskView } from './task-view.tsx'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
-import { useUndoKey } from './use-undo.ts'
+import { useBoardKeys } from './use-board-keys.ts'
 import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
@@ -122,8 +122,9 @@ export function Board({
   const [pointed, setPointed] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   // Not while a card's view is open: the capture is not on screen, and N belongs to the page.
-  useCaptureKey(captureInput, wide && board.view !== undefined && openTask === undefined)
-  useUndoKey(motion.undoing.undo, wide && board.view !== undefined && openTask === undefined)
+  const onBoard = wide && board.view !== undefined && openTask === undefined
+  useCaptureKey(captureInput, onBoard)
+  const [selected, setSelected] = useState<string | undefined>(undefined)
 
   const setFilter = (next: Filter): void => {
     writeFilter(next)
@@ -162,6 +163,7 @@ export function Board({
     if (flight === undefined) return board.act(move.path, move.body)
     return motion.flyFrom(id, move.from, flight.copy, flight.animate, move.path, move.body)
   })
+  const keys = useBoardKeys({ enabled: onBoard && !asking, root, tasks: shown, selected, select: setSelected, open, act: board.act, complete: motion.complete, undo: motion.undoing.undo })
 
   if (view === undefined) {
     const retry = (): void => {
@@ -257,7 +259,7 @@ export function Board({
             opened={opened}
             toggle={toggle}
             list={(status) => (
-              <ColumnList status={status} cards={columns[status]} today={today} open={open} dragging={dragging} grip={start} isHidden={motion.isHidden} />
+              <ColumnList status={status} cards={columns[status]} today={today} open={open} dragging={dragging} grip={start} isHidden={motion.isHidden} keys={keys} />
             )}
             addTo={addTo}
             dropOn={dragging?.drop?.status}

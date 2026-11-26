@@ -5,18 +5,25 @@
  * grip drags it.
  *
  * The project is a dot, never a coloured stripe down the side (direccion-visual, «Bordes»).
+ *
+ * ON THE DESK (design D5, crit. 2.10, 2.11) a card can be SELECTED by `j`/`k` (`use-board-keys.ts`):
+ * it takes `tabIndex=0`, the focus and `t-selected`, whose ring is the focus ring. EDITING, its title is
+ * an `<input>` (`card-title.tsx`), and the card's opener is a plain `div`: a field inside a button
+ * would click it.
  */
 
 import type { ComponentChild, RefObject } from 'preact'
 import { memo } from 'preact/compat'
-import { useRef } from 'preact/hooks'
+import { useEffect, useRef } from 'preact/hooks'
 import type { Task } from '../types.ts'
+import { TitleField, useTitleClick } from './card-title.tsx'
 import { liveDrag, shiftStyleOf, type Dragging } from './drag-model.ts'
 import type { Source } from './flight-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
 import { Icon } from './icon.tsx'
 import { isOverdue, labelOf, progressOf, shortDay, type Column } from './model.ts'
 import { easing, MS } from './motion.ts'
+import type { CardKeys } from './use-board-keys.ts'
 import { useFlip } from './use-flip.ts'
 
 /** A project keeps one of the six project hues, chosen by its name so it is the same on every screen. */
@@ -61,6 +68,11 @@ export const Card = memo(function Card({
   dragged,
   shift,
   faceRef,
+  selected = false,
+  editing = false,
+  edit,
+  onRename,
+  onCancel,
 }: {
   readonly task: Task
   readonly today: string
@@ -75,30 +87,58 @@ export const Card = memo(function Card({
    * the `<li data-card>` that `use-flip` and `cardIn` find.
    */
   readonly faceRef?: RefObject<HTMLDivElement>
+  /** Only on the desk (`use-board-keys.ts`): the card the shortcuts act on. */
+  readonly selected?: boolean
+  /** Only on the desk: the title is a field (crit. 2.11). */
+  readonly editing?: boolean
+  /** Only on the desk: a double click on the title edits it. */
+  readonly edit?: (id: string) => void
+  /** The edit's title, already trimmed and changed (`renameOf`). */
+  readonly onRename?: (id: string, title: string) => void
+  readonly onCancel?: () => void
 }) {
+  const item = useRef<HTMLLIElement>(null)
+  // The selected card takes the focus; back from an edit, too, so `j` goes on from it.
+  useEffect(() => {
+    if (selected && !editing) item.current?.focus()
+  }, [selected, editing])
+  const onClick = useTitleClick(task.id, open, edit)
   const overdue = isOverdue(task, today)
   // Due today reads in --ask, overdue in --err: they stand out without a border or a fill (design D3).
   const dueClass = overdue ? 't-overdue' : task.due === today ? 't-due-today' : undefined
   const finished = task.status === 'done' || task.status === 'canceled'
-  const classes = ['t-card', dragged ? 't-dragged' : '', finished ? 't-finished' : '', grip === undefined ? '' : 't-has-grip']
+  const classes = ['t-card', dragged ? 't-dragged' : '', finished ? 't-finished' : '', grip === undefined ? '' : 't-has-grip', selected ? 't-selected' : '']
+  const inside = (
+    <>
+      {editing ? (
+        <TitleField title={task.title} onRename={(title) => onRename?.(task.id, title)} onCancel={() => onCancel?.()} />
+      ) : (
+        <span class="t-card-title">{task.title}</span>
+      )}
+      <span class="t-card-meta">
+        <PriorityGlyph priority={task.priority} labelled />
+        {task.due === null ? null : (
+          <span class={dueClass}>
+            <Icon name={overdue ? 'warning' : 'calendar-blank'} size={13} />
+            {overdue ? <span class="sr-only">Overdue, due </span> : null}
+            {shortDay(task.due)}
+          </span>
+        )}
+        <Progress task={task} />
+        {task.project === null ? null : <ProjectTag siteId={task.project.siteId} />}
+        {task.area === null ? null : <span>{task.area}</span>}
+      </span>
+    </>
+  )
   const body = (
     <>
-      <button type="button" class="t-card-open" onClick={() => open(task.id)}>
-        <span class="t-card-title">{task.title}</span>
-        <span class="t-card-meta">
-          <PriorityGlyph priority={task.priority} labelled />
-          {task.due === null ? null : (
-            <span class={dueClass}>
-              <Icon name={overdue ? 'warning' : 'calendar-blank'} size={13} />
-              {overdue ? <span class="sr-only">Overdue, due </span> : null}
-              {shortDay(task.due)}
-            </span>
-          )}
-          <Progress task={task} />
-          {task.project === null ? null : <ProjectTag siteId={task.project.siteId} />}
-          {task.area === null ? null : <span>{task.area}</span>}
-        </span>
-      </button>
+      {editing ? (
+        <div class="t-card-open">{inside}</div>
+      ) : (
+        <button type="button" class="t-card-open" onClick={onClick}>
+          {inside}
+        </button>
+      )}
       {grip === undefined ? null : (
         // Out of the tab order: a keyboard moves a card with «Move to…» in its sheet (WCAG 2.5.7).
         <button
@@ -123,7 +163,14 @@ export const Card = memo(function Card({
     )
   }
   return (
-    <li class={className} data-card={task.id} data-status={task.status} {...(shift === undefined ? {} : { style: shift })}>
+    <li
+      ref={item}
+      class={className}
+      data-card={task.id}
+      data-status={task.status}
+      {...(selected ? { tabIndex: 0 } : {})}
+      {...(shift === undefined ? {} : { style: shift })}
+    >
       {body}
     </li>
   )
@@ -146,6 +193,7 @@ export function ColumnList({
   grip,
   isHidden,
   row,
+  keys,
 }: {
   readonly status: Column
   readonly cards: readonly Task[]
@@ -158,6 +206,8 @@ export function ColumnList({
   readonly isHidden: (id: string, source: Source) => boolean
   /** Only on the phone: each card in its `SwipeRow` (keyed by the task's id). */
   readonly row?: (task: Task) => ComponentChild
+  /** Only on the desk: the selection and the edit in place (`use-board-keys.ts`). */
+  readonly keys?: CardKeys
 }) {
   const cards = all.filter((task) => !isHidden(task.id, status))
   const list = useRef<HTMLUListElement>(null)
@@ -184,6 +234,9 @@ export function ColumnList({
         dragged={task.id === drag?.id}
         {...(grip === undefined ? {} : { grip })}
         {...(shift === undefined ? {} : { shift })}
+        {...(keys === undefined
+          ? {}
+          : { selected: keys.selected === task.id, editing: keys.editing === task.id, edit: keys.edit, onRename: keys.rename, onCancel: keys.cancel })}
       />
     )
   })

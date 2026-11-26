@@ -140,3 +140,34 @@ error. After ten seconds it shows again whatever happens.
 The durations and curves are in one place, `client/motion.ts`, and the visual exception that allows a
 spring, two shadows and 400 ms on this board alone is written in the design direction. **With reduced
 motion** nothing moves: every one of these is a fade of 150 ms or less, with the same outcome.
+
+**Swipe to complete.** On the phone, a card swiped to the right shows green under it and a check that
+draws itself as it goes. Past 35 % of the card's width the check pulses (and the phone buzzes, where it
+can); let go there and the card flies to Done, as Complete does. Let go before and it springs back. A
+swipe is decided after 8 px: mostly vertical is the page's scroll, never a swipe, and a swipe that
+starts within 16 px of the left edge is the system's back gesture, not the board's. With reduced
+motion the card stays put and only the green and the check fade in, with the same threshold.
+
+**Undo.** Every Complete by swipe or by `x` shows **Done · Undo** for 4 seconds; on a wide screen `z`
+does the same. Undo puts the card back in its column, in its place, with the reminder it had pending
+(moving to Done had cleared it). The last ten Completes can be undone, newest first, and two quick `z`
+never undo the same one twice.
+
+**Drag with physics.** On a wide screen a card is dragged by its grip: it lifts, follows the pointer and
+tilts up to 2° with its speed; the cards of the column it is over open a gap for it with a spring, and
+the drop line stays. Dropped, it lands on the line as a flight, and reappears in its new place as the
+copy goes. The drop is decided on the boxes measured when the drag began, not on the moving ones, so
+the gap never shakes under a still pointer. With reduced motion it is the plain drag: the line only.
+
+**Keyboard, on a wide screen.** `N` focuses the capture. `j` and `k` move a selection through the
+cards on screen, column by column and top to bottom, with a focus ring; they stop at the first and the
+last card rather than wrapping. On the selected card, `x` completes it (with the flight and Undo
+above), `0`–`4` set its priority (`0` clears it), `Enter` opens it and `e` edits its title; `z` undoes
+the last Complete. None of them fires with Cmd, Ctrl or Alt held, inside a field, or while a sheet or
+the card's view is open.
+
+**Editing a title in place.** `e`, or a double click on a card's title, turns the title into a field
+of up to 200 characters. `Enter` saves it, `Escape` or leaving the field cancels. A title left empty,
+or only spaces, or unchanged, sends nothing. Because a click on the title waits a quarter of a second
+for a possible second click, it opens the card that much later; a click elsewhere on the card opens it
+at once.
