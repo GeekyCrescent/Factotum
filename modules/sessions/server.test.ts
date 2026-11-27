@@ -29,6 +29,7 @@ function fakeEngine(overrides: Partial<SessionEngine> = {}): SessionEngine {
         permissionDecisionReason: 'fine',
       },
     }),
+    stopCheck: async () => ({}),
     reconcile: async () => undefined,
     announced: () => undefined,
     pinnedOf: () => [],

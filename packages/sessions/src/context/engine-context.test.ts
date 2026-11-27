@@ -151,3 +151,94 @@ test('an unreadable vault: sessions start without pointers and the engine warns 
   assert.ok(!vaultWarnings[0]!.includes(world.vaultDir), 'the path is not in the warning')
   await world.engine.stop()
 })
+
+// ---------------------------------------------------------------------------
+// The writes of the turn and the Stop check (crit. 11, 12, 13, 16, 17)
+// ---------------------------------------------------------------------------
+
+/** A session whose turn is still running ("linger"), so its list of writes is open. */
+async function lingering(world: ContextWorld): Promise<string> {
+  const result = await world.engine.launch({ siteId: 'work', entryId: 'free', text: 'linger', force: false })
+  assert.equal(result.outcome, 'started', JSON.stringify(result))
+  return result.outcome === 'started' ? result.sessionId : ''
+}
+
+const toolCall = (sessionId: string, cwd: string, toolName: string, toolInput: unknown) => ({
+  hook_event_name: 'PreToolUse',
+  session_id: sessionId,
+  tool_name: toolName,
+  tool_input: toolInput,
+  tool_use_id: `toolu_${toolName}_${Math.random().toString(36).slice(2)}`,
+  cwd,
+})
+
+async function stopEvents(world: ContextWorld, id: string) {
+  const page = await world.engine.read(id, 0)
+  return 'events' in page ? page.events.filter((e) => e.kind === 'result' && e.name === 'Stop') : []
+}
+
+test('an allowed Write is noted and sends the turn back ONCE; the log says so with the path (crit. 11, 12, 13, 17)', async () => {
+  const world = await contextWorld('with-hub')
+  const id = await lingering(world)
+  const decision = await world.engine.decide(toolCall(id, world.siteDir, 'Write', { file_path: join(world.siteDir, 'docs', 'decision.md'), content: 'x' }))
+  assert.equal(decision.hookSpecificOutput.permissionDecision, 'allow')
+
+  const first = await world.engine.stopCheck({ session_id: id, stop_hook_active: false })
+  assert.ok('decision' in first && first.decision === 'block', JSON.stringify(first))
+  assert.ok('reason' in first && first.reason.includes('docs/decision.md'))
+  assert.ok('reason' in first && first.reason.includes(join(world.vaultDir, '01-projects', 'site', 'site.md')))
+
+  // Once per turn: the same turn asking again (without stop_hook_active) passes.
+  assert.deepEqual(await world.engine.stopCheck({ session_id: id, stop_hook_active: false }), {})
+  assert.deepEqual(await world.engine.stopCheck({ session_id: id, stop_hook_active: true }), {})
+
+  const events = await stopEvents(world, id)
+  assert.equal(events.length, 1)
+  assert.equal(events[0]?.kind === 'result' ? events[0].ok : undefined, false)
+  assert.equal(events[0]?.kind === 'result' ? events[0].summary : undefined, 'sent back: documents in the project folder: docs/decision.md')
+  assert.ok(!JSON.stringify(events).includes('wire the engine'), 'no hub content in the log (crit. 25)')
+  await world.engine.cancel(id)
+  await world.engine.stop()
+})
+
+test('a Read of a document and a denied Write are not noted: the turn passes (crit. 11, 15)', async () => {
+  const world = await contextWorld('with-hub')
+  const id = await lingering(world)
+  await world.engine.decide(toolCall(id, world.siteDir, 'Read', { file_path: join(world.siteDir, 'docs', 'x.md') }))
+  const denied = await world.engine.decide(toolCall(id, world.siteDir, 'Write', { file_path: '/etc/outside.md', content: 'x' }))
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny')
+  await world.engine.decide(toolCall(id, world.siteDir, 'Edit', { file_path: join(world.siteDir, 'src', 'a.ts'), old_string: 'a', new_string: 'b' }))
+  assert.deepEqual(await world.engine.stopCheck({ session_id: id, stop_hook_active: false }), {})
+  assert.deepEqual(await stopEvents(world, id), [])
+  await world.engine.cancel(id)
+  await world.engine.stop()
+})
+
+test('a new turn starts with an empty list (crit. 11)', async () => {
+  const world = await contextWorld('with-hub')
+  const id = await lingering(world)
+  await world.engine.decide(toolCall(id, world.siteDir, 'Write', { file_path: join(world.siteDir, 'notes.md'), content: 'x' }))
+  await world.engine.cancel(id)
+  const reply = await world.engine.reply(id, 'linger')
+  assert.equal(reply.outcome, 'started', JSON.stringify(reply))
+  assert.deepEqual(await world.engine.stopCheck({ session_id: id, stop_hook_active: false }), {})
+  await world.engine.cancel(id)
+  await world.engine.stop()
+})
+
+test('what cannot be read, or an unknown session, never blocks (crit. 16)', async () => {
+  const world = await contextWorld('with-hub')
+  for (const payload of [undefined, 'x', {}, { session_id: 42 }, { session_id: 'not-a-session' }]) {
+    assert.deepEqual(await world.engine.stopCheck(payload), {}, JSON.stringify(payload))
+  }
+  await world.engine.stop()
+})
+
+test('without a vault the check always passes, even with a document written', async () => {
+  const world = await contextWorld('none')
+  const id = await lingering(world)
+  await world.engine.decide(toolCall(id, world.siteDir, 'Write', { file_path: join(world.siteDir, 'docs', 'x.md'), content: 'x' }))
+  assert.deepEqual(await world.engine.stopCheck({ session_id: id, stop_hook_active: false }), {})
+  await world.engine.cancel(id)
+  await world.engine.stop()
+})

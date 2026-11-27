@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ASK_ANSWER_MARGIN_SECONDS, ASK_TIMEOUT_SECONDS, HOOK_TIMEOUT_SECONDS, hookSettings, serializeSettings } from './settings.ts'
+import { ASK_ANSWER_MARGIN_SECONDS, ASK_TIMEOUT_SECONDS, HOOK_TIMEOUT_SECONDS, hookSettings, serializeSettings, STOP_HOOK_PATH, STOP_HOOK_TIMEOUT_SECONDS } from './settings.ts'
 
 test('factotum gives up on an ask STRICTLY BEFORE the CLI does (criterion 18)', () => {
   // Measured (spec §0.32): when the CLI's own timeout fires first, the agent is told a generic
@@ -29,4 +29,19 @@ test('the serialized file carries disableAllHooks false explicitly, not by omiss
 test('the settings file carries that timeout to the CLI', () => {
   const hook = hookSettings('http://127.0.0.1:7877').hooks.PreToolUse[0]?.hooks[0]
   assert.equal(hook?.timeout, HOOK_TIMEOUT_SECONDS)
+})
+
+test('every session carries the Stop hook, http, to the same base as the gate (spec 2026-11-27, D6)', () => {
+  // `http` measured to work for Stop, and to fail open on a 500, a timeout or a closed port (tasks §M A2).
+  const settings = hookSettings('http://127.0.0.1:7877/')
+  assert.deepEqual(settings.hooks.Stop, [
+    { hooks: [{ type: 'http', url: 'http://127.0.0.1:7877/modules/sessions/hooks/stop', timeout: STOP_HOOK_TIMEOUT_SECONDS }] },
+  ])
+  assert.equal(STOP_HOOK_PATH, 'hooks/stop')
+  assert.equal(STOP_HOOK_TIMEOUT_SECONDS, 10)
+})
+
+test('the Stop hook has no matcher: Stop has no tool to match', () => {
+  const [group] = hookSettings('http://h').hooks.Stop
+  assert.equal(Object.keys(group ?? {}).includes('matcher'), false)
 })
