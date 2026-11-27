@@ -10,6 +10,7 @@
  */
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
+import type { Phone } from './phone/types.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]
@@ -313,6 +314,8 @@ export interface Tasks {
   readonly where: () => WhereView
   /** `POST /agent-tasks`: a `create_task` the relay of the other host forwarded (design D8; S11). */
   readonly fromPeer: (raw: unknown) => Promise<AgentToolResult>
+  /** The alarms phone (spec 2026-11-28-alarmas, D3): its routes, one member each. */
+  readonly phone: Phone
   readonly stop: () => Promise<void>
 }
 

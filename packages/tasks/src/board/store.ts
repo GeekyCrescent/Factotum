@@ -47,14 +47,14 @@ function codeOf(error: unknown): string {
 }
 
 /**
- * Temp, fsync, rename, fsync the folder. Without the two syncs a power cut just after the rename can
+ * Temp, fsync, rename, fsync the folder. Also `phone/store.ts`'s, which keeps the same promise. Without the two syncs a power cut just after the rename can
  * leave `board.json` empty on ext4 — and an empty file is "damaged", and this is the only copy.
  */
-async function writeAtomically(file: string, board: Board): Promise<void> {
+export async function writeAtomically(file: string, data: unknown): Promise<void> {
   const temp = `${file}.tmp`
   const handle = await open(temp, 'w', 0o600)
   try {
-    await handle.writeFile(`${JSON.stringify(board)}\n`, 'utf8')
+    await handle.writeFile(`${JSON.stringify(data)}\n`, 'utf8')
     await handle.sync()
   } finally {
     await handle.close()

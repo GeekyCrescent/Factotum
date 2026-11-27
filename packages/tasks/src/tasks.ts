@@ -24,6 +24,8 @@ import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputS
 import { activity } from './board/activity.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
+import { createPhone } from './phone/phone.ts'
+import { openPhoneStore } from './phone/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
 import { parseTasksConfig } from './config.ts'
 import { parseAccept, parseCapture, parseClose, parseLink, parseMove, parseNewTask, parsePatch, parseSnooze, type Shaped } from './shape.ts'
@@ -57,6 +59,8 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
   const opened = await openBoardStore({ dir: deps.stateDir, timeZone, now: deps.now(), log: deps.log })
   if (!opened.ok) return { ok: false, reason: opened.reason }
   const store = opened.store
+  // A damaged phone.json does not stop the board: it starts with no phone (design D3).
+  const phoneStore = await openPhoneStore({ dir: deps.stateDir, now: deps.now(), log: deps.log })
 
   const opContext = (): OpContext => {
     const now = deps.now()
@@ -151,11 +155,12 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     agent: createAgentTools({ store, opContext, log: deps.log }),
     where: () => ({ mode: 'board' }),
     fromPeer: createPeerIntake({ store, opContext, log: deps.log }, deps.peers),
+    phone: createPhone({ board: store, store: phoneStore, opContext, now: deps.now, notify: deps.notify, log: deps.log }),
 
     stop: async () => {
       // The runs first: what they would have written is decided by the next start (criterion 23c).
       await Promise.all([capturer.stop(), nexter.stop(), reminders.stop()])
-      await store.idle()
+      await Promise.all([store.idle(), phoneStore.idle()])
     },
   }
   return { ok: true, tasks }
