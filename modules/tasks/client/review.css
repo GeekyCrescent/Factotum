@@ -11,6 +11,15 @@
   align-content: start;
   gap: var(--space-4);
   outline: none;
+}
+
+/* The region takes focus only so a reader lands on it (tabIndex -1): no ring around the whole page. */
+.t-review:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.t-review {
   padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
@@ -66,9 +75,10 @@
 }
 
 .t-heat {
-  --t-heat-0: var(--surface-2);
-  --t-heat-1: color-mix(in oklch, var(--ok) 35%, var(--surface-2));
-  --t-heat-2: color-mix(in oklch, var(--ok) 65%, var(--surface-2));
+  /* --line, not --surface-2: in dark the card itself is --surface-2, and an empty day would vanish. */
+  --t-heat-0: var(--line);
+  --t-heat-1: color-mix(in oklch, var(--ok) 35%, var(--line));
+  --t-heat-2: color-mix(in oklch, var(--ok) 65%, var(--line));
   --t-heat-3: var(--ok);
   display: grid;
   gap: var(--space-2h);
@@ -80,6 +90,9 @@
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: var(--space-1);
+  /* Four weeks read as a small calendar, not a wall: on a wide screen the cells stop growing. */
+  width: 100%;
+  max-width: 22rem;
 }
 
 .t-heat-letter {
