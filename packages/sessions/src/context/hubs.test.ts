@@ -67,7 +67,7 @@ const ENTRIES: readonly HubEntry[] = [
   hub('jarvis', '/Users/ferro/Ferro/Personal/Jarvis'),
   hub('fondo-mexico', '~/Ferro/BWR/Projects/FondoMexico'),
 ]
-const match = (cwd: string, home = '/Users/ferro', entries = ENTRIES, vaultRoot = VAULT_MAC) => matchHub({ cwd, home, vaultRoot, entries })
+const match = (cwd: string, home = '/Users/ferro', entries = ENTRIES, vaultRoot = VAULT_MAC) => matchHub({ cwd, home, vaultRoots: [vaultRoot], entries })
 
 test('the same hub from the Mac and from omarchy, by the path relative to the home (crit. 4)', () => {
   const expected = { kind: 'hub', hubPath: `${VAULT_MAC}/01-projects/matilde-kizuna/matilde-kizuna.md` }
@@ -199,4 +199,36 @@ test('a projects directory that cannot be listed is undefined, not an empty list
 
 test('an empty projects directory is an empty list', async () => {
   assert.deepEqual(await readHubEntries('/v/01-projects/factotum/specs', fakeFs(TREE)), [])
+})
+
+// ---------------------------------------------------------------------------
+// From the review (tasks §M, G2)
+// ---------------------------------------------------------------------------
+
+test('a folder INSIDE a hub\'s work-dir finds that hub, the deepest one winning', () => {
+  assert.deepEqual(match('/Users/ferro/Ferro/BWR/Projects/Matilde/packages/api'), {
+    kind: 'hub',
+    hubPath: `${VAULT_MAC}/01-projects/matilde-kizuna/matilde-kizuna.md`,
+  })
+  const nested = [...ENTRIES, hub('matilde-api', '~/Ferro/BWR/Projects/Matilde/packages/api')]
+  assert.deepEqual(match('/Users/ferro/Ferro/BWR/Projects/Matilde/packages/api/src', '/Users/ferro', nested), {
+    kind: 'hub',
+    hubPath: `${VAULT_MAC}/01-projects/matilde-api/matilde-api.md`,
+  })
+})
+
+test('the vault is recognised by any of its roots: the configured one and the resolved one', () => {
+  const vault = matchHub({ cwd: '/private/vault/01-projects', home: '/Users/u', vaultRoots: ['/vault', '/private/vault'], entries: ENTRIES })
+  assert.deepEqual(vault, { kind: 'vault' })
+})
+
+test('workDirOf survives a BOM, a closing fence with trailing spaces, and NFD text', () => {
+  assert.equal(workDirOf('\uFEFF---\nwork-dir: ~/A\n---\n'), '~/A')
+  assert.equal(workDirOf('---\nwork-dir: ~/A\n---   \n# x'), '~/A')
+  assert.equal(workDirOf('---\nwork-dir: ~/Cami\u006F\u0301n\n---\n'), '~/Camión')
+})
+
+test('a name match compares NFC to NFC', () => {
+  const entries = [hub('cancion', '~/Code/Canci\u00F3n')]
+  assert.equal(matchHub({ cwd: '/Users/u/x/Cancio\u0301n', home: '/Users/u', vaultRoots: ['/v'], entries }).kind, 'hub')
 })

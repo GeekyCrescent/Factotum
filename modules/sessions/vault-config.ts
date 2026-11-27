@@ -9,17 +9,23 @@
  * A REASON NEVER CARRIES THE VALUE (crit. 21, 25): a path names the owner's folders.
  */
 
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 
 export type VaultConfig =
   | { readonly kind: 'off' }
   | { readonly kind: 'invalid'; readonly reason: string }
-  | { readonly kind: 'on'; readonly root: string }
+  /** `realRoot`: the resolved path, because the CLI reports resolved paths (macOS `/private`; review G2). */
+  | { readonly kind: 'on'; readonly root: string; readonly realRoot: string }
 
 const invalid = (why: string): VaultConfig => ({ kind: 'invalid', reason: `sessions.vault ${why}` })
 
-/** Same rules as `boundaryPath`, plus: it must be a directory here. `isDirectory` never needs to throw. */
-export async function interpretVaultConfig(raw: unknown, isDirectory: (path: string) => Promise<boolean>): Promise<VaultConfig> {
+export interface VaultDisk {
+  readonly isDirectory: (path: string) => Promise<boolean>
+  readonly realpath: (path: string) => Promise<string>
+}
+
+/** Same rules as `boundaryPath`, plus: it must be a directory here. Never throws. */
+export async function interpretVaultConfig(raw: unknown, disk: VaultDisk): Promise<VaultConfig> {
   if (raw === undefined) return { kind: 'off' }
   if (typeof raw !== 'string' || raw === '') return invalid('must be a string with an absolute path')
   if (!raw.startsWith('/')) return invalid('must be an absolute path (no ~)')
@@ -28,11 +34,13 @@ export async function interpretVaultConfig(raw: unknown, isDirectory: (path: str
   const root = raw.replace(/\/+$/, '') || '/'
   let exists = false
   try {
-    exists = await isDirectory(root)
+    exists = await disk.isDirectory(root)
   } catch {
     exists = false
   }
-  return exists ? { kind: 'on', root } : invalid('does not exist on this host, or is not a directory')
+  if (!exists) return invalid('does not exist on this host, or is not a directory')
+  const realRoot = await disk.realpath(root).catch(() => root)
+  return { kind: 'on', root, realRoot }
 }
 
 export async function isDirectoryOnDisk(path: string): Promise<boolean> {
@@ -42,3 +50,5 @@ export async function isDirectoryOnDisk(path: string): Promise<boolean> {
     return false
   }
 }
+
+export const VAULT_DISK: VaultDisk = { isDirectory: isDirectoryOnDisk, realpath: (path) => realpath(path) }

@@ -59,6 +59,9 @@ test('a snapshot is a copy: what was handed out does not change afterwards', () 
   writes.note('s1', '/p/b.md')
   writes.markBlocked('s1')
   assert.deepEqual(before, { writes: ['/p/a.md'], hub: HUB, blocked: false })
+  // And the other way: changing what was handed out does not reach the list.
+  ;(before?.writes as string[] | undefined)?.push('/p/injected.md')
+  assert.deepEqual(writes.snapshot('s1')?.writes, ['/p/a.md', '/p/b.md'])
 })
 
 test('the list stops at 200 paths: a turn that writes 10 000 files does not grow without bound', () => {

@@ -5,15 +5,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { interpretVaultConfig, isDirectoryOnDisk } from './vault-config.ts'
 
-const existing = (dirs: readonly string[]) => async (path: string) => dirs.includes(path)
+const existing = (dirs: readonly string[]) => ({
+  isDirectory: async (path: string) => dirs.includes(path),
+  realpath: async (path: string) => path,
+})
 
 test('absent is off, with nothing to warn about (crit. 21)', async () => {
   assert.deepEqual(await interpretVaultConfig(undefined, existing([])), { kind: 'off' })
 })
 
 test('an absolute path to a directory on this host is on, without a trailing slash', async () => {
-  assert.deepEqual(await interpretVaultConfig('/Users/ferro/Vault', existing(['/Users/ferro/Vault'])), { kind: 'on', root: '/Users/ferro/Vault' })
-  assert.deepEqual(await interpretVaultConfig('/Users/ferro/Vault/', existing(['/Users/ferro/Vault'])), { kind: 'on', root: '/Users/ferro/Vault' })
+  assert.deepEqual(await interpretVaultConfig('/Users/ferro/Vault', existing(['/Users/ferro/Vault'])), { kind: 'on', root: '/Users/ferro/Vault', realRoot: '/Users/ferro/Vault' })
+  assert.deepEqual(await interpretVaultConfig('/Users/ferro/Vault/', existing(['/Users/ferro/Vault'])), { kind: 'on', root: '/Users/ferro/Vault', realRoot: '/Users/ferro/Vault' })
 })
 
 test('every invalid shape is invalid, and the reason never repeats the value (crit. 21)', async () => {
@@ -39,8 +42,11 @@ test('every invalid shape is invalid, and the reason never repeats the value (cr
 })
 
 test('a check that throws is "does not exist", never a throw', async () => {
-  const result = await interpretVaultConfig('/x', async () => {
-    throw new Error('EACCES')
+  const result = await interpretVaultConfig('/x', {
+    isDirectory: async () => {
+      throw new Error('EACCES')
+    },
+    realpath: async (path) => path,
   })
   assert.equal(result.kind, 'invalid')
 })
@@ -55,4 +61,16 @@ test('isDirectoryOnDisk: a directory yes, a file no, a missing path no', async (
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('the resolved root is kept next to the configured one; a realpath that fails falls back to the root', async () => {
+  const linked = await interpretVaultConfig('/vault', { isDirectory: async () => true, realpath: async () => '/private/vault' })
+  assert.deepEqual(linked, { kind: 'on', root: '/vault', realRoot: '/private/vault' })
+  const failing = await interpretVaultConfig('/vault', {
+    isDirectory: async () => true,
+    realpath: async () => {
+      throw new Error('ELOOP')
+    },
+  })
+  assert.deepEqual(failing, { kind: 'on', root: '/vault', realRoot: '/vault' })
 })

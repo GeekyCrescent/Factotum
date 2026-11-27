@@ -15,7 +15,7 @@ import { basename, join } from 'node:path'
 import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
 import { createHubContext } from './context/session-context.ts'
-import { decideStop, listedDocuments, parseStopPayload } from './context/stop-check.ts'
+import { decideStop, isDocumentPath, listedDocuments, parseStopPayload } from './context/stop-check.ts'
 import { createTurnWrites } from './context/turn-writes.ts'
 import type { HubMatch } from './context/hubs.ts'
 import { findInvokable, isInvokableName, resolveCatalog, type Invoke, type ResolvedEntry } from './catalog.ts'
@@ -173,7 +173,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
 
   // The owner's vault (spec 2026-11-27-cableado-de-contexto, D3–D4). Without `setup.vault` it reads nothing.
   const hubContext = createHubContext({
-    vaultRoot: setup.vault?.root,
+    vault: setup.vault,
     home: setup.home,
     fs: { readdir: (path) => readdir(path, { withFileTypes: true }), readFile: (path) => readFile(path, 'utf8') },
     warn: (message) => log.warn(message),
@@ -890,7 +890,10 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
 
     // A write the gate let through, for the Stop check. ONLY `isWritingTool`: `resolveTarget` places a
     // `Read` too, and a read of a document must never send a turn back (spec 2026-11-27, D5; crit. 11).
-    if (result.decision === 'allow' && isWritingTool(body.tool_name) && target !== undefined) turnWrites.note(body.session_id, target)
+    // Documents only: code writes never decide the check, and kept they could push a document out of the cap.
+    if (result.decision === 'allow' && isWritingTool(body.tool_name) && target !== undefined && isDocumentPath(target)) {
+      turnWrites.note(body.session_id, target)
+    }
 
     if (result.decision === 'ask') {
       const preview = previewOf(body.tool_name, body.tool_input)
@@ -974,7 +977,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
 
     await store.append(sessionId, gateResult(toolName, ok, summary, task, target))
     // An ask the owner approved is a write like any other (spec 2026-11-27, D5; crit. 11).
-    if (decision === 'allow' && isWritingTool(toolName) && target !== undefined) turnWrites.note(sessionId, target)
+    if (decision === 'allow' && isWritingTool(toolName) && target !== undefined && isDocumentPath(target)) turnWrites.note(sessionId, target)
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } }
   }
 
@@ -997,7 +1000,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       const decision = decideStop({
         writes: snapshot.writes,
         projectDirs: [site.path, site.realPath],
-        vaultRoot: setup.vault?.root,
+        vaultRoots: setup.vault === undefined ? [] : [setup.vault.root, setup.vault.realRoot ?? setup.vault.root],
         hub: snapshot.hub,
         blocked: snapshot.blocked,
         stopHookActive: parsed.stopHookActive,

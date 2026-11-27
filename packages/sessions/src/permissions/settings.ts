@@ -69,6 +69,12 @@ export interface HookSettings {
    * the gate came back in every combination measured.
    */
   readonly disableAllHooks: false
+  /**
+   * The only HTTP hook URLs the CLI may call: this daemon's (spec 2026-11-27, found in review G2). A
+   * project's `allowedHttpHookUrls` — empty, or naming another host — stopped the gate's hook from being
+   * called, nothing in the log (measured, tasks §M G2). Pinned here, in `--settings`, it came back.
+   */
+  readonly allowedHttpHookUrls: readonly string[]
   readonly hooks: {
     readonly PreToolUse: readonly {
       readonly matcher: string
@@ -91,6 +97,7 @@ export function hookSettings(hookUrl: string): HookSettings {
   const base = `${hookUrl.replace(/\/+$/, '')}/modules/sessions`
   return {
     disableAllHooks: false,
+    allowedHttpHookUrls: [`${base}/*`],
     hooks: {
       PreToolUse: [
         {

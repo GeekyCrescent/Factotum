@@ -208,7 +208,7 @@ export interface EngineSetup {
    * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
    * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.
    */
-  readonly vault?: { readonly root: string }
+  readonly vault?: { readonly root: string; readonly realRoot?: string }
   /** The models a launch may choose from. REQUIRED here: `server.ts` cannot forget it. */
   readonly models: readonly ModelChoice[]
   /** The ceiling of one upload: `UPLOAD_MAX_BYTES` from `config.ts`, the one literal (spec 2026-10-01, D4). */

@@ -29,6 +29,17 @@ export const MAX_LISTED = 5
 
 const withoutTrailingSlashes = (path: string): string => path.replace(/\/+$/, '')
 
+/** Control and bidi characters: a file name is the agent's text, and it reaches the log and the agent. */
+const UNSAFE = /[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * What the turn keeps: documents only (review G2). Keeping every write let 200 code files push a later
+ * document — or the vault note that excuses it — out of the capped list, and flip the decision.
+ */
+export function isDocumentPath(path: string): boolean {
+  return /\.md$/i.test(path)
+}
+
 /** The path relative to the first of `dirs` it is inside, or undefined. */
 function relativeTo(path: string, dirs: readonly string[]): string | undefined {
   for (const dir of dirs) {
@@ -40,12 +51,12 @@ function relativeTo(path: string, dirs: readonly string[]): string | undefined {
 
 function documentRelative(path: string, projectDirs: readonly string[]): string | undefined {
   const relative = relativeTo(path, projectDirs)
-  if (relative === undefined || !/\.md$/i.test(relative)) return undefined
+  if (relative === undefined || !isDocumentPath(relative)) return undefined
   const segments = relative.split('/')
   const name = segments.at(-1) ?? ''
   if (ALLOWED_DOC_NAMES.some((allowed) => allowed.test(name))) return undefined
   if (segments.slice(0, -1).some((segment) => IGNORED_DIRS.includes(segment))) return undefined
-  return relative
+  return relative.replace(UNSAFE, '?')
 }
 
 export function isProjectDocument(path: string, projectDirs: readonly string[]): boolean {
@@ -78,16 +89,17 @@ export function decideStop(input: {
   readonly writes: readonly string[]
   /** `site.path` and `site.realPath`: the CLI reports resolved paths (macOS `/private`, tasks §M A2). */
   readonly projectDirs: readonly string[]
-  readonly vaultRoot: string | undefined
+  /** The configured root and its resolved path; empty without a vault. */
+  readonly vaultRoots: readonly string[]
   /** `undefined` when the vault could not be read this turn: never block on a failure (crit. 16). */
   readonly hub: HubMatch | undefined
   readonly blocked: boolean
   readonly stopHookActive: boolean
 }): StopDecision {
-  const { vaultRoot, hub } = input
-  if (vaultRoot === undefined || hub === undefined || hub.kind === 'vault') return PASS
+  const { vaultRoots, hub } = input
+  if (vaultRoots.length === 0 || hub === undefined || hub.kind === 'vault') return PASS
   if (input.stopHookActive || input.blocked) return PASS
-  if (input.writes.some((path) => relativeTo(path, [vaultRoot]) !== undefined || path === vaultRoot)) return PASS
+  if (input.writes.some((path) => relativeTo(path, vaultRoots) !== undefined || vaultRoots.includes(path))) return PASS
 
   const documents = input.writes.map((path) => documentRelative(path, input.projectDirs)).filter((doc): doc is string => doc !== undefined)
   if (documents.length === 0) return PASS

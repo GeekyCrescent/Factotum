@@ -30,7 +30,7 @@ import { createDictation, type DictationState } from './dictation/service.ts'
 import { interpretSkillsConfig } from './skills/config.ts'
 import { createNotes } from './skills/notes.ts'
 import { skillsRoutes } from './skills/routes.ts'
-import { interpretVaultConfig, isDirectoryOnDisk } from './vault-config.ts'
+import { interpretVaultConfig, VAULT_DISK } from './vault-config.ts'
 import {
   isSiteId,
   parseArchived,
@@ -806,7 +806,7 @@ export function sessionsModule(
       if (skillsConfig.kind === 'invalid') ctx.log.warn(`skills note is off: ${skillsConfig.reason}`)
       holder.skills = createNotes(skillsConfig)
       // Never throws: a bad `vault` switches off the hub pointers and the Stop check (spec 2026-11-27, crit. 21).
-      const vault = await interpretVaultConfig(ctx.config.vault, isDirectoryOnDisk)
+      const vault = await interpretVaultConfig(ctx.config.vault, VAULT_DISK)
       if (vault.kind === 'invalid') ctx.log.warn(`hub pointers are off: ${vault.reason}`)
       const engine = await createEngine({
         stateDir: ctx.stateDir,
@@ -825,7 +825,7 @@ export function sessionsModule(
         models: ctx.config.models,
         uploadMaxBytes: UPLOAD_MAX_BYTES,
         peers: ctx.peers,
-        ...(vault.kind === 'on' ? { vault: { root: vault.root } } : {}),
+        ...(vault.kind === 'on' ? { vault: { root: vault.root, realRoot: vault.realRoot } } : {}),
         ...(options.agentTools === undefined ? {} : { agentTools: options.agentTools }),
       })
       await engine.reconcile()

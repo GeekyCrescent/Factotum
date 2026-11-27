@@ -30,13 +30,14 @@ export interface HubFs {
   readonly readFile: (path: string) => Promise<string>
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/
+const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
 const WORK_DIR_LINE = /^work-dir:[ \t]*(.*?)[ \t]*$/m
 const QUOTED = /^(["'])(.*)\1$/
 
 /** `work-dir:` of the frontmatter, or undefined. Only that key; no YAML dependency. */
 export function workDirOf(markdown: string): string | undefined {
-  const frontmatter = FRONTMATTER.exec(markdown)?.[1]
+  // NFC: a file written on another system can carry a decomposed «ó» (review G2).
+  const frontmatter = FRONTMATTER.exec(markdown.normalize('NFC'))?.[1]
   if (frontmatter === undefined) return undefined
   const raw = WORK_DIR_LINE.exec(frontmatter)?.[1]?.trim()
   if (raw === undefined) return undefined
@@ -73,8 +74,18 @@ function isInside(path: string, root: string): boolean {
 }
 
 function lastSegment(path: string): string {
-  const clean = withoutTrailingSlashes(path)
+  const clean = withoutTrailingSlashes(path).normalize('NFC')
   return clean.slice(clean.lastIndexOf('/') + 1).toLowerCase()
+}
+
+/** The hubs whose work-dir is `relative` or contains it; only the deepest ones (a subfolder of a repo). */
+function deepestContaining(relative: string, home: string, entries: readonly HubEntry[]): readonly HubEntry[] {
+  const scored = entries.flatMap((entry) => {
+    const own = homeRelative(entry.workDir, home)
+    return own !== undefined && (relative === own || relative.startsWith(`${own}/`)) ? [{ entry, depth: own.length }] : []
+  })
+  const deepest = Math.max(-1, ...scored.map((item) => item.depth))
+  return scored.filter((item) => item.depth === deepest).map((item) => item.entry)
 }
 
 function single(found: readonly HubEntry[]): HubMatch | undefined {
@@ -83,18 +94,23 @@ function single(found: readonly HubEntry[]): HubMatch | undefined {
   return found.length === 1 && only !== undefined ? { kind: 'hub', hubPath: only.hubPath } : { kind: 'none', reason: 'ambiguous' }
 }
 
-/** The rules of crit. 4, 5 and 7, in this order: the vault, the path relative to the home, a unique name. */
+/**
+ * The rules of crit. 4, 5 and 7, in this order: the vault, the path relative to the home (the folder or
+ * one inside it), a unique name.
+ */
 export function matchHub(input: {
   readonly cwd: string
   readonly home: string
-  readonly vaultRoot: string
+  /** The configured root and its resolved path: the CLI and the registry may use either. */
+  readonly vaultRoots: readonly string[]
   readonly entries: readonly HubEntry[]
 }): HubMatch {
-  if (isInside(input.cwd, input.vaultRoot)) return { kind: 'vault' }
+  if (input.vaultRoots.some((root) => isInside(input.cwd, root))) return { kind: 'vault' }
 
   const relative = homeRelative(input.cwd, input.home)
   if (relative !== undefined) {
-    const byPath = single(input.entries.filter((entry) => homeRelative(entry.workDir, input.home) === relative))
+    // The work-dir itself, or a folder inside it (review G2); the deepest hub wins.
+    const byPath = single(deepestContaining(relative, input.home, input.entries))
     if (byPath !== undefined) return byPath
   }
 

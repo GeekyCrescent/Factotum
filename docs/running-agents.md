@@ -364,17 +364,22 @@ repository's own `CLAUDE.md`, its `.claude/skills/` and its `.claude/settings.js
 `local` stays out on purpose: `.claude/settings.local.json` and `CLAUDE.local.md` carry personal
 permissions, and loading them would be one more way to widen what the gate allows.
 
-**A project cannot switch the gate off.** A repository's `disableAllHooks: true` was measured to
-stop the gate's hook from being called at all — no decision and nothing in the log. Every session's
-`--settings` file now says `"disableAllHooks": false`, which outranks the project, and with it the
-gate decided and logged in every combination measured, including `bypassPermissions`,
-`allow: ["Write", "Edit"]` and `additionalDirectories` in the project's file.
+**A project cannot switch the gate off.** Two keys of a repository's `.claude/settings.json` were
+measured to stop the gate's hook from being called at all — no decision and nothing in the log:
+`disableAllHooks: true`, and an `allowedHttpHookUrls` that leaves this daemon out (even `[]`). Every
+session's `--settings` file now says `"disableAllHooks": false` and
+`"allowedHttpHookUrls": ["<this daemon>/modules/sessions/*"]`, which outrank the project, and with
+them the gate decided and logged in every combination measured, including `bypassPermissions`,
+`allow: ["Write", "Edit"]`, `additionalDirectories`, `allowManagedHooksOnly` and a project
+`PreToolUse` hook that answers `allow` (a deny from the gate still wins). A side effect: an HTTP hook
+of your own in `~/.claude` would not be called inside a session.
 
 **What a project's settings still do** (there is no trust dialog under `-p`): its `command` hooks
 run, its `apiKeyHelper` runs and its key takes precedence over your login, its `.mcp.json` servers
 start with `enableAllProjectMcpServers`, its `env` applies (an `ANTHROPIC_BASE_URL` included), and
 its `model` wins when the session was launched without one. None of them gets past the gate, and
-`--settings` cannot turn them off. Register only repositories you trust — see limit 12 below.
+`--settings` cannot turn them off. Register only repositories you trust — see limit 12 below — and
+remember that the pull before a launch brings whatever settings the remote has now.
 
 ### Pointers to the vault
 
@@ -387,13 +392,16 @@ machine.
 
 Each project's hub is `<vault>/01-projects/<x>/<x>.md`, and its frontmatter `work-dir:` names the
 code folder. A session's folder is matched to a hub by, in order: being inside the vault (then
-there is no hub — the vault's own `CLAUDE.md` loads); the path relative to the home (`~/X`,
+there is no hub — the vault's own `CLAUDE.md` loads); the path relative to the home, the folder or one
+inside it, the deepest hub winning (`~/X`,
 `/Users/<u>/X` and `/home/<u>/X` are the same, so one hub serves both hosts); and, failing that,
 a folder name only one hub ends in. Two candidates are `ambiguous`, none is `no-hub`.
 
 On the **first turn** the session gets, through `--append-system-prompt-file`, at most 1 KB: the
 hub's path, the date of its `Estado — <date>` block and its «Dónde retomo» paragraph (cut at 280
-characters). Never a note's body. Without a hub it gets one line saying so and suggesting
+characters, without control or bidi characters, and introduced as a quote that is data, not
+instructions — it is written by people and agents, and it lands in a system prompt). Never a note's
+body. Without a hub it gets one line saying so and suggesting
 `/nuevo-proyecto`. The CLI keeps the first turn's system prompt for the whole session, so a reply
 does not pass it again, and a state that changes mid-session reaches the next session, not this one.
 

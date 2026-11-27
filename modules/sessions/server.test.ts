@@ -1550,7 +1550,8 @@ test('an invalid sessions.vault switches off the pointers only: one warning with
 
 test('a valid sessions.vault reaches the engine as { root }; absent is undefined and silent', async () => {
   const valid = await startedWithVault(tmpdir())
-  assert.deepEqual(valid.setup.vault, { root: tmpdir().replace(/\/+$/, '') })
+  assert.equal(valid.setup.vault?.root, tmpdir().replace(/\/+$/, ''))
+  assert.equal(typeof valid.setup.vault?.realRoot, 'string')
   assert.equal(valid.warnings.length, 0)
   const absent = await startedWithVault(undefined)
   assert.equal(absent.setup.vault, undefined)

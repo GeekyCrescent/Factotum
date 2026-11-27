@@ -45,3 +45,18 @@ test('the Stop hook has no matcher: Stop has no tool to match', () => {
   const [group] = hookSettings('http://h').hooks.Stop
   assert.equal(Object.keys(group ?? {}).includes('matcher'), false)
 })
+
+test('the hook allowlist is pinned to this daemon, so a project cannot switch the gate off with it (spec 2026-11-27, G2)', () => {
+  // Measured (tasks §M, G2): a repo's `allowedHttpHookUrls` (empty, or another host) stopped the gate's hook
+  // from being called, nothing in the log. Pinned here, in `--settings`, the gate came back in every variant.
+  assert.deepEqual(hookSettings('http://127.0.0.1:7877/').allowedHttpHookUrls, ['http://127.0.0.1:7877/modules/sessions/*'])
+})
+
+test('every hook the settings declare is covered by that allowlist', () => {
+  const settings = hookSettings('https://host.ts.net')
+  const [pattern] = settings.allowedHttpHookUrls
+  const prefix = (pattern ?? '').replace(/\*$/, '')
+  const urls = [...settings.hooks.PreToolUse, ...settings.hooks.Stop].flatMap((group) => group.hooks.map((hook) => hook.url))
+  assert.equal(urls.length, 2)
+  for (const url of urls) assert.ok(url.startsWith(prefix), url)
+})

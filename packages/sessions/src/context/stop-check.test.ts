@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ALLOWED_DOC_NAMES, decideStop, IGNORED_DIRS, isProjectDocument, listedDocuments, MAX_LISTED, parseStopPayload } from './stop-check.ts'
+import { ALLOWED_DOC_NAMES, decideStop, IGNORED_DIRS, isDocumentPath, isProjectDocument, listedDocuments, MAX_LISTED, parseStopPayload } from './stop-check.ts'
 import type { HubMatch } from './hubs.ts'
 
 const PROJECT = '/tmp/p'
@@ -10,7 +10,7 @@ const VAULT = '/v'
 const HUB: HubMatch = { kind: 'hub', hubPath: '/v/01-projects/p/p.md' }
 
 const decide = (overrides: Partial<Parameters<typeof decideStop>[0]> = {}) =>
-  decideStop({ writes: [], projectDirs: DIRS, vaultRoot: VAULT, hub: HUB, blocked: false, stopHookActive: false, ...overrides })
+  decideStop({ writes: [], projectDirs: DIRS, vaultRoots: [VAULT], hub: HUB, blocked: false, stopHookActive: false, ...overrides })
 
 // ---------------------------------------------------------------------------
 // What counts as a project document (crit. 12, 14)
@@ -102,7 +102,7 @@ test('what does nothing: code only, no writes, a write in the vault, a session i
   assert.deepEqual(decide({ writes: [] }), { kind: 'pass' })
   assert.deepEqual(decide({ writes: ['/tmp/p/docs/x.md', '/v/01-projects/p/decisiones/x.md'] }), { kind: 'pass' })
   assert.deepEqual(decide({ writes: ['/tmp/p/docs/x.md'], hub: { kind: 'vault' } }), { kind: 'pass' })
-  assert.deepEqual(decide({ writes: ['/tmp/p/docs/x.md'], vaultRoot: undefined }), { kind: 'pass' })
+  assert.deepEqual(decide({ writes: ['/tmp/p/docs/x.md'], vaultRoots: [] }), { kind: 'pass' })
 })
 
 test('a vault that could not be read this turn (no match) passes: never block on a failure (crit. 16)', () => {
@@ -128,4 +128,27 @@ test('parseStopPayload: what cannot be read is undefined (crit. 16)', () => {
   for (const bad of [undefined, null, 'x', 42, {}, { session_id: '' }, { session_id: 3 }, { session_id: 's', stop_hook_active: 'yes' }]) {
     assert.equal(parseStopPayload(bad), undefined, JSON.stringify(bad))
   }
+})
+
+// ---------------------------------------------------------------------------
+// From the review (tasks §M, G2)
+// ---------------------------------------------------------------------------
+
+test('a write through the vault\'s resolved path counts as the vault', () => {
+  assert.deepEqual(decide({ writes: ['/tmp/p/docs/x.md', '/private/v/01-projects/p/decisiones/x.md'], vaultRoots: ['/v', '/private/v'] }), { kind: 'pass' })
+})
+
+test('isDocumentPath: what the turn keeps is .md, any case', () => {
+  assert.equal(isDocumentPath('/a/b.md'), true)
+  assert.equal(isDocumentPath('/a/b.MD'), true)
+  assert.equal(isDocumentPath('/a/b.ts'), false)
+  assert.equal(isDocumentPath('/a/md'), false)
+})
+
+test('a file name with control or bidi characters is cleaned before it reaches the reason or the log', () => {
+  const decision = decide({ writes: ['/tmp/p/docs/evil\u202Egnp.md', '/tmp/p/docs/line\nbreak.md'] })
+  assert.equal(decision.kind, 'block')
+  if (decision.kind !== 'block') return
+  assert.ok(!/[\u0000-\u001F\u202E]/.test(decision.reason), decision.reason)
+  assert.ok(!/[\u0000-\u001F\u202E]/.test(listedDocuments(decision.documents)))
 })

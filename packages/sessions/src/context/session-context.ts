@@ -27,7 +27,8 @@ export const PROJECTS_DIR = '01-projects'
 const NOTHING: TurnContext = { hub: undefined, text: undefined }
 
 export function createHubContext(deps: {
-  readonly vaultRoot: string | undefined
+  /** `realRoot` is the resolved path: the registry and the CLI may spell the vault either way. */
+  readonly vault: { readonly root: string; readonly realRoot?: string } | undefined
   readonly home: string
   readonly fs: HubFs
   /** Ids and fixed text only: never a path or a note (crit. 25). */
@@ -49,22 +50,23 @@ export function createHubContext(deps: {
     }
   }
 
-  async function forVault(vaultRoot: string, cwd: string): Promise<TurnContext> {
-    const entries = await readHubEntries(`${vaultRoot}/${PROJECTS_DIR}`, deps.fs)
+  async function forVault(vault: { readonly root: string; readonly realRoot?: string }, cwd: string): Promise<TurnContext> {
+    const entries = await readHubEntries(`${vault.root}/${PROJECTS_DIR}`, deps.fs)
     if (entries === undefined) {
       warnOnce()
       return NOTHING
     }
-    const hub = matchHub({ cwd, home: deps.home, vaultRoot, entries })
+    const vaultRoots = vault.realRoot === undefined ? [vault.root] : [vault.root, vault.realRoot]
+    const hub = matchHub({ cwd, home: deps.home, vaultRoots, entries })
     const state = hub.kind === 'hub' ? await stateOf(hub.hubPath) : undefined
     return { hub, text: pointerText(hub, state) }
   }
 
   return {
     forFolder: async (cwd) => {
-      if (deps.vaultRoot === undefined) return NOTHING
+      if (deps.vault === undefined) return NOTHING
       try {
-        return await forVault(deps.vaultRoot, cwd)
+        return await forVault(deps.vault, cwd)
       } catch {
         warnOnce()
         return NOTHING
