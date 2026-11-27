@@ -110,6 +110,15 @@ export interface CycleSummary {
   readonly carried: number
 }
 
+/** `GET /activity` (crit. 5.3): only counts. */
+export interface Activity {
+  readonly days: readonly { readonly date: string; readonly done: number }[]
+  readonly streak: number
+}
+
+/** What the close does with an unfinished card (crit. 5.7). */
+export type CloseMove = 'next' | 'backlog' | 'cancel'
+
 export type TaskError =
   | { readonly code: 'invalid'; readonly field: string; readonly reason: string }
   | { readonly code: 'not-found'; readonly reason: string }
@@ -178,6 +187,8 @@ export interface Tasks {
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>
   readonly cycles: () => readonly CycleSummary[]
   readonly cycle: (id: string) => ClosedCycle | undefined
+  /** The completed cards per day and the streak: only counts (crit. 5.3). */
+  readonly activity: () => Activity
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

@@ -22,6 +22,7 @@ import { compareCycles, cycleOf, cyclesBetween, localDate, plusDays } from '../c
 import type {
   Board,
   CloseInput,
+  CloseMove,
   ClosedCycle,
   LinkInput,
   MoveInput,
@@ -336,7 +337,8 @@ export function linkSession(board: Board, id: string, link: LinkInput, ctx: OpCo
  *
  * Every card that is not in backlog or triage is in `openCycle` — that is what the rules above keep
  * true — so its done and canceled are archived in the FIRST closed cycle, and the skipped ones are
- * recorded empty. Unfinished cards go on with their status, or back to the backlog; a card with no
+ * recorded empty. Unfinished cards go on with their status, back to the backlog, or are canceled —
+ * archived with the canceled of that first cycle, out of `carried` (crit. 5.7); a card with no
  * instruction goes on: by default nothing is lost (criterion 16).
  *
  * An instruction for a card that is no longer unfinished (moved to Done in another tab) is ignored:
@@ -350,21 +352,23 @@ export function closeCycles(board: Board, input: CloseInput, ctx: OpContext): Re
   const at = ctx.now.toISOString()
   const moves = input.moves ?? {}
   const unfinished = board.tasks.filter((t) => UNFINISHED.includes(t.status))
-  const goesBack = (t: Task): boolean => moves[t.id] === 'backlog'
+  const moveOf = (t: Task): CloseMove | null => (UNFINISHED.includes(t.status) ? (moves[t.id] ?? 'next') : null)
+  // Through the rules of any move to Canceled: no completedAt, no reminder not yet sent, no snooze.
+  const canceled = unfinished.filter((t) => moveOf(t) === 'cancel').map((t) => moved(t, 'canceled', board, ctx))
 
   const archived = (status: Status): readonly Task[] => board.tasks.filter((t) => t.status === status)
   const closed: readonly ClosedCycle[] = cyclesBetween(board.openCycle, current).map((id, i) => ({
     id,
     closedAt: at,
     done: i === 0 ? archived('done') : [],
-    canceled: i === 0 ? archived('canceled') : [],
-    carried: i === 0 ? unfinished.filter((t) => !goesBack(t)).map((t) => t.id) : [],
+    canceled: i === 0 ? [...archived('canceled'), ...canceled] : [],
+    carried: i === 0 ? unfinished.filter((t) => moveOf(t) === 'next').map((t) => t.id) : [],
   }))
 
   let tasks: readonly Task[] = board.tasks
-    .filter((t) => t.status !== 'done' && t.status !== 'canceled')
-    .map((t) => (UNFINISHED.includes(t.status) && !goesBack(t) ? { ...t, cycle: current, updatedAt: at } : t))
-  for (const card of unfinished.filter(goesBack)) {
+    .filter((t) => t.status !== 'done' && t.status !== 'canceled' && moveOf(t) !== 'cancel')
+    .map((t) => (moveOf(t) === 'next' ? { ...t, cycle: current, updatedAt: at } : t))
+  for (const card of unfinished.filter((t) => moveOf(t) === 'backlog')) {
     // A move like any other: the key goes (crit. 4.7 keeps it only for the cards that go on).
     const back: Task = { ...awake(card), status: 'backlog', cycle: null, updatedAt: at }
     tasks = place(tasks, back, endOf(tasks, 'backlog', card.id))

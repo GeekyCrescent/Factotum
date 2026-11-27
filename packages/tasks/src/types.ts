@@ -148,6 +148,16 @@ export interface CycleSummary {
   readonly carried: number
 }
 
+/**
+ * What `GET /activity` answers (design D8; crit. 5.3): ONLY COUNTS, never a title, notes or an id.
+ * `days`: the cards completed on each of the last days, oldest first, ending today in the board's zone.
+ * `streak`: calendar days in a row with at least one, ending today or, with none today, yesterday.
+ */
+export interface Activity {
+  readonly days: readonly { readonly date: string; readonly done: number }[]
+  readonly streak: number
+}
+
 /** A field that failed a limit, and why — what the `400` carries (criterion 10). */
 export interface FieldError {
   readonly field: string
@@ -208,7 +218,8 @@ export interface MoveInput {
   readonly after?: string
 }
 
-export type CloseMove = 'next' | 'backlog'
+/** What the close does with an unfinished card: on to the new cycle, back to the backlog, or canceled (crit. 5.7). */
+export type CloseMove = 'next' | 'backlog' | 'cancel'
 
 export interface CloseInput {
   /** Must be the board's `openCycle`, or the close is a `409` (criterion 17). */
@@ -281,6 +292,8 @@ export interface Tasks {
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>
   readonly cycles: () => readonly CycleSummary[]
   readonly cycle: (id: string) => ClosedCycle | undefined
+  /** The completed cards per day and the streak: only counts (crit. 5.3). */
+  readonly activity: () => Activity
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

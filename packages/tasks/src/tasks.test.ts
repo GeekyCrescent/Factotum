@@ -133,6 +133,23 @@ test('a week later the board asks to close; closing archives and the history lis
   assert.deepEqual(errorOf(await tasks.closeCycles({ from: '2026-W42' })), { code: 'conflict' })
 })
 
+test('crit. 5.3 and 5.7: a close with cancel archives the card as canceled, and activity counts the done of the board and of the closed cycle', async (t) => {
+  const { tasks, clock } = await harness(t)
+  const dropped = ok(await tasks.create({ title: 'dropped', status: 'todo' }))
+  ok(await tasks.move(ok(await tasks.create({ title: 'finished', status: 'todo' })).id, { status: 'done' }))
+  assert.equal(tasks.activity().streak, 1)
+
+  clock.now = new Date(NOW.getTime() + 24 * 60 * 60 * 1000 * 6)
+  ok(await tasks.closeCycles({ from: '2026-W42', moves: { [dropped.id]: 'cancel' } }))
+  ok(await tasks.move(ok(await tasks.create({ title: 'next week', status: 'todo' })).id, { status: 'done' }))
+  assert.deepEqual(tasks.cycle('2026-W42')?.canceled.map((c) => [c.id, c.status, c.completedAt]), [[dropped.id, 'canceled', null]])
+  assert.deepEqual(tasks.cycles().map((c) => [c.canceled, c.carried]), [[1, 0]])
+  const result = tasks.activity()
+  assert.equal(result.days.length, 28)
+  assert.deepEqual(result.days.slice(-7).map((d) => d.done), [1, 0, 0, 0, 0, 0, 1])
+  assert.equal(result.streak, 1)
+})
+
 test('a capture through the facade: triage now, parsed by claude (the fake CLI) afterwards, in <stateDir>/run', async (t) => {
   const { tasks, dir } = await harness(t, { timeZone: ZONE }, undefined, { timers: realTimers, claudeBin: FAKE })
   const created = ok(await tasks.capture({ text: 'comprar pan mañana', projects: [{ host: null, siteId: 'factotum', name: 'Factotum' }] }))

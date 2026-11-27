@@ -21,6 +21,7 @@ import { createRelay } from './relay.ts'
 import { createReminders } from './reminders.ts'
 import { createNext } from './ai/next.ts'
 import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputSchema } from './ai/schema.ts'
+import { activity } from './board/activity.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
@@ -137,6 +138,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
 
     cycles: () => cycleSummaries(store.current()),
     cycle: (id) => store.current().cycles.find((c) => c.id === id),
+    activity: () => activity(store.current(), deps.now(), timeZone),
     // UUIDv7: by id is by creation, oldest first.
     triage: () => store.current().tasks.filter((t) => t.status === 'triage').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 

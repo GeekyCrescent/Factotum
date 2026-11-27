@@ -93,7 +93,7 @@ const moveSchema = z.strictObject({
 const acceptSchema = z.strictObject({ to: z.enum(['backlog', 'todo']) })
 const closeSchema = z.strictObject({
   from: z.string().regex(CYCLE_ID_PATTERN, 'a cycle is YYYY-Www, the week with two digits'),
-  moves: z.record(z.string().min(1).max(MAX_ID_CHARS), z.enum(['next', 'backlog'])).optional(),
+  moves: z.record(z.string().min(1).max(MAX_ID_CHARS), z.enum(['next', 'backlog', 'cancel'])).optional(),
 })
 const linkSchema = z.strictObject({
   host: hostName.nullable(),

@@ -154,6 +154,14 @@ test('a close names a well-formed cycle and moves of next or backlog', () => {
   assert.equal(refusedField(parseClose({ from: '2026-W42', moves: { a: 'done' } })), 'moves.a')
 })
 
+test('crit. 5.7: a close also takes cancel, and still nothing that is not a close move', () => {
+  assert.deepEqual(value(parseClose({ from: '2026-W42', moves: { a: 'cancel', b: 'next' } })), {
+    from: '2026-W42',
+    moves: { a: 'cancel', b: 'next' },
+  })
+  assert.equal(refusedField(parseClose({ from: '2026-W42', moves: { a: 'canceled' } })), 'moves.a')
+})
+
 test('a link takes a session id of the uuidv7 shape and a host or null', () => {
   const sessionId = '01920000-0000-7000-8000-000000000000'
   assert.deepEqual(value(parseLink({ host: null, sessionId })), { host: null, sessionId })

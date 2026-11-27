@@ -133,6 +133,8 @@ function routeTable(holder: Holder): RouteTable {
 
     'POST /cycles/close': withTasks(async (tasks, req) => answer(await tasks.closeCycles(req.body), (closed) => ({ closed }))),
     'GET /cycles': withTasks((tasks) => ok({ cycles: tasks.cycles() })),
+    // The Monday review's summary (crit. 5.3): only counts, read by day; never a card.
+    'GET /activity': withTasks((tasks) => ok(tasks.activity())),
     'GET /cycles/:id': withTasks((tasks, req) => {
       if (!CYCLE_ID_PATTERN.test(id(req))) return badCycle()
       const cycle = tasks.cycle(id(req))
