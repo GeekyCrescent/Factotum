@@ -81,6 +81,11 @@ export interface Task {
    * and the build before reads it (crit. 4.8).
    */
   readonly snoozedUntil?: string
+  /**
+   * `true`: the reminder rings as an alarm on the paired phone (spec 2026-11-28-alarmas, D1). ABSENT
+   * otherwise — never `false` — and only while there is a reminder and the card is not finished.
+   */
+  readonly alarm?: true
 }
 
 /** A closed cycle keeps COPIES of what was done and canceled in it; nothing is ever pruned (S9). */
@@ -187,6 +192,8 @@ export interface NewTask {
   readonly estimate?: Estimate | null
   readonly due?: string | null
   readonly remindAt?: string | null
+  /** Only with `remindAt` (design D1). */
+  readonly alarm?: boolean
   readonly subtasks?: readonly SubtaskInput[]
 }
 
@@ -208,6 +215,8 @@ export interface TaskPatch {
   readonly estimate?: Estimate | null
   readonly due?: string | null
   readonly remindAt?: string | null
+  /** `true` marks the reminder as an alarm, `false` unmarks it (design D1). */
+  readonly alarm?: boolean
   readonly subtasks?: readonly SubtaskInput[]
 }
 

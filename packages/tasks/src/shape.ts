@@ -79,6 +79,8 @@ const editable = {
   estimate: estimate.nullable().optional(),
   due: due.nullable().optional(),
   remindAt: remindAt.nullable().optional(),
+  // `false` removes it. Whether the card can take one needs the card: the op checks it (design D1).
+  alarm: z.boolean().optional(),
   subtasks: subtasks.optional(),
 }
 

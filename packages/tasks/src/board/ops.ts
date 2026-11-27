@@ -6,7 +6,7 @@
  * - the other five carry the cycle they are in; leaving `backlog` puts the card in `openCycle` —
  *   the OPEN cycle, which during a pending close is the previous one (criterion 8);
  * - `done` stamps `completedAt`, and leaving it clears it;
- * - `done` and `canceled` drop a reminder not yet sent (criterion 37);
+ * - `done` and `canceled` drop a reminder not yet sent (criterion 37), and the alarm mark with it;
  * - `triage` is left only by `accept`, to `backlog` or `todo`;
  * - `snoozedUntil` is never written empty: a move drops it, a patch drops it once its day has come,
  *   and Done and Canceled never carry it (design D6; crit. 4.4 and 4.8).
@@ -35,6 +35,7 @@ import type {
   TaskError,
   TaskPatch,
 } from '../types.ts'
+import { applyAlarm, settleAlarm } from './alarm-rules.ts'
 import { insertAt } from './order.ts'
 
 /** The world an op may read: the clock, the board's zone and a source of ids. */
@@ -151,7 +152,9 @@ export function createTask(board: Board, input: NewTask, ctx: OpContext): Result
     updatedAt: at,
     completedAt: null,
   }
-  return { ok: true, value: withTask(board, place(board.tasks, card, endOf(board.tasks, card.status, card.id)), card.id) }
+  const marked = applyAlarm(card, input.alarm)
+  if (!marked.ok) return marked
+  return { ok: true, value: withTask(board, place(board.tasks, marked.value, endOf(board.tasks, card.status, card.id)), card.id) }
 }
 
 /**
@@ -229,7 +232,7 @@ export function createFromAgent(
 export function patchTask(board: Board, id: string, patch: TaskPatch, ctx: OpContext): Result<Changed> {
   const card = board.tasks.find((t) => t.id === id)
   if (card === undefined) return notFound(id)
-  const { subtasks, ...fields } = patch
+  const { subtasks, alarm, ...fields } = patch
   const reminderMoved = patch.remindAt !== undefined && patch.remindAt !== card.remindAt
   // A finished card does not take a new reminder: it would remind of finished work (criterion 37).
   const finished = card.status === 'done' || card.status === 'canceled'
@@ -243,21 +246,23 @@ export function patchTask(board: Board, id: string, patch: TaskPatch, ctx: OpCon
     ...(reminderMoved && finished ? { remindAt: null } : {}),
     updatedAt: ctx.now.toISOString(),
   }
-  return { ok: true, value: withTask(board, board.tasks.map((t) => (t.id === id ? next : t)), id) }
+  const marked = applyAlarm(next, alarm)
+  if (!marked.ok) return marked
+  return { ok: true, value: withTask(board, board.tasks.map((t) => (t.id === id ? marked.value : t)), id) }
 }
 
 /** What the rules of D2 make of a card that goes to `status`. Its order is placed afterwards. */
 function moved(card: Task, status: Status, board: Board, ctx: OpContext): Task {
   const at = ctx.now.toISOString()
   const leavesReminder = (status === 'done' || status === 'canceled') && card.remindAt !== null && card.remindedAt === null
-  return {
+  return settleAlarm({
     ...awake(card),
     status,
     cycle: status === 'backlog' || status === 'triage' ? null : (card.cycle ?? board.openCycle),
     completedAt: status === 'done' ? (card.status === 'done' ? card.completedAt : at) : null,
     ...(leavesReminder ? { remindAt: null } : {}),
     updatedAt: at,
-  }
+  })
 }
 
 function neighbourIndex(column: readonly Task[], to: MoveInput): number | TaskError {
