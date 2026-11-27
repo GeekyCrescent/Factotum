@@ -6,7 +6,7 @@
  * order, and a locale would put `a` before `B`.
  */
 
-import type { CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
+import type { CloseMove, CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
 import { dayNumber, weekdayOf } from './day-model.ts'
 
 export type Column = Exclude<Status, 'triage'>
@@ -282,8 +282,8 @@ export function neighbours(ids: readonly string[], index: number): { readonly be
   return after === undefined ? {} : { after }
 }
 
-/** Where an unfinished card goes when its cycle closes. Mirrors `CloseMove` of `types.ts` until it lands there. */
-export type Decision = 'next' | 'backlog' | 'cancel'
+/** Where an unfinished card goes when its cycle closes: the daemon's `CloseMove`, one type. */
+export type Decision = CloseMove
 
 /** What `cycles/close` is told (crit. 5.6): every decision but `next`, the daemon's default. */
 export function closeMoves(decided: ReadonlyMap<string, Decision>): Readonly<Record<string, Decision>> {
