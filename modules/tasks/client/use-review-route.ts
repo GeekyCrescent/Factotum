@@ -1,0 +1,44 @@
+/**
+ * When the board goes to the Monday review, and back (crit. 5.1, design D8). Thin: the rules are
+ * `isDeferred` (`review-model.ts`) and the store of «Later» (`later-model.ts`).
+ *
+ * TO THE REVIEW: with a close pending, on the board itself (`''`), not deferred for this cycle and with
+ * no Complete still to go out from `after()` (D1) — the flight leaves first, at most 3 frames later.
+ * With `replace`, so «Back» from the review never lands on a page that redirects again.
+ * BACK FROM IT: once nothing is to close (closed here, or on another device and read again), also
+ * with `replace`. «Later» stores the open cycle and goes back the same way.
+ */
+
+import { useEffect } from 'preact/hooks'
+import type { BoardView } from '../types.ts'
+import type { ViewProps } from './contract.ts'
+import { closeLater } from './later-model.ts'
+import { isDeferred } from './review-model.ts'
+
+const REPLACE = { replace: true } as const
+
+export interface ReviewRoute {
+  /** «Later» was pressed for the open cycle in this browser session. */
+  readonly deferred: boolean
+  readonly later: () => void
+}
+
+export function useReviewRoute(
+  view: BoardView | undefined,
+  where: { readonly onBoard: boolean; readonly reviewing: boolean; readonly hasPending: boolean },
+  navigate: ViewProps['navigate'],
+): ReviewRoute {
+  const deferred = view !== undefined && isDeferred(closeLater.read(), view.openCycle)
+  const needsClose = view?.needsClose
+  const { onBoard, reviewing, hasPending } = where
+  useEffect(() => {
+    if (needsClose === undefined) return
+    if (needsClose && onBoard && !deferred && !hasPending) navigate('review', REPLACE)
+    else if (!needsClose && reviewing) navigate('', REPLACE)
+  }, [needsClose, onBoard, reviewing, deferred, hasPending, navigate])
+  const later = (): void => {
+    if (view !== undefined) closeLater.write(view.openCycle)
+    navigate('', REPLACE)
+  }
+  return { deferred, later }
+}

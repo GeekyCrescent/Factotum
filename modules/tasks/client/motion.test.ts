@@ -1,100 +1,15 @@
 /**
- * The motion module with no DOM (requirements §0.13): `matchMedia`, `CSS.supports`, `getComputedStyle`
- * and `document` are fakes on `globalThis`, and every element is a fake whose `animate` is a spy.
+ * The motion module with no DOM (requirements §0.13): `matchMedia`, `CSS.supports`, `getComputedStyle`,
+ * `document` and `requestAnimationFrame` are fakes on `globalThis` (`motion-fakes.ts`), and every
+ * element is a fake whose `animate` is a spy.
  *
  * `easing()` reads the tokens ONCE per document, so each case fakes a new `document`.
  */
 
-import { afterEach, beforeEach, test } from 'node:test'
+import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as motion from './motion.ts'
-
-type Keyframe = Record<string, unknown>
-interface Call {
-  readonly keyframes: readonly Keyframe[]
-  readonly options: { readonly duration?: number; readonly delay?: number; readonly easing?: string; readonly fill?: string }
-}
-interface Rect {
-  readonly left: number
-  readonly top: number
-  readonly width: number
-  readonly height: number
-}
-
-const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'
-const SPRING = 'linear(0, 0.35 12%, 0.78 28%, 1.04 45%, 1.06 55%, 1.01 72%, 1)'
-const ARC = 'cubic-bezier(0.4, 0, 0.6, 1)'
-const REST = '0 1px 2px oklch(0.2 0.01 265 / 0.06)'
-const LIFT = '0 8px 24px oklch(0.2 0.01 265 / 0.14)'
-const TOKENS: Readonly<Record<string, string>> = {
-  '--ease-out': ` ${OUT}`, '--ease-spring': SPRING, '--ease-arc': ARC, '--shadow': ` ${REST}`, '--shadow-lift': LIFT,
-}
-
-const g = globalThis as Record<string, unknown>
-const FAKED = ['matchMedia', 'CSS', 'getComputedStyle', 'document'] as const
-let appended: FakeElement[] = []
-
-class FakeElement {
-  readonly calls: Call[] = []
-  readonly classes = new Set<string>()
-  readonly style: Record<string, string> = {}
-  readonly classList = { add: (...names: string[]) => names.forEach((n) => this.classes.add(n)) }
-  attributes = new Map<string, string>()
-  children: FakeElement[] = []
-  parent: FakeElement | undefined
-  className = ''
-  textContent = ''
-  readonly rect: Rect
-  constructor(rect: Rect = { left: 0, top: 0, width: 300, height: 80 }) {
-    this.rect = rect
-  }
-  animate(keyframes: Keyframe[], options: Call['options']) {
-    this.calls.push({ keyframes, options })
-    return { finished: Promise.resolve() }
-  }
-  getBoundingClientRect(): Rect {
-    return this.rect
-  }
-  /** Deep, as `cloneNode(true)`: the attributes and the children come along. */
-  cloneNode(): FakeElement {
-    const copy = new FakeElement(this.rect)
-    copy.attributes = new Map(this.attributes)
-    copy.append(...this.children.map((child) => child.cloneNode()))
-    return copy
-  }
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value)
-  }
-  removeAttribute(name: string): void {
-    this.attributes.delete(name)
-  }
-  /** Every descendant: the selector is not parsed, so a test asserts on the attributes, not the query. */
-  querySelectorAll(_selector: string): readonly FakeElement[] {
-    return this.children.flatMap((child) => [child, ...child.querySelectorAll(_selector)])
-  }
-  get childNodes(): readonly FakeElement[] {
-    return this.children
-  }
-  /** As the DOM: a node appended elsewhere leaves its old parent. */
-  append(...els: FakeElement[]): void {
-    for (const el of els) {
-      if (el.parent !== undefined) el.parent.children = el.parent.children.filter((c) => c !== el)
-      el.parent = this
-      this.children.push(el)
-    }
-  }
-}
-
-function fake(world: { readonly reduce: boolean; readonly linear: boolean }): void {
-  g.matchMedia = (query: string) => ({ matches: world.reduce && query.includes('reduce') })
-  g.CSS = { supports: (_property: string, value: string) => world.linear || !value.startsWith('linear(') }
-  g.getComputedStyle = () => ({ getPropertyValue: (name: string) => TOKENS[name] ?? '' })
-  g.document = {
-    documentElement: {},
-    body: { append: (el: FakeElement) => appended.push(el) },
-    createElement: () => new FakeElement(),
-  }
-}
+import { ARC, FakeElement, LIFT, OUT, REST, SPRING, TOKENS, appended, fake, framesWaiting, g, runFrame, unfake, type Call, type Rect } from './motion-fakes.ts'
 
 /** Each animating function, run once on fresh elements; returns every `animate` call they made. */
 async function everyCall(): Promise<readonly Call[]> {
@@ -111,27 +26,28 @@ async function everyCall(): Promise<readonly Call[]> {
   await motion.dropIn(dropped as unknown as Element, motion.MS.drop)
   const hand = [new FakeElement(), new FakeElement(), new FakeElement()]
   await motion.dealCards(hand as unknown as readonly Element[])
-  return [card, tab, faded, landed, flipped, sunk, dropped, ...hand].flatMap((el) => el.calls)
+  const days = [new FakeElement(), new FakeElement(), new FakeElement(), new FakeElement()]
+  await motion.paintDays(days as unknown as readonly Element[])
+  return [card, tab, faded, landed, flipped, sunk, dropped, ...hand, ...days].flatMap((el) => el.calls)
 }
 
-beforeEach(() => {
-  appended = []
-})
-
-afterEach(() => {
-  for (const name of FAKED) delete g[name]
-})
+afterEach(unfake)
 
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 10, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 14, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
     assert.ok((options.duration ?? 0) + (options.delay ?? 0) <= motion.REDUCED_FADE_MS)
   }
   assert.equal(motion.REDUCED_FADE_MS, 150)
+  // The numbers of the review (crit. 5.2): already counted, with no animation and no frame asked for.
+  const counted = new FakeElement()
+  await motion.countUp(counted as unknown as Element, 12, motion.MS.countUp)
+  assert.equal(counted.textContent, '12')
+  assert.deepEqual([counted.calls, framesWaiting()], [[], 0])
 })
 
 test('fade never runs longer than REDUCED_FADE_MS, whatever it is asked', async () => {
@@ -395,4 +311,56 @@ test('dealCards with reduced-motion: every card only fades in, at once, in 150 m
 test('dealCards with no cards does nothing, and resolves', async () => {
   fake({ reduce: false, linear: true })
   await motion.dealCards([])
+})
+
+test('countUp: from 0 to its value in MS.countUp = 400, eased out, one frame at a time (crit. 5.2)', async () => {
+  fake({ reduce: false, linear: true })
+  const el = new FakeElement()
+  let done = false
+  const counting = motion.countUp(el as unknown as Element, 20, motion.MS.countUp).then(() => (done = true))
+  assert.equal(el.textContent, '0', 'it starts at 0 before the first frame')
+  const seen: number[] = []
+  for (const now of [1000, 1100, 1200, 1300, 1399]) {
+    runFrame(now)
+    seen.push(Number(el.textContent))
+  }
+  assert.equal(seen[0], 0, 'the first frame is the start')
+  assert.ok(seen.every((n, i) => i === 0 || n >= (seen[i - 1] ?? 0)), `never goes down: ${seen.join(',')}`)
+  assert.ok((seen[2] ?? 0) > 10, 'eased out: past half of it at half the time')
+  await Promise.resolve()
+  assert.deepEqual([done, framesWaiting()], [false, 1], 'not done before 400 ms: one more frame asked for')
+  runFrame(1400)
+  await counting
+  assert.deepEqual([el.textContent, done, framesWaiting(), el.calls], ['20', true, 0, []])
+  assert.equal(motion.MS.countUp, 400)
+})
+
+test('countUp of 0 writes 0 at once: nothing to count', async () => {
+  fake({ reduce: false, linear: true })
+  const el = new FakeElement()
+  el.textContent = '7'
+  await motion.countUp(el as unknown as Element, 0, motion.MS.countUp)
+  assert.deepEqual([el.textContent, framesWaiting()], ['0', 0])
+})
+
+test('paintDays: the heatmap is painted day by day, DAY_STAGGER_MS after the one before (crit. 5.2)', async () => {
+  fake({ reduce: false, linear: true })
+  const days = [new FakeElement(), new FakeElement(), new FakeElement()]
+  await motion.paintDays(days as unknown as readonly Element[])
+  const frames = [{ transform: 'scale(0.6)', opacity: 0 }, { transform: 'none', opacity: 1 }]
+  days.forEach((day, i) => {
+    // Held at its first frame until its turn, so no day shows before it is painted.
+    const options = { duration: motion.DAY_PAINT_MS, delay: i * motion.DAY_STAGGER_MS, easing: OUT, fill: 'backwards' }
+    assert.deepEqual(day.calls, [{ keyframes: frames, options }])
+  })
+  assert.ok(27 * motion.DAY_STAGGER_MS + motion.DAY_PAINT_MS <= 500, 'the 28 days in half a second or less')
+})
+
+test('paintDays with reduced-motion: the heatmap comes whole, every day fading in at once (crit. 5.2, 1.10)', async () => {
+  fake({ reduce: true, linear: true })
+  const days = Array.from({ length: 28 }, () => new FakeElement())
+  await motion.paintDays(days as unknown as readonly Element[])
+  for (const day of days) {
+    assert.deepEqual(day.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'none' } }])
+  }
 })

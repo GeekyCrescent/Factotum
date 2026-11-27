@@ -243,3 +243,52 @@ export async function dealCards(cards: readonly Element[]): Promise<void> {
     cards.map((card, i) => run(card.animate(frames, { duration: MS.hand, delay: i * MS.handStagger, easing: curve, fill: 'backwards' }))),
   )
 }
+
+/** The ease-out of the count: fast at first, settling on the value. */
+const countEase = (k: number): number => 1 - (1 - k) ** 3
+
+/**
+ * A number of the review counts up to `to` in `ms` (crit. 5.2), one rAF at a time, written as `el`'s
+ * text — `el` holds nothing else, so the caller renders it empty. It is text, not a transform: under
+ * reduce it is written already counted, with no frame asked for.
+ */
+export function countUp(el: Element, to: number, ms: number): Promise<void> {
+  if (isReducedMotion() || to <= 0) {
+    el.textContent = String(to)
+    return Promise.resolve()
+  }
+  el.textContent = '0'
+  return new Promise((resolve) => {
+    let start: number | undefined
+    const step = (now: number): void => {
+      start ??= now
+      const k = Math.min(1, (now - start) / ms)
+      el.textContent = String(Math.round(to * countEase(k)))
+      if (k < 1) requestAnimationFrame(step)
+      else resolve()
+    }
+    requestAnimationFrame(step)
+  })
+}
+
+/** One day of the heatmap, and the wait before the next: the 28 days in under half a second. */
+export const DAY_PAINT_MS = 160
+export const DAY_STAGGER_MS = 12
+/** Where a day of the heatmap starts: small, so it reads as painted in. */
+const DAY_FROM = 'scale(0.6)'
+
+/**
+ * The heatmap of the review is painted day by day (crit. 5.2), oldest first, as `dealCards` deals: each
+ * day held at its first frame until its turn. Under reduce it comes whole: every day fades in at once.
+ */
+export async function paintDays(days: readonly Element[]): Promise<void> {
+  if (isReducedMotion()) {
+    await Promise.all(days.map((day) => fade(day, 0, 1, 'none')))
+    return
+  }
+  const frames = [{ transform: DAY_FROM, opacity: 0 }, { transform: 'none', opacity: 1 }]
+  const curve = easing('--ease-out')
+  await Promise.all(
+    days.map((day, i) => run(day.animate(frames, { duration: DAY_PAINT_MS, delay: i * DAY_STAGGER_MS, easing: curve, fill: 'backwards' }))),
+  )
+}

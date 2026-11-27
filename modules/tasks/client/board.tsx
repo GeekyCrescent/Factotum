@@ -9,7 +9,8 @@
  * PHONE: `phone-board.tsx` — tabs with each column's count, one column at a time, the capture fixed at
  * the bottom; the filters are a sheet behind the funnel in the bar.
  *
- * THE TASK VIEW (`<id>`, D4) and FOCUS (`focus/<id>`, D7) are drawn INSTEAD of the columns, `<Board>` still mounted (D9).
+ * THE TASK VIEW (`<id>`, D4), FOCUS (`focus/<id>`, D7) and THE REVIEW (`review`, D8) are drawn INSTEAD of the
+ * columns, `<Board>` still mounted (D9).
  * MOTION (D1): `useMotionBoard` hides a card in flight; «Complete» in either goes back to the columns and
  * the card flies to Done from there (`after`). A capture lands from the field (`land-capture.ts`, 1.7);
  * a card accepted from the Triage column turns towards its column (1.8).
@@ -17,8 +18,8 @@
  * `j`/`k` never see them, and Today leaves them out itself — once per read (`board-snooze.tsx`, which also
  * draws the snooze sheet and the «N snoozed» list). A card back falls in once (`use-back-drop.ts`).
  *
- * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
- * only, and leaves a notice: it comes back next time the board opens (criterion 17).
+ * THE MONDAY REVIEW (crit. 5.1): with a close pending the board goes to `review` (`use-review-route.ts`);
+ * «Later» holds for this cycle in `sessionStorage`, through Cycles and Triage, and leaves a notice.
  */
 
 import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
@@ -27,7 +28,6 @@ import { BoardLoading, StillOpen } from './board-notices.tsx'
 import { SnoozeSheets, useBoardSnooze } from './board-snooze.tsx'
 import { ColumnList } from './card.tsx'
 import { QuickCapture, useCaptureKey, type Target } from './capture.tsx'
-import { CloseCycle } from './close-cycle.tsx'
 import type { ViewProps } from './contract.ts'
 import { DesktopBoard } from './desktop.tsx'
 import { useBoardEdge } from './edge.ts'
@@ -51,12 +51,14 @@ import {
 } from './model.ts'
 import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
+import { Review } from './review.tsx'
 import { TaskView } from './task-view.tsx'
 import { TodayLane } from './today-lane.tsx'
 import { useTodayReturn } from './use-today-return.ts'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
+import { useReviewRoute } from './use-review-route.ts'
 import { useDesk } from './use-desk.ts'
 import { useBackDrop } from './use-back-drop.ts'
 import { useSendAll } from './use-send-all.ts'
@@ -68,6 +70,7 @@ export function Board({
   openTask,
   asking = false,
   focusing,
+  reviewing = false,
 }: {
   readonly props: ViewProps
   readonly openTask: string | undefined
@@ -75,6 +78,8 @@ export function Board({
   readonly asking?: boolean
   /** `/m/tasks/focus/<id>`: the card in focus mode, in place of the columns. */
   readonly focusing?: string
+  /** `/m/tasks/review`: the Monday review, in place of the columns (crit. 5.1). */
+  readonly reviewing?: boolean
 }) {
   const { api, navigate, openDrawer, pendingTotal, peerModule } = props
   // The microphone: the sessions module's dictation on the host serving the app (criterion 25).
@@ -107,7 +112,6 @@ export function Board({
   // When the last card of the column is decided, the focus goes to the capture, not to the page.
   const decider = useDecide(actAll, triageShown, captureInput, acceptFlight(motion.fly, columnHead))
   const [filter, setFilterState] = useState<Filter>(readFilter)
-  const [closeLater, setCloseLater] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [opened, setOpened] = useState<ReadonlySet<Pinned>>(new Set())
   const [target, setTarget] = useState<Target>('todo')
@@ -116,7 +120,8 @@ export function Board({
   const root = useRef<HTMLDivElement>(null)
   const fromToday = useTodayReturn(focusing, navigate)
   // Not while a card's view or its focus is open: the capture is not on screen, and N belongs to the page.
-  const onBoard = wide && board.view !== undefined && openTask === undefined && focusing === undefined
+  const onRoute = openTask === undefined && focusing === undefined && !reviewing
+  const onBoard = wide && board.view !== undefined && onRoute
   useCaptureKey(captureInput, onBoard)
 
   const setFilter = (next: Filter): void => {
@@ -125,6 +130,7 @@ export function Board({
   }
 
   const view = board.view
+  const review = useReviewRoute(view, { onBoard: onRoute && !asking, reviewing, hasPending: motion.hasPending }, navigate)
   const snoozing = useBoardSnooze(view, motion.fly, board.act)
   const shown = useMemo(() => snoozing.awake.filter((task) => matches(task, filter)), [snoozing.awake, filter])
   const columns = useMemo(() => columnsOf(shown), [shown])
@@ -157,7 +163,6 @@ export function Board({
     return <BoardLoading error={board.error} retry={retry} pendingTotal={pendingTotal} onMenu={openDrawer} />
   }
 
-  const closing = view.needsClose && !closeLater && !asking
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
   // On the phone the card's tab comes first, as the overdue strip did: going back shows it.
   const openLate = (task: Task): void => {
@@ -175,6 +180,10 @@ export function Board({
   if (focusing !== undefined) {
     const page = { view, today, act: actAll, error: board.error, back: () => navigate(''), onComplete: complete, pendingTotal, onMenu: openDrawer }
     return <div class="t-screen"><Focus key={focusing} id={focusing} {...page} /></div>
+  }
+  if (reviewing && view.needsClose) {
+    const page = { api, view, today, act: board.act, error: board.error, onLater: review.later, pendingTotal, onMenu: openDrawer }
+    return <div class="t-screen"><Review {...page} /></div>
   }
   if (openTask !== undefined) {
     return (
@@ -218,9 +227,9 @@ export function Board({
         pendingTotal={pendingTotal}
         onMenu={openDrawer}
       />
-      <TodayLane view={view} focus={fromToday.open} ask={() => navigate('next')} active={!asking && !closing} />
+      <TodayLane view={view} focus={fromToday.open} ask={() => navigate('next')} active={!asking} />
 
-      {view.needsClose && closeLater ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => setCloseLater(false)} /> : null}
+      {view.needsClose && review.deferred ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => navigate('review')} /> : null}
 
       {/* The column's own read can fail too: one notice for both, and Dismiss clears both. */}
       <DismissibleError
@@ -285,7 +294,6 @@ export function Board({
       ) : null}
       <SnoozeSheets state={snoozing} today={today} act={board.act} open={open} root={root} />
       {asking ? <NextSheet next={next} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
-      {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>
   )
 }
