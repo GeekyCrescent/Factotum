@@ -42,13 +42,24 @@ export class FakeElement {
   parent: FakeElement | undefined
   className = ''
   textContent = ''
+  /** `hold`: its animations never finish on their own, and a `cancel` rejects them, as the WAAPI does. */
+  hold = false
+  canceled = 0
   readonly rect: Rect
   constructor(rect: Rect = { left: 0, top: 0, width: 300, height: 80 }) {
     this.rect = rect
   }
   animate(keyframes: Keyframe[], options: Call['options']) {
     this.calls.push({ keyframes, options })
-    return { finished: Promise.resolve() }
+    let reject: (cause: Error) => void = () => undefined
+    const finished = this.hold ? new Promise<void>((_, no) => (reject = no)) : Promise.resolve()
+    return {
+      finished,
+      cancel: () => {
+        this.canceled++
+        reject(new Error('AbortError'))
+      },
+    }
   }
   getBoundingClientRect(): Rect {
     return this.rect

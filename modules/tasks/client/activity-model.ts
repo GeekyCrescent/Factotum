@@ -8,7 +8,8 @@
  */
 
 import type { Activity, BoardView } from '../types.ts'
-import { weekdayOf } from './day-model.ts'
+import { plusDays, weekdayOf } from './day-model.ts'
+import { shortDay } from './model.ts'
 
 export interface Tally {
   readonly done: number
@@ -66,13 +67,33 @@ function isCount(value: unknown): value is number {
 function isDay(value: unknown): value is Activity['days'][number] {
   if (typeof value !== 'object' || value === null) return false
   const { date, done } = value as Record<string, unknown>
-  return typeof date === 'string' && DAY.test(date) && isCount(done)
+  // A real calendar day: `2026-02-30` is no day, and `plusDays` would move it to March.
+  return typeof date === 'string' && DAY.test(date) && plusDays(date, 0) === date && isCount(done)
+}
+
+/** Oldest first, each day once: the heatmap draws them in that order. */
+function inOrder(days: readonly Activity['days'][number][]): boolean {
+  return days.every((day, i) => i === 0 || (days[i - 1]?.date ?? '') < day.date)
 }
 
 /** What `GET /activity` answered, or `undefined` when it is not days and a streak. */
 export function activityOf(body: unknown): Activity | undefined {
   if (typeof body !== 'object' || body === null) return undefined
   const { days, streak } = body as Record<string, unknown>
-  if (!Array.isArray(days) || !days.every(isDay) || !isCount(streak)) return undefined
+  if (!Array.isArray(days) || !days.every(isDay) || !inOrder(days) || !isCount(streak)) return undefined
   return { days, streak }
+}
+
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** The heatmap in words, for the ones who do not see it (crit. 5.2): the cards, and the best day — the latest on a tie. */
+export function heatSummaryOf(days: Activity['days']): string {
+  const total = days.reduce((sum, day) => sum + day.done, 0)
+  const span = plural(days.length, 'day')
+  const best = days.reduce<Activity['days'][number] | undefined>((top, day) => (top === undefined || day.done >= top.done ? day : top), undefined)
+  if (total === 0 || best === undefined) return `No cards in ${span}`
+  return `${plural(total, 'card')} in ${span}, best day ${shortDay(best.date)}: ${best.done}`
 }

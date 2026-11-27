@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resultOf } from './send-model.ts'
+import { errorAfterClear, resultOf } from './send-model.ts'
 
 /** What `api.ts` throws: an ordinary `Error` with `status` and `body` on it. */
 const apiError = (message: string, status: number) => Object.assign(new Error(message), { status, body: undefined })
@@ -25,4 +25,11 @@ test('resultOf: an error with no status, or no number for one, is status 0 too',
 test('resultOf: something thrown that is not an Error still gives a message', () => {
   assert.deepEqual(resultOf('down'), { ok: false, status: 0, message: 'down' })
   assert.deepEqual(resultOf(undefined), { ok: false, status: 0, message: 'undefined' })
+})
+
+test('clearing one send\'s notice leaves a newer one alone; clearing with no message clears any', () => {
+  assert.equal(errorAfterClear('already closed', 'already closed'), undefined)
+  assert.equal(errorAfterClear('Failed to fetch', 'already closed'), 'Failed to fetch')
+  assert.equal(errorAfterClear('anything', undefined), undefined)
+  assert.equal(errorAfterClear(undefined, 'already closed'), undefined)
 })

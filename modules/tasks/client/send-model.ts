@@ -21,3 +21,8 @@ export function resultOf(cause: unknown): { readonly ok: false; readonly status:
   const status = (cause as { status?: unknown } | null | undefined)?.status
   return { ok: false, status: typeof status === 'number' ? status : NO_ANSWER, message: messageOf(cause) }
 }
+
+/** The notice after a clear: with `only`, it goes only if it is still that one — a newer notice stays. */
+export function errorAfterClear(now: string | undefined, only: string | undefined): string | undefined {
+  return only === undefined || now === only ? undefined : now
+}

@@ -28,7 +28,7 @@ import type { BoardView } from '../types.ts'
 import type { Api } from './contract.ts'
 import { MIN_WAIT_MS, untilNextDay } from './day-model.ts'
 import { messageOf } from './model.ts'
-import { resultOf, type SendResult } from './send-model.ts'
+import { errorAfterClear, resultOf, type SendResult } from './send-model.ts'
 
 export type { SendResult } from './send-model.ts'
 
@@ -37,7 +37,8 @@ export type Body = unknown | ((view: BoardView | undefined) => unknown)
 export interface BoardState {
   readonly view: BoardView | undefined
   readonly error: string | undefined
-  readonly clearError: () => void
+  /** With `only`, the notice goes only if it is still that one (a newer one stays). */
+  readonly clearError: (only?: string) => void
   /** Reads the board. Resolves with whether the read went through (or a newer one did). Never rejects. */
   readonly reload: () => Promise<boolean>
   /**
@@ -122,7 +123,7 @@ export function useBoard(api: Api): BoardState {
 
   const act = useCallback((path: string, body?: Body): Promise<boolean> => send(path, body).then((r) => r.ok), [send])
 
-  const clearError = useCallback(() => setError(undefined), [])
+  const clearError = useCallback((only?: string) => setError((now) => errorAfterClear(now, only)), [])
   return { view, error, clearError, reload, send, act }
 }
 

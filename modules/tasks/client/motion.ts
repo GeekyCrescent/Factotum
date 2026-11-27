@@ -73,7 +73,11 @@ async function run(animation: Animation): Promise<void> {
  * element (a tab, a rail, a card) gets `'none'`, or it keeps that opacity for ever.
  */
 export function fade(el: Element, from: number, to: number, fill: 'none' | 'forwards', ms: number = REDUCED_FADE_MS): Promise<void> {
-  return run(el.animate([{ opacity: from }, { opacity: to }], { duration: Math.min(ms, REDUCED_FADE_MS), fill }))
+  return run(fading(el, from, to, fill, ms))
+}
+
+function fading(el: Element, from: number, to: number, fill: 'none' | 'forwards', ms: number = REDUCED_FADE_MS): Animation {
+  return el.animate([{ opacity: from }, { opacity: to }], { duration: Math.min(ms, REDUCED_FADE_MS), fill })
 }
 
 /** The tab or the rail that receives a card swells and comes back (crit. 1.4). */
@@ -250,21 +254,27 @@ const countEase = (k: number): number => 1 - (1 - k) ** 3
 
 /**
  * A number of the review counts up to `to` in `ms` (crit. 5.2), one rAF at a time, written as `el`'s
- * text — `el` holds nothing else, so the caller renders it empty. It is text, not a transform: under
- * reduce it is written already counted, with no frame asked for.
+ * text — `el` holds nothing else, so the caller renders it empty. It counts FROM the number shown, so a
+ * value that did not change is not counted again from 0. It is text, not a transform: under reduce it is
+ * written already counted, with no frame asked for. `stop` ends it where it is; the promise still settles.
  */
-export function countUp(el: Element, to: number, ms: number): Promise<void> {
-  if (isReducedMotion() || to <= 0) {
+export function countUp(el: Element, to: number, ms: number, stop?: AbortSignal): Promise<void> {
+  if (stop?.aborted === true) return Promise.resolve()
+  const shown = Number(el.textContent)
+  const from = Number.isInteger(shown) ? shown : 0
+  if (isReducedMotion() || to <= 0 || from === to) {
     el.textContent = String(to)
     return Promise.resolve()
   }
-  el.textContent = '0'
+  el.textContent = String(from)
   return new Promise((resolve) => {
+    stop?.addEventListener('abort', () => resolve(), { once: true })
     let start: number | undefined
     const step = (now: number): void => {
+      if (stop?.aborted === true) return
       start ??= now
       const k = Math.min(1, (now - start) / ms)
-      el.textContent = String(Math.round(to * countEase(k)))
+      el.textContent = String(Math.round(from + (to - from) * countEase(k)))
       if (k < 1) requestAnimationFrame(step)
       else resolve()
     }
@@ -281,17 +291,23 @@ const DAY_FROM = 'scale(0.6)'
 /**
  * The heatmap of the review is painted day by day (crit. 5.2), oldest first, as `dealCards` deals: each
  * day held at its first frame until its turn. Under reduce it comes whole: every day fades in at once.
+ * `stop` cancels every day's animation; the promise settles all the same, never with a rejection.
  */
-export async function paintDays(days: readonly Element[]): Promise<void> {
-  if (isReducedMotion()) {
-    await Promise.all(days.map((day) => fade(day, 0, 1, 'none')))
-    return
-  }
+export async function paintDays(days: readonly Element[], stop?: AbortSignal): Promise<void> {
+  if (stop?.aborted === true) return
   const frames = [{ transform: DAY_FROM, opacity: 0 }, { transform: 'none', opacity: 1 }]
-  const curve = easing('--ease-out')
-  await Promise.all(
-    days.map((day, i) => run(day.animate(frames, { duration: DAY_PAINT_MS, delay: i * DAY_STAGGER_MS, easing: curve, fill: 'backwards' }))),
-  )
+  const painting = isReducedMotion()
+    ? days.map((day) => fading(day, 0, 1, 'none'))
+    : days.map((day, i) => day.animate(frames, { duration: DAY_PAINT_MS, delay: i * DAY_STAGGER_MS, easing: easing('--ease-out'), fill: 'backwards' }))
+  const cancel = (): void => painting.forEach((animation) => animation.cancel())
+  stop?.addEventListener('abort', cancel, { once: true })
+  try {
+    await Promise.all(painting.map(run))
+  } catch {
+    // Only a canceled animation rejects its `finished`: stopped is an end, not a failure.
+  } finally {
+    stop?.removeEventListener('abort', cancel)
+  }
 }
 
 /** Where a decided card of the review's stack goes: off the page, the way it was sent (as the mockup's). */

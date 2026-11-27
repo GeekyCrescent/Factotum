@@ -9,6 +9,10 @@
  * cycle, to Backlog or to Cancel, and the ONE close that sends every decision (crit. 5.4 to 5.6).
  *
  * «Later» (and «‹ Board», which is the same) stores the deferral for this cycle and goes back.
+ *
+ * The stack is FROZEN as the review opened (a card decided here does not leave it before the close), but
+ * a card no longer carried in a read again — done on another device — leaves it (`stillCarried`). The
+ * page takes the focus, named by its title (`aria-labelledby`), as the task view does.
  */
 
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -17,16 +21,19 @@ import { Summary } from './activity.tsx'
 import { PageBar } from './bar.tsx'
 import type { Api } from './contract.ts'
 import { rangeLabel } from './model.ts'
-import { carriedOf } from './review-model.ts'
+import { carriedOf, stillCarried } from './review-model.ts'
 import { Stack } from './stack.tsx'
 import type { BoardState } from './use-board.ts'
+
+/** One review on screen at a time: its title's id. */
+const TITLE_ID = 't-review-title'
 
 interface Props {
   readonly api: Api
   readonly view: BoardView
   readonly today: string
   readonly send: BoardState['send']
-  readonly clearError: () => void
+  readonly clearError: BoardState['clearError']
   readonly error: string | undefined
   readonly onLater: () => void
   readonly pendingTotal: number
@@ -34,18 +41,17 @@ interface Props {
 }
 
 export function Review({ api, view, today, send, clearError, error, onLater, pendingTotal, onMenu }: Props) {
-  // The stack as the review opened: a card decided here does not leave it before the close.
-  const [carried] = useState(() => carriedOf(view, today))
+  const [frozen] = useState(() => carriedOf(view, today))
+  const carried = stillCarried(frozen, carriedOf(view, today))
   const root = useRef<HTMLDivElement>(null)
-  // The page takes the focus, as the task view does: a screen reader starts at the review.
   useEffect(() => root.current?.focus({ preventScroll: true }), [])
   const from = view.openCycle.slice(5)
   const to = view.currentCycle.slice(5)
 
   return (
     <>
-      <PageBar title={`Close ${from}`} back={{ label: 'Board', go: onLater }} pendingTotal={pendingTotal} onMenu={onMenu} />
-      <div class="t-review t-narrow t-pad" ref={root} tabIndex={-1}>
+      <PageBar title={`Close ${from}`} headingId={TITLE_ID} back={{ label: 'Board', go: onLater }} pendingTotal={pendingTotal} onMenu={onMenu} />
+      <div class="t-review t-narrow t-pad" ref={root} tabIndex={-1} role="region" aria-labelledby={TITLE_ID}>
         <p class="dim-2 t-close-sub">
           {rangeLabel(view.openRange)} {view.currentCycle === view.openCycle ? 'ends this week.' : `is over; ${to} has started.`}
         </p>

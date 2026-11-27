@@ -1,7 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { BoardView, Task } from '../types.ts'
-import { carriedOf, closeOutcomeOf, decide, decideAll, decisionOf, DIRECTION_OF, isDeferred, movesOf, remaining, reviewOf, stackCommandOf, undo } from './review-model.ts'
+import {
+  allLine, carriedOf, closeOutcomeOf, decide, decideAll, decidedLine, decisionOf, DIRECTION_OF, focusAfter, isDeferred, liveOf, movesOf, remaining, reviewOf, routeOf,
+  stackCommandOf, stillCarried, undo,
+} from './review-model.ts'
 
 const TODAY = '2026-11-30' // a Monday
 const OPEN = '2026-W48'
@@ -137,7 +140,7 @@ test('crit. 5.4: right is the next cycle, up is Backlog, left is Cancel — and 
 })
 
 const NO_MODS = { meta: false, ctrl: false, alt: false, shift: false }
-const PAGE = { tag: 'BODY', editable: false, inDialog: false }
+const PAGE = { tag: 'BODY', editable: false, inDialog: false, inWidget: false }
 
 test('crit. 5.4: → ↑ ← decide the top card and z undoes, with no modifier and not in a field', () => {
   assert.deepEqual(stackCommandOf('ArrowRight', NO_MODS, PAGE), { kind: 'decide', decision: 'next' })
@@ -154,6 +157,7 @@ test('crit. 5.4: a key with a modifier, in a field or under a dialog is not the 
   for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) assert.equal(stackCommandOf('z', NO_MODS, { ...PAGE, tag }), undefined, tag)
   assert.equal(stackCommandOf('ArrowLeft', NO_MODS, { ...PAGE, editable: true }), undefined)
   assert.equal(stackCommandOf('ArrowLeft', NO_MODS, { ...PAGE, inDialog: true }), undefined)
+  assert.equal(stackCommandOf('ArrowRight', NO_MODS, { ...PAGE, inWidget: true }), undefined, 'a menu, a slider, a tab list keep their arrows')
 })
 
 test('crit. 5.6: what the close does with its answer — done, closed elsewhere (409), or kept to retry', () => {
@@ -163,4 +167,49 @@ test('crit. 5.6: what the close does with its answer — done, closed elsewhere 
   assert.equal(closeOutcomeOf({ ok: false, status: 400, message: 'bad' }), 'retry')
   assert.equal(closeOutcomeOf({ ok: false, status: 500, message: 'boom' }), 'retry')
   assert.equal(closeOutcomeOf({ ok: false, status: 0, message: 'Failed to fetch' }), 'retry', 'no answer is not a 409')
+})
+
+test('crit. 5.1: to the review with a close pending, on the board, not deferred and nothing in flight; back once nothing is to close', () => {
+  const at = { needsClose: true, onBoard: true, reviewing: false, deferred: false, hasPending: false }
+  assert.equal(routeOf(at), 'review')
+  assert.equal(routeOf({ ...at, deferred: true }), undefined, '«Later» for this cycle')
+  assert.equal(routeOf({ ...at, hasPending: true }), undefined, 'a Complete still to go out flies first')
+  assert.equal(routeOf({ ...at, onBoard: false }), undefined, 'a card, a sheet or another page is open')
+  assert.equal(routeOf({ ...at, needsClose: undefined }), undefined, 'the board is not read yet')
+  const reviewing = { ...at, onBoard: false, reviewing: true }
+  assert.equal(routeOf(reviewing), undefined, 'already there')
+  assert.equal(routeOf({ ...reviewing, needsClose: false }), 'board')
+  assert.equal(routeOf({ ...at, needsClose: false }), undefined, 'nothing to close, and on the board already')
+})
+
+test('crit. 5.4: a carried card done on another device leaves the stack; the rest keep the order the review opened with', () => {
+  const frozen = [card('a', { status: 'in_progress' }), card('b'), card('c', { status: 'blocked' })]
+  const live = carriedOf(viewOf([card('c', { status: 'blocked', title: 'C renamed' }), card('a', { status: 'done' }), card('b'), card('new')]), TODAY)
+  const still = stillCarried(frozen, live)
+  assert.deepEqual(ids(still), ['b', 'c'])
+  assert.equal(still[1]?.title, 'C renamed', 'the live card, not the copy of the open')
+  assert.equal(stillCarried(frozen, frozen).length, 3)
+})
+
+test('crit. 5.4: the decisions follow the stack — a card gone takes its decision with it, and a step left empty goes', () => {
+  const s = decide(decideAll(decide(reviewOf(['a', 'b', 'c']), 'a', 'cancel'), 'backlog'), 'x', 'next')
+  const live = liveOf(s, ['b', 'c'])
+  assert.deepEqual(live, { ids: ['b', 'c'], steps: [[['b', 'backlog'], ['c', 'backlog']]] })
+  assert.equal(liveOf(s, ['a', 'b', 'c']), s, 'nothing gone: the same state')
+  assert.deepEqual(s.ids, ['a', 'b', 'c'], 'the state it got is untouched')
+})
+
+test('crit. 5.4: what a screen reader hears after a decision: the card, where it went, and the next', () => {
+  assert.equal(decidedLine('Pay rent', 'next', 'W49', 'Call bank'), 'Pay rent to W49. Next: Call bank')
+  assert.equal(decidedLine('Pay rent', 'backlog', 'W49', undefined), 'Pay rent to Backlog. Every card is decided')
+  assert.equal(decidedLine('Pay rent', 'cancel', 'W49', 'Call bank'), 'Pay rent canceled. Next: Call bank')
+  assert.equal(allLine(3, 'next', 'W49'), '3 cards to W49. Every card is decided')
+  assert.equal(allLine(1, 'backlog', 'W49'), '1 card to Backlog. Every card is decided')
+})
+
+test('crit. 5.4: where the focus goes after a step: Close when none is left, the same way’s button, or the stack’s title', () => {
+  assert.equal(focusAfter(0, 'next'), 'close')
+  assert.equal(focusAfter(0, 'other'), 'close')
+  assert.equal(focusAfter(2, 'backlog'), 'backlog')
+  assert.equal(focusAfter(2, 'other'), 'heading')
 })

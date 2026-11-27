@@ -52,3 +52,13 @@ test('a storage that reads but cannot write: the module state remembers the «La
   later.write(W48)
   assert.equal(later.read(), W48)
 })
+
+test('a storage that reads and writes is the truth: what it holds now wins over what this page remembers', () => {
+  const store = memoryStore()
+  const later = createLater(() => store)
+  later.write(W48)
+  store.items.set(CLOSE_LATER, W49)
+  assert.equal(later.read(), W49)
+  store.items.delete(CLOSE_LATER)
+  assert.equal(later.read(), null)
+})

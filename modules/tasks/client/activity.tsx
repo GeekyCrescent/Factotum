@@ -9,12 +9,16 @@
  *
  * MOTION: the numbers count up to their value in `MS.countUp` and the heatmap is painted day by day,
  * both started before the first paint (`useLayoutEffect`), so nothing shows first and then jumps.
- * Under reduced motion the numbers come already counted and the heatmap whole.
+ * Under reduced motion the numbers come already counted and the heatmap whole. Each effect stops its
+ * motion when it is cleaned up (a new value, the review left), so two counts never write the same span.
+ *
+ * THE HEATMAP FOR A SCREEN READER is its summary in words (`heatSummaryOf`) as the image's name, and the
+ * 28 days as a visually hidden list, day and count: the colours are hidden from it, the numbers are not.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Activity, BoardView } from '../types.ts'
-import { activityOf, heatOf, streakLine, tallyOf, weekdayLetters } from './activity-model.ts'
+import { activityOf, heatOf, heatSummaryOf, streakLine, tallyOf, weekdayLetters } from './activity-model.ts'
 import type { Api } from './contract.ts'
 import { shortDay } from './model.ts'
 import { countUp, MS, paintDays } from './motion.ts'
@@ -58,7 +62,10 @@ export function Summary({ api, view, today, carried }: { readonly api: Api; read
 function Stat({ label, value, unit }: { readonly label: string; readonly value: number | undefined; readonly unit?: string }) {
   const number = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
-    if (value !== undefined && number.current !== null) void countUp(number.current, value, MS.countUp)
+    if (value === undefined || number.current === null) return
+    const stop = new AbortController()
+    void countUp(number.current, value, MS.countUp, stop.signal).catch(() => undefined)
+    return () => stop.abort()
   }, [value])
   return (
     <div class="t-stat">
@@ -79,11 +86,14 @@ function Heatmap({ days, today }: { readonly days: Activity['days']; readonly to
   const last = shortDay(cells.at(-1)?.date ?? today)
   useLayoutEffect(() => {
     const painted = grid.current?.querySelectorAll('[data-heat-day]')
-    if (painted !== undefined) void paintDays(Array.from(painted))
+    if (painted === undefined) return
+    const stop = new AbortController()
+    void paintDays(Array.from(painted), stop.signal).catch(() => undefined)
+    return () => stop.abort()
   }, [days])
   return (
     <figure class="t-heat">
-      <div class="t-heat-grid" ref={grid} role="img" aria-label={`Cards completed each day, ${first} to ${last}`}>
+      <div class="t-heat-grid" ref={grid} role="img" aria-label={`${heatSummaryOf(days)}, ${first} to ${last}`}>
         {weekdayLetters(days).map((letter, i) => (
           <span key={`d${i}`} class="t-heat-letter">
             {letter}
@@ -100,6 +110,11 @@ function Heatmap({ days, today }: { readonly days: Activity['days']; readonly to
           />
         ))}
       </div>
+      <ul class="sr-only" aria-label="Cards completed each day">
+        {cells.map((cell) => (
+          <li key={cell.date}>{`${shortDay(cell.date)}: ${cell.done}`}</li>
+        ))}
+      </ul>
       <figcaption class="dim-3 num t-heat-range">
         {first} – {last}
       </figcaption>

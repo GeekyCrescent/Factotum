@@ -50,7 +50,10 @@ export function BoardHeader({
   const oldest = late[0]
   return (
     <TopBar pendingTotal={pendingTotal} onMenu={onMenu}>
-      <h1 class="sr-only">Tasks</h1>
+      {/* `data-board-heading`: where the focus lands back from the review (`use-review-route.ts`). */}
+      <h1 class="sr-only" data-board-heading tabIndex={-1}>
+        Tasks
+      </h1>
       {/* The name is the button; its ::after stretches over the block, so the week line opens Cycles too. */}
       <div class="t-cycle">
         <button type="button" class="t-cycle-name" aria-label={`${title}, ${week}. Past cycles`} onClick={() => navigate('cycles')}>

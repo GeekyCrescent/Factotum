@@ -45,19 +45,22 @@ export function TopBar({
 export function PageBar({
   title,
   heading = true,
+  headingId,
   back,
   pendingTotal,
   onMenu,
 }: {
   readonly title: string
   readonly heading?: boolean
+  /** The heading's id, for a screen that is named by it (`aria-labelledby`). */
+  readonly headingId?: string
   readonly back: { readonly label: string; readonly go: () => void }
   readonly pendingTotal: number
   readonly onMenu: () => void
 }) {
   return (
     <TopBar pendingTotal={pendingTotal} onMenu={onMenu}>
-      <div class="title">{heading ? <h1>{title}</h1> : <p class="t-bar-crumb">{title}</p>}</div>
+      <div class="title">{heading ? <h1 {...(headingId === undefined ? {} : { id: headingId })}>{title}</h1> : <p class="t-bar-crumb">{title}</p>}</div>
       {/* `data-page-back`: where an accepted Triage card turns to on the phone (crit. 1.8). */}
       <button type="button" class="btn sm quiet t-bar-back" data-page-back onClick={back.go}>
         <Icon name="caret-left" size={16} />

@@ -14,26 +14,34 @@
  * REDUCED-MOTION: the card does not move under the finger; the stamp shows in opacity, in proportion to
  * the way, with the same threshold and the same end. The flight is a fade (`motion.ts`).
  *
+ * A FLIGHT THAT FAILS (`animate` or `easing()` throwing) is a decision with no motion: it is applied and
+ * the stack takes the next one. GONE (Later, ‹ Board, unmounted) nothing lands and nothing is sent.
+ *
  * THE CLOSE (crit. 5.6): deciding the last card, or «Close Wnn», sends ONE `cycles/close` with every
- * decision (`movesOf`; the cards left go on, the default). A ref guards it: no second send while one is
- * out. What the answer means is `closeOutcomeOf`: closed, or a 409 (closed on another device) — then the
- * board, already read again by `send`, has nothing to close and `use-review-route.ts` takes it back; a
- * 409 says nothing more, so its notice is cleared. Any other error keeps the pile and its decisions,
- * with the board's notice, to retry.
+ * decision (`movesOf`; the cards left go on, the default). Pressed while a card is in the air, it waits
+ * for it to land, so that decision goes too. A ref guards it: no second send while one is out. What the
+ * answer means is `closeOutcomeOf`: closed, or a 409 (closed on another device) — then the board, already
+ * read again by `send`, has nothing to close and `use-review-route.ts` takes it back; a 409 says nothing
+ * more, so its notice is cleared (that one only, not a newer one). Any other error keeps the pile and its
+ * decisions, with the board's notice and the focus on «Close», to retry.
+ *
+ * FOR A SCREEN READER (crit. 5.4): each step is said on the page's status line (`say`), and the focus
+ * never falls to the page: after a step it goes to the same way's button, to «Close» once none is left,
+ * or to the stack's title (`focusAfter`). «Close» is `aria-disabled` while it sends, so it keeps the focus.
  */
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { isReducedMotion } from '../../shared/swipe/reduced.ts'
 import { rubber, type Direction } from '../../shared/swipe/swipe-model.ts'
 import { useSwipe } from '../../shared/swipe/use-swipe.ts'
 import type { CycleId, Task } from '../types.ts'
-import { StatusGlyph } from './glyphs.tsx'
-import { isOverdue, labelOf, shortDay, type Decision } from './model.ts'
+import type { Decision } from './model.ts'
 import { easing, MS, stackFly, SWIPE_THRESHOLD } from './motion.ts'
 import {
-  closeOutcomeOf, decide, decideAll, decisionOf, DIRECTION_OF, movesOf, remaining, reviewOf, stackCommandOf, undo, type Review,
+  allLine, closeOutcomeOf, decide, decideAll, decidedLine, decisionOf, DIRECTION_OF, focusAfter, liveOf, movesOf, remaining, reviewOf,
+  undo, type Review,
 } from './review-model.ts'
-import { targetOf } from './use-board-keys.ts'
+import { say, StackFace, statusLine, useStackKeys } from './stack-parts.tsx'
 import type { BoardState } from './use-board.ts'
 
 /** The top card and two peeking under it. */
@@ -41,6 +49,7 @@ const STACK_VISIBLE = 3
 /** How far the card tilts as it is dragged sideways: one degree per this many pixels. */
 const DRAG_TILT_PX = 24
 const EVERY_WAY: ReadonlySet<Direction> = new Set(['right', 'up', 'left'])
+const WAYS: readonly Decision[] = ['cancel', 'backlog', 'next']
 
 interface Props {
   readonly carried: readonly Task[]
@@ -49,7 +58,7 @@ interface Props {
   /** The cycle the cards that go on land in: the one open now («W49»). */
   readonly to: string
   readonly send: BoardState['send']
-  readonly clearError: () => void
+  readonly clearError: BoardState['clearError']
   readonly onLater: () => void
 }
 
@@ -59,72 +68,141 @@ function wayOf(dx: number, dy: number): Direction | undefined {
   return dy < 0 ? 'up' : undefined
 }
 
+/** The focus fell to the page: what held it is gone. */
+function focusLost(): boolean {
+  const at = document.activeElement
+  return at === null || at === document.body || !at.isConnected
+}
+
 export function Stack({ carried, today, from, to, send, clearError, onLater }: Props) {
   const [state, setState] = useState<Review>(() => reviewOf(carried.map((task) => task.id)))
   const [sending, setSending] = useState(false)
   // The newest state, for a key or a landing that comes before the next render.
   const latest = useRef(state)
   const flying = useRef(false)
+  const flight = useRef<Promise<void> | undefined>(undefined)
   const closing = useRef(false)
+  const mounted = useRef(true)
+  const focusNext = useRef<ReturnType<typeof focusAfter> | undefined>(undefined)
   // The top card is looked up in the pile, not held by a ref that moves from card to card.
   const pile = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const ways = useRef<Partial<Record<Decision, HTMLButtonElement | null>>>({})
+  // The card under the finger and its stamp, taken on `down`; and the spring back, to stop.
+  const dragCard = useRef<HTMLElement | null>(null)
+  const dragStamp = useRef<HTMLElement | null>(null)
+  const springBack = useRef<Animation | undefined>(undefined)
   const reduced = useRef(false)
   const width = useRef(0)
   const fromLabel = from.slice(5)
   const label: Readonly<Record<Decision, string>> = { next: to, backlog: 'Backlog', cancel: 'Cancel' }
   const left = remaining(state)
   const byId = new Map(carried.map((task) => [task.id, task] as const))
+  const cards = useRef(byId)
+  cards.current = byId
+  const titleOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : cards.current.get(id)?.title ?? id)
 
-  const close = async (decided: Review): Promise<void> => {
-    // One close at a time; and not while a card is in the air, whose decision would be left out.
-    if (closing.current || flying.current) return
-    closing.current = true
-    setSending(true)
-    const result = await send('cycles/close', { from, moves: movesOf(decided) })
-    if (closeOutcomeOf(result) === 'elsewhere') clearError()
-    closing.current = false
-    setSending(false)
-  }
+  useEffect(() => {
+    mounted.current = true
+    statusLine()
+    return () => {
+      mounted.current = false
+      springBack.current?.cancel()
+    }
+  }, [])
 
-  /** The new state, and the close if it just decided the last card. */
-  const apply = (next: Review): void => {
-    const before = latest.current
-    if (next === before) return
+  // A card no longer carried in a read again (done on another device) leaves the stack, and its decision.
+  const liveIds = carried.map((task) => task.id)
+  useLayoutEffect(() => {
+    const next = liveOf(latest.current, liveIds)
+    if (next === latest.current) return
     latest.current = next
     setState(next)
-    if (remaining(next).length === 0 && remaining(before).length > 0) void close(next)
+  }, [liveIds.join('\n')])
+
+  useLayoutEffect(() => {
+    const target = focusNext.current
+    focusNext.current = undefined
+    if (target === 'close') closeButton.current?.focus()
+    else if (target === 'heading') {
+      if (focusLost()) heading.current?.focus()
+    } else if (target !== undefined) ways.current[target]?.focus()
+  })
+
+  const close = async (): Promise<void> => {
+    if (!mounted.current || closing.current) return
+    closing.current = true
+    setSending(true)
+    try {
+      // A card in the air lands first: its decision goes in this close.
+      await flight.current
+      if (!mounted.current) return
+      const result = await send('cycles/close', { from, moves: movesOf(latest.current) })
+      const outcome = closeOutcomeOf(result)
+      if (!result.ok && outcome === 'elsewhere') clearError(result.message)
+      if (outcome === 'closed') say(`Closed ${fromLabel}`)
+      else if (outcome === 'elsewhere') say(`${fromLabel} was closed on another device`)
+      else if (mounted.current) closeButton.current?.focus()
+    } finally {
+      closing.current = false
+      if (mounted.current) setSending(false)
+    }
+  }
+
+  /** The new state, where the focus goes, and the close if it just decided the last card. Whether it changed. */
+  const apply = (next: Review, via: Decision | 'other'): boolean => {
+    const before = latest.current
+    if (next === before) return false
+    latest.current = next
+    setState(next)
+    focusNext.current = focusAfter(remaining(next).length, via)
+    if (remaining(next).length === 0 && remaining(before).length > 0) void close()
+    return true
   }
 
   const busy = (): boolean => flying.current || closing.current
   const topCard = (): HTMLElement | null => pile.current?.querySelector<HTMLElement>('.t-stack-top') ?? null
-  const stampOf = (card: HTMLElement | null): HTMLElement | null => card?.querySelector<HTMLElement>('.t-stack-stamp') ?? null
+
+  const land = (id: string, d: Decision, via: Decision | 'other'): void => {
+    const next = decide(latest.current, id, d)
+    if (!apply(next, via)) return
+    say(decidedLine(titleOf(id) ?? id, d, to, titleOf(remaining(next)[0])))
+  }
 
   /** Decides the top card: it flies off its way, then leaves the pile. `false` when it could not. */
-  const commit = (d: Decision): boolean => {
+  const commit = (d: Decision, via: Decision | 'other'): boolean => {
     const id = remaining(latest.current)[0]
     if (id === undefined || busy()) return false
     flying.current = true
     const el = topCard()
-    const flight = el === null ? Promise.resolve() : stackFly(el, DIRECTION_OF[d], el.style.transform, MS.stackFly)
-    void flight
+    // In a promise, so an `animate` that throws is a decision with no motion, never a stack stuck in the air.
+    const flown = new Promise<void>((resolve) => resolve(el === null ? undefined : stackFly(el, DIRECTION_OF[d], el.style.transform, MS.stackFly)))
+    flight.current = flown
       .catch(() => undefined)
       .then(() => {
         flying.current = false
-        apply(decide(latest.current, id, d))
+        flight.current = undefined
+        if (mounted.current) land(id, d, via)
       })
     return true
   }
 
-  const takeBack = (): void => {
-    if (!busy()) apply(undo(latest.current))
+  const takeBack = (): boolean => {
+    if (busy()) return false
+    const next = undo(latest.current)
+    if (!apply(next, 'other')) return false
+    say(`Undone. Next: ${titleOf(remaining(next)[0]) ?? ''}`)
+    return true
   }
   const all = (d: Decision): void => {
-    if (!busy()) apply(decideAll(latest.current, d))
+    const count = remaining(latest.current).length
+    if (!busy() && apply(decideAll(latest.current, d), 'other')) say(allLine(count, d, to))
   }
 
   const paint = (dx: number, dy: number, progress: number): void => {
-    const card = topCard()
-    const s = stampOf(card)
+    const card = dragCard.current
+    const s = dragStamp.current
     if (card === null || s === null || busy()) return
     const way = wayOf(dx, dy)
     s.textContent = way === undefined ? '' : label[decisionOf(way)]
@@ -135,13 +213,18 @@ export function Stack({ carried, today, from, to, send, clearError, onLater }: P
   }
 
   const back = (): void => {
-    const card = topCard()
-    const s = stampOf(card)
+    const card = dragCard.current
+    const s = dragStamp.current
     if (s !== null) s.style.opacity = ''
     if (card === null) return
     const was = card.style.transform
     card.style.transform = ''
-    if (was !== '' && !reduced.current) card.animate([{ transform: was }, { transform: 'none' }], { duration: MS.back, easing: easing('--ease-spring') })
+    if (was === '' || isReducedMotion()) return
+    try {
+      springBack.current = card.animate([{ transform: was }, { transform: 'none' }], { duration: MS.back, easing: easing('--ease-spring') })
+    } catch {
+      // No spring: the card is at rest already.
+    }
   }
 
   const swipe = useSwipe({
@@ -149,34 +232,27 @@ export function Stack({ carried, today, from, to, send, clearError, onLater }: P
     threshold: SWIPE_THRESHOLD,
     onMove: paint,
     onCommit: (direction) => {
-      if (!commit(decisionOf(direction))) back()
+      if (!commit(decisionOf(direction), 'other')) back()
     },
     onCancel: back,
   })
   const down = (event: PointerEvent): void => {
+    springBack.current?.cancel()
+    springBack.current = undefined
+    const card = event.currentTarget as HTMLElement
+    dragCard.current = card
+    dragStamp.current = card.querySelector<HTMLElement>('.t-stack-stamp')
     reduced.current = isReducedMotion()
-    width.current = (event.currentTarget as HTMLElement).getBoundingClientRect().width
+    width.current = card.getBoundingClientRect().width
     swipe.onPointerDown(event)
   }
 
-  // The keys, while the stack is on screen: → ↑ ← decide, z takes back (crit. 5.4).
-  const keys = useRef({ commit, takeBack })
-  keys.current = { commit, takeBack }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.repeat) return
-      const mods = { meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey }
-      const command = stackCommandOf(event.key, mods, targetOf(event))
-      if (command === undefined) return
-      event.preventDefault()
-      if (command.kind === 'undo') keys.current.takeBack()
-      else keys.current.commit(command.decision)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useStackKeys({ commit: (d) => commit(d, 'other'), takeBack })
 
   const shown = left.slice(0, STACK_VISIBLE).flatMap((id) => byId.get(id) ?? [])
+  const top = shown[0]
+  const wayName: Readonly<Record<Decision, string>> = { next: `to ${to}`, backlog: 'to Backlog', cancel: 'cancel' }
+  const wayText: Readonly<Record<Decision, [string, string]>> = { cancel: ['←', 'Cancel'], backlog: ['↑', 'Backlog'], next: ['→', to] }
   return (
     <>
       {carried.length === 0 ? (
@@ -184,8 +260,8 @@ export function Stack({ carried, today, from, to, send, clearError, onLater }: P
       ) : (
         <section class="t-carry" aria-label="Carried cards">
           <div class="t-close-lead">
-            <h2 class="t-review-head">
-              Carried <span class="dim-3 num" aria-live="polite">{left.length === 0 ? 'all decided' : `${left.length} left`}</span>
+            <h2 class="t-review-head" ref={heading} tabIndex={-1}>
+              Carried <span class="dim-3 num">{left.length === 0 ? 'all decided' : `${left.length} left`}</span>
             </h2>
             {state.steps.length === 0 ? null : (
               <button type="button" class="btn quiet" disabled={sending} onClick={takeBack}>
@@ -215,15 +291,19 @@ export function Stack({ carried, today, from, to, send, clearError, onLater }: P
                 Swipe right for {to}, up for Backlog, left to cancel. Keys → ↑ ←, and z undoes.
               </p>
               <div class="t-stack-ways">
-                <button type="button" class="btn" disabled={sending} onClick={() => commit('cancel')}>
-                  ← Cancel
-                </button>
-                <button type="button" class="btn" disabled={sending} onClick={() => commit('backlog')}>
-                  ↑ Backlog
-                </button>
-                <button type="button" class="btn primary" disabled={sending} onClick={() => commit('next')}>
-                  {to} →
-                </button>
+                {WAYS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    class={d === 'next' ? 'btn primary' : 'btn'}
+                    ref={(el) => void (ways.current = { ...ways.current, [d]: el })}
+                    aria-label={`${top?.title ?? ''}: ${wayName[d]}`}
+                    disabled={sending}
+                    onClick={() => commit(d, d)}
+                  >
+                    {d === 'next' ? <>{wayText[d][1]} <span aria-hidden="true">{wayText[d][0]}</span></> : <><span aria-hidden="true">{wayText[d][0]}</span> {wayText[d][1]}</>}
+                  </button>
+                ))}
               </div>
               <div class="t-stack-all">
                 <button type="button" class="btn quiet" disabled={sending} onClick={() => all('next')}>
@@ -243,24 +323,10 @@ export function Stack({ carried, today, from, to, send, clearError, onLater }: P
         <button type="button" class="btn quiet" onClick={onLater}>
           Later
         </button>
-        <button type="button" class="btn primary" disabled={sending} onClick={() => void close(latest.current)}>
+        <button type="button" class="btn primary" ref={closeButton} aria-disabled={sending} onClick={() => void close()}>
           {sending ? 'Closing…' : `Close ${fromLabel}`}
         </button>
       </div>
     </>
-  )
-}
-
-/** A carried card as the pile shows it: its column, its title, and its due date if it has one. */
-function StackFace({ task, today }: { readonly task: Task; readonly today: string }) {
-  return (
-    <div class="t-stack-face">
-      <span class="t-stack-col dim-2">
-        <StatusGlyph status={task.status === 'triage' ? 'todo' : task.status} />
-        {labelOf(task.status)}
-      </span>
-      <span class="t-stack-title">{task.title}</span>
-      {task.due === null ? null : <span class={isOverdue(task, today) ? 't-overdue' : 'dim-2'}>Due {shortDay(task.due)}</span>}
-    </div>
   )
 }

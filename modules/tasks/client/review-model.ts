@@ -70,6 +70,62 @@ export function movesOf(state: Review): Readonly<Record<string, Decision>> {
   return closeMoves(decidedOf(state))
 }
 
+/** The stack after a read again: the cards still carried, in the order the review opened with, as they are now. */
+export function stillCarried(frozen: readonly Task[], live: readonly Task[]): readonly Task[] {
+  const now = new Map(live.map((task) => [task.id, task] as const))
+  return frozen.flatMap((task) => now.get(task.id) ?? [])
+}
+
+/** The state with only the cards of `ids`: a card gone takes its decision with it; a step left empty goes. */
+export function liveOf(state: Review, ids: readonly string[]): Review {
+  const keep = new Set(ids)
+  if (state.ids.every((id) => keep.has(id))) return state
+  const steps = state.steps.map((step) => step.filter(([id]) => keep.has(id))).filter((step) => step.length > 0)
+  return { ids: state.ids.filter((id) => keep.has(id)), steps }
+}
+
+const WENT: Readonly<Record<Decision, (to: string) => string>> = { next: (to) => `to ${to}`, backlog: () => 'to Backlog', cancel: () => 'canceled' }
+const ALL_DECIDED = 'Every card is decided'
+
+function nextLine(next: string | undefined): string {
+  return next === undefined ? ALL_DECIDED : `Next: ${next}`
+}
+
+/** What the stack's status says after one card is decided (crit. 5.4): where it went, and the next. */
+export function decidedLine(title: string, d: Decision, to: string, next: string | undefined): string {
+  return `${title} ${WENT[d](to)}. ${nextLine(next)}`
+}
+
+/** What it says after «All to …» (crit. 5.5). */
+export function allLine(count: number, d: Decision, to: string): string {
+  return `${count} ${count === 1 ? 'card' : 'cards'} ${WENT[d](to)}. ${ALL_DECIDED}`
+}
+
+/** Where the focus goes after a step (crit. 5.4): «Close» when none is left, the button of the same way, or the stack's title. */
+export function focusAfter(left: number, via: Decision | 'other'): Decision | 'close' | 'heading' {
+  if (left === 0) return 'close'
+  return via === 'other' ? 'heading' : via
+}
+
+export interface RouteInput {
+  /** `undefined` until the board is read. */
+  readonly needsClose: boolean | undefined
+  readonly onBoard: boolean
+  readonly reviewing: boolean
+  readonly deferred: boolean
+  readonly hasPending: boolean
+}
+
+/**
+ * Where the board goes (crit. 5.1, `use-review-route.ts`): to the review with a close pending, on the
+ * board itself, not deferred and with nothing in flight; back to the board once nothing is to close.
+ */
+export function routeOf({ needsClose, onBoard, reviewing, deferred, hasPending }: RouteInput): 'review' | 'board' | undefined {
+  if (needsClose === undefined) return undefined
+  if (needsClose && onBoard && !deferred && !hasPending) return 'review'
+  return !needsClose && reviewing ? 'board' : undefined
+}
+
 /** «Later» stored for this cycle (crit. 5.1): `stored` is what `sessionStorage` held. */
 export function isDeferred(stored: string | null, openCycle: CycleId): boolean {
   return stored === openCycle
@@ -97,8 +153,10 @@ export interface StackKeyTarget {
   /** The focused element's `tagName`, upper case as the DOM gives it. */
   readonly tag: string
   readonly editable: boolean
-  /** A sheet or a dialog is open over the review. */
+  /** A sheet, a dialog, the drawer or a menu is open over the review. */
   readonly inDialog: boolean
+  /** The focus is in a widget whose arrows are its own: a menu, a slider, a tab list, a radio group. */
+  readonly inWidget: boolean
 }
 
 const FIELDS: ReadonlySet<string> = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
@@ -107,7 +165,7 @@ const ARROWS: Readonly<Record<string, Decision>> = { ArrowRight: 'next', ArrowUp
 /** `→ ↑ ←` decide the top card and `z` takes back the last step (crit. 5.4) — with no modifier, never in a field or under a dialog. */
 export function stackCommandOf(key: string, mods: StackMods, target: StackKeyTarget): StackCommand | undefined {
   if (mods.meta || mods.ctrl || mods.alt || mods.shift) return undefined
-  if (target.editable || target.inDialog || FIELDS.has(target.tag)) return undefined
+  if (target.editable || target.inDialog || target.inWidget || FIELDS.has(target.tag)) return undefined
   const decision = ARROWS[key]
   if (decision !== undefined) return { kind: 'decide', decision }
   return key.toLowerCase() === 'z' ? { kind: 'undo' } : undefined

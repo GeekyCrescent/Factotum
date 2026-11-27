@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Activity, BoardView, Task } from '../types.ts'
-import { activityOf, heatLevel, heatOf, streakLine, tallyOf, weekdayLetters } from './activity-model.ts'
+import { activityOf, heatLevel, heatSummaryOf, heatOf, streakLine, tallyOf, weekdayLetters } from './activity-model.ts'
 
 const OPEN = '2026-W48'
 
@@ -70,4 +70,26 @@ test('GET /activity is checked at the edge: what is not days and a streak reads 
   for (const bad of [null, 'x', {}, { days: [], streak: -1 }, { days: [{ date: 3, done: 1 }], streak: 0 }, { days: [{ date: '2026-11-03', done: 'many' }], streak: 0 }, { days: 'x', streak: 0 }]) {
     assert.equal(activityOf(bad), undefined, JSON.stringify(bad))
   }
+})
+
+test('GET /activity: a day that is no calendar day, or days out of order or twice, read as nothing', () => {
+  const at = (date: string, done = 0) => ({ date, done })
+  for (const bad of [
+    [at('2026-02-30')],
+    [at('2026-13-01')],
+    [at('2026-11-00')],
+    [at('2026-11-04'), at('2026-11-03')],
+    [at('2026-11-03'), at('2026-11-03')],
+  ]) {
+    assert.equal(activityOf({ days: bad, streak: 0 }), undefined, JSON.stringify(bad))
+  }
+  assert.deepEqual(activityOf({ days: [at('2024-02-29', 1), at('2024-03-01')], streak: 0 })?.days.length, 2)
+})
+
+test('crit. 5.2: the heatmap in words — the cards of the days and the best one, the latest on a tie', () => {
+  const some = days((i) => (i === 5 || i === 9 ? 4 : i % 2))
+  const total = some.reduce((sum, day) => sum + day.done, 0)
+  assert.equal(heatSummaryOf(some), `${total} cards in 28 days, best day 12 Nov: 4`)
+  assert.equal(heatSummaryOf(days()), 'No cards in 28 days')
+  assert.equal(heatSummaryOf([{ date: '2026-11-03', done: 1 }]), '1 card in 1 day, best day 3 Nov: 1')
 })

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { plusDays } from '../cycle.ts'
 import { board, NOW, task, ZONE } from '../test-support.ts'
 import type { Board, ClosedCycle, Task } from '../types.ts'
-import { activity } from './activity.ts'
+import { activity, ACTIVITY_DAYS, ACTIVITY_MAX_DAYS } from './activity.ts'
 
 /** NOW of test-support: Wednesday 2026-10-14, 10:00 in Sydney. */
 const TODAY = '2026-10-14'
@@ -145,4 +145,22 @@ test('activity does not change the board it reads', () => {
   const before = JSON.stringify(view)
   activity(view, NOW, ZONE)
   assert.equal(JSON.stringify(view), before)
+})
+
+test('crit. 5.3: a completedAt that is no date is skipped, never a failed GET /activity', () => {
+  const broken = task({ id: 'bad', status: 'done', cycle: '2026-W42', completedAt: 'not a date' })
+  const result = activity(board([broken, done('ok', sydneyMorning(TODAY))]), NOW, ZONE)
+  assert.equal(countOn(result, TODAY), 1)
+  assert.equal(result.streak, 1)
+})
+
+test('crit. 5.3: the days asked for are held to 1..ACTIVITY_MAX_DAYS = 366; a count that is not one is the default', () => {
+  const empty = board([])
+  assert.equal(ACTIVITY_MAX_DAYS, 366)
+  assert.equal(activity(empty, NOW, ZONE, 0).days.length, 1)
+  assert.equal(activity(empty, NOW, ZONE, -5).days.length, 1)
+  assert.equal(activity(empty, NOW, ZONE, 100_000).days.length, ACTIVITY_MAX_DAYS)
+  assert.equal(activity(empty, NOW, ZONE, Number.NaN).days.length, ACTIVITY_DAYS)
+  assert.equal(activity(empty, NOW, ZONE, 2.5).days.length, ACTIVITY_DAYS)
+  assert.equal(activity(empty, NOW, ZONE, 7).days.at(-1)?.date, TODAY)
 })

@@ -7,6 +7,7 @@
  *
  * A STORAGE THAT FAILS (private mode, a quota) falls back to the module's own state for as long as the
  * page lives — as `deal-model.ts` and `writeFilter` do. A fallback on purpose, not a swallowed error.
+ * Only a write that did not reach the storage is remembered: one that did leaves the storage the truth.
  */
 
 import type { DealStore } from './deal-model.ts'
@@ -31,11 +32,13 @@ export function createLater(store: () => DealStore | undefined): Later {
   return {
     read: () => memory ?? stored(),
     write(cycle) {
-      memory = cycle
       try {
-        store()?.setItem(CLOSE_LATER, cycle)
+        const target = store()
+        target?.setItem(CLOSE_LATER, cycle)
+        memory = target === undefined ? cycle : null
       } catch {
-        // `memory` above already holds it.
+        // Not stored: the page remembers it instead.
+        memory = cycle
       }
     },
   }
