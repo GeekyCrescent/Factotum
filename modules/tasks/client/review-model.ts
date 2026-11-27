@@ -4,10 +4,15 @@
  * The stack is the carried cards; each decision is local until the close sends them all in ONE
  * `cycles/close`. The state is immutable: every function returns a new one, or the same one when
  * nothing changes. A step is one decision, or one «All to …» batch, so `z` takes back a batch whole.
+ *
+ * Also here, because they are rules and not wiring: which way of the swipe is which decision, which
+ * keys the stack takes, and what the close does with the daemon's answer (`stack.tsx` is the thin side).
  */
 
+import type { Direction } from '../../shared/swipe/swipe-model.ts'
 import type { BoardView, CycleId, Task } from '../types.ts'
 import { closeMoves, columnsOf, type Decision } from './model.ts'
+import type { SendResult } from './send-model.ts'
 import { closeUnfinished } from './snooze-model.ts'
 
 export type { Decision }
@@ -68,4 +73,55 @@ export function movesOf(state: Review): Readonly<Record<string, Decision>> {
 /** «Later» stored for this cycle (crit. 5.1): `stored` is what `sessionStorage` held. */
 export function isDeferred(stored: string | null, openCycle: CycleId): boolean {
   return stored === openCycle
+}
+
+/** The way a card leaves the stack (crit. 5.4): right on to the new cycle, up to Backlog, left to Cancel. */
+export const DIRECTION_OF: Readonly<Record<Decision, Direction>> = { next: 'right', backlog: 'up', cancel: 'left' }
+
+const DECISION_OF: Readonly<Record<Direction, Decision>> = { right: 'next', up: 'backlog', left: 'cancel' }
+
+export function decisionOf(direction: Direction): Decision {
+  return DECISION_OF[direction]
+}
+
+export type StackCommand = { readonly kind: 'decide'; readonly decision: Decision } | { readonly kind: 'undo' }
+
+export interface StackMods {
+  readonly meta: boolean
+  readonly ctrl: boolean
+  readonly alt: boolean
+  readonly shift: boolean
+}
+
+export interface StackKeyTarget {
+  /** The focused element's `tagName`, upper case as the DOM gives it. */
+  readonly tag: string
+  readonly editable: boolean
+  /** A sheet or a dialog is open over the review. */
+  readonly inDialog: boolean
+}
+
+const FIELDS: ReadonlySet<string> = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
+const ARROWS: Readonly<Record<string, Decision>> = { ArrowRight: 'next', ArrowUp: 'backlog', ArrowLeft: 'cancel' }
+
+/** `→ ↑ ←` decide the top card and `z` takes back the last step (crit. 5.4) — with no modifier, never in a field or under a dialog. */
+export function stackCommandOf(key: string, mods: StackMods, target: StackKeyTarget): StackCommand | undefined {
+  if (mods.meta || mods.ctrl || mods.alt || mods.shift) return undefined
+  if (target.editable || target.inDialog || FIELDS.has(target.tag)) return undefined
+  const decision = ARROWS[key]
+  if (decision !== undefined) return { kind: 'decide', decision }
+  return key.toLowerCase() === 'z' ? { kind: 'undo' } : undefined
+}
+
+/** A `409` from `cycles/close`: the cycle was closed already, on another device (requirements §0.1). */
+export const CLOSED_ELSEWHERE = 409
+
+/**
+ * What the close does with its answer (crit. 5.6): `closed` and `elsewhere` both leave the review once
+ * the board, read again, has nothing to close — `elsewhere` saying nothing; `retry` keeps the stack and
+ * its decisions, with the board's notice. Only the `status` tells a 409 apart, never the message.
+ */
+export function closeOutcomeOf(result: SendResult<unknown>): 'closed' | 'elsewhere' | 'retry' {
+  if (result.ok) return 'closed'
+  return result.status === CLOSED_ELSEWHERE ? 'elsewhere' : 'retry'
 }

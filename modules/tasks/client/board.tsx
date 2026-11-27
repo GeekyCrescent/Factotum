@@ -182,7 +182,7 @@ export function Board({
     return <div class="t-screen"><Focus key={focusing} id={focusing} {...page} /></div>
   }
   if (reviewing && view.needsClose) {
-    const page = { api, view, today, act: board.act, error: board.error, onLater: review.later, pendingTotal, onMenu: openDrawer }
+    const page = { api, view, today, send: board.send, clearError: board.clearError, error: board.error, onLater: review.later, pendingTotal, onMenu: openDrawer }
     return <div class="t-screen"><Review {...page} /></div>
   }
   if (openTask !== undefined) {

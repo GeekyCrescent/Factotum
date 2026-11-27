@@ -228,3 +228,36 @@ with **Back** in its line of signals, and the first time you see it in a visit i
 
 The day the board is on is the daemon's (`today` in `GET /board`). A board left open past midnight is
 read again a little after the board's midnight, so Today and what is overdue move on by themselves.
+
+**The Monday review.** Once the week's cycle is over, opening the board takes you to `/m/tasks/review`
+instead. It **replaces** the board in the browser's history, so **Back** from the review never lands on
+a page that sends you there again. A Complete still flying to Done goes out first. **Later** (or
+**‹ Board**) goes back to the board, with a notice «W48 is still open» and its **Close W48**; the review
+does not come back for that cycle for the rest of the browser session, even after Cycles or Triage. A new
+browser session, or another open cycle, brings it back.
+
+On top, the summary of the week that closes: the cards **done** and **canceled** in it, the cards
+**carried** (the unfinished ones that are not snoozed), and the **streak** — consecutive days with at
+least one card completed, ending today or, if none yet today, yesterday — over a heatmap of the last four
+weeks, one square per day. The numbers count up and the days are painted in. They come from
+`GET /activity`, which returns counts only, never a title.
+
+Under it, the carried cards are **a pile**, In progress first, then Todo, then Blocked. Decide the top
+card one of three ways — a swipe, the buttons under the pile, or the arrow keys on a keyboard:
+
+| Swipe | Key | Button | Where the card goes |
+|---|---|---|---|
+| right | `→` | **W49 →** | on to the new cycle, as it is |
+| up | `↑` | **↑ Backlog** | to the end of Backlog, out of any cycle |
+| left | `←` | **← Cancel** | to Canceled, kept in the history of the cycle that closes |
+
+The card flies off that way and the next one comes up. **`z`** (or **Undo**) takes back the last
+decision. **All to W49** and **All to Backlog** decide every card that is left at once, and `z` takes the
+batch back whole. A canceled card gets no completion date, and a reminder it had not sent yet goes.
+Nothing is sent while you decide: the decisions live on that screen until the close.
+
+**The close is sent once.** Deciding the last card, or pressing **Close W48** at any point, sends every
+decision in **one** request; cards you did not decide go on to the new cycle. Then the board opens on the
+new cycle. If the cycle was already closed on another device, the board is simply read again and
+opens, with nothing more said. Any other failure shows the notice and keeps the pile with your
+decisions, so **Close W48** tries again.

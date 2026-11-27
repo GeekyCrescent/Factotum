@@ -28,7 +28,9 @@ async function everyCall(): Promise<readonly Call[]> {
   await motion.dealCards(hand as unknown as readonly Element[])
   const days = [new FakeElement(), new FakeElement(), new FakeElement(), new FakeElement()]
   await motion.paintDays(days as unknown as readonly Element[])
-  return [card, tab, faded, landed, flipped, sunk, dropped, ...hand, ...days].flatMap((el) => el.calls)
+  const decided = fresh()
+  await motion.stackFly(decided as unknown as Element, 'up', 'translateY(-30px)', motion.MS.stackFly)
+  return [card, tab, faded, landed, flipped, sunk, dropped, ...hand, ...days, decided].flatMap((el) => el.calls)
 }
 
 afterEach(unfake)
@@ -36,7 +38,7 @@ afterEach(unfake)
 test('with reduced-motion no function animates transform, and every one lasts 150 ms or less (crit. 1.10)', async () => {
   fake({ reduce: true, linear: true })
   const calls = await everyCall()
-  assert.equal(calls.length, 14, 'each function still runs its fade, so «landed» still comes')
+  assert.equal(calls.length, 15, 'each function still runs its fade, so «landed» still comes')
   for (const { keyframes, options } of calls) {
     assert.ok(keyframes.every((frame) => !('transform' in frame)), `a transform in ${JSON.stringify(keyframes)}`)
     assert.ok(keyframes.every((frame) => 'opacity' in frame))
@@ -363,4 +365,17 @@ test('paintDays with reduced-motion: the heatmap comes whole, every day fading i
   for (const day of days) {
     assert.deepEqual(day.calls, [{ keyframes: [{ opacity: 0 }, { opacity: 1 }], options: { duration: 150, fill: 'none' } }])
   }
+})
+
+test('stackFly: a decided card flies off from where the finger left it, towards its way, in MS.stackFly = 240 (crit. 5.4)', async () => {
+  fake({ reduce: false, linear: true })
+  const ways = { right: 'translate(120%, -40px) rotate(14deg)', up: 'translate(0, -120%) scale(0.9)', left: 'translate(-120%, -40px) rotate(-14deg)' } as const
+  for (const [way, to] of Object.entries(ways) as [keyof typeof ways, string][]) {
+    const card = new FakeElement()
+    await motion.stackFly(card as unknown as Element, way, 'translateX(80px)', motion.MS.stackFly)
+    assert.deepEqual(card.calls, [{ keyframes: [{ transform: 'translateX(80px)', opacity: 1 }, { transform: to, opacity: 0 }], options: { duration: 240, easing: ARC, fill: 'forwards' } }], way)
+  }
+  const still = new FakeElement()
+  await motion.stackFly(still as unknown as Element, 'right', '', motion.MS.stackFly)
+  assert.equal(still.calls[0]?.keyframes[0]?.['transform'], 'none', 'a button press starts it from rest')
 })

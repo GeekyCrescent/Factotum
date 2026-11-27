@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { BoardView, Task } from '../types.ts'
-import { carriedOf, decide, decideAll, isDeferred, movesOf, remaining, reviewOf, undo } from './review-model.ts'
+import { carriedOf, closeOutcomeOf, decide, decideAll, decisionOf, DIRECTION_OF, isDeferred, movesOf, remaining, reviewOf, stackCommandOf, undo } from './review-model.ts'
 
 const TODAY = '2026-11-30' // a Monday
 const OPEN = '2026-W48'
@@ -129,4 +129,38 @@ test('crit. 5.1: Later is deferred only for the cycle it was stored for', () => 
   assert.equal(isDeferred(null, OPEN), false, 'nothing stored: a new browser session')
   assert.equal(isDeferred('2026-W47', OPEN), false, 'stored for another cycle')
   assert.equal(isDeferred(OPEN, OPEN), true)
+})
+
+test('crit. 5.4: right is the next cycle, up is Backlog, left is Cancel — and back again', () => {
+  assert.deepEqual(DIRECTION_OF, { next: 'right', backlog: 'up', cancel: 'left' })
+  assert.deepEqual([decisionOf('right'), decisionOf('up'), decisionOf('left')], ['next', 'backlog', 'cancel'])
+})
+
+const NO_MODS = { meta: false, ctrl: false, alt: false, shift: false }
+const PAGE = { tag: 'BODY', editable: false, inDialog: false }
+
+test('crit. 5.4: → ↑ ← decide the top card and z undoes, with no modifier and not in a field', () => {
+  assert.deepEqual(stackCommandOf('ArrowRight', NO_MODS, PAGE), { kind: 'decide', decision: 'next' })
+  assert.deepEqual(stackCommandOf('ArrowUp', NO_MODS, { ...PAGE, tag: 'BUTTON' }), { kind: 'decide', decision: 'backlog' })
+  assert.deepEqual(stackCommandOf('ArrowLeft', NO_MODS, PAGE), { kind: 'decide', decision: 'cancel' })
+  assert.deepEqual(stackCommandOf('z', NO_MODS, PAGE), { kind: 'undo' })
+  assert.deepEqual(stackCommandOf('Z', NO_MODS, PAGE), { kind: 'undo' })
+  assert.equal(stackCommandOf('ArrowDown', NO_MODS, PAGE), undefined, 'down is no decision')
+  assert.equal(stackCommandOf('x', NO_MODS, PAGE), undefined)
+})
+
+test('crit. 5.4: a key with a modifier, in a field or under a dialog is not the stack\'s', () => {
+  for (const mod of ['meta', 'ctrl', 'alt', 'shift'] as const) assert.equal(stackCommandOf('ArrowRight', { ...NO_MODS, [mod]: true }, PAGE), undefined, mod)
+  for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) assert.equal(stackCommandOf('z', NO_MODS, { ...PAGE, tag }), undefined, tag)
+  assert.equal(stackCommandOf('ArrowLeft', NO_MODS, { ...PAGE, editable: true }), undefined)
+  assert.equal(stackCommandOf('ArrowLeft', NO_MODS, { ...PAGE, inDialog: true }), undefined)
+})
+
+test('crit. 5.6: what the close does with its answer — done, closed elsewhere (409), or kept to retry', () => {
+  assert.equal(closeOutcomeOf({ ok: true, value: {}, read: true }), 'closed')
+  assert.equal(closeOutcomeOf({ ok: true, value: {}, read: false }), 'closed')
+  assert.equal(closeOutcomeOf({ ok: false, status: 409, message: 'already closed' }), 'elsewhere')
+  assert.equal(closeOutcomeOf({ ok: false, status: 400, message: 'bad' }), 'retry')
+  assert.equal(closeOutcomeOf({ ok: false, status: 500, message: 'boom' }), 'retry')
+  assert.equal(closeOutcomeOf({ ok: false, status: 0, message: 'Failed to fetch' }), 'retry', 'no answer is not a 409')
 })

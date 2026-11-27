@@ -74,7 +74,8 @@ function orderIn(root: HTMLElement | null): readonly string[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-card]')).map((el) => el.dataset['card'] ?? '').filter((id) => id !== '')
 }
 
-function targetOf(event: KeyboardEvent): KeyTarget {
+/** Where a key was pressed, as `keys-model.ts` reads it; the review's stack reads it too (`stack.tsx`). */
+export function targetOf(event: KeyboardEvent): KeyTarget {
   const at = event.target instanceof HTMLElement ? event.target : null
   return {
     tag: at?.tagName ?? '',

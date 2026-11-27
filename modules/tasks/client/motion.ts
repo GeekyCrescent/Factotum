@@ -15,6 +15,7 @@
  */
 
 import { isReducedMotion } from '../../shared/swipe/reduced.ts'
+import type { Direction } from '../../shared/swipe/swipe-model.ts'
 
 export const MS = {
   lift: 120, checkPulse: 180, back: 260,
@@ -291,4 +292,22 @@ export async function paintDays(days: readonly Element[]): Promise<void> {
   await Promise.all(
     days.map((day, i) => run(day.animate(frames, { duration: DAY_PAINT_MS, delay: i * DAY_STAGGER_MS, easing: curve, fill: 'backwards' }))),
   )
+}
+
+/** Where a decided card of the review's stack goes: off the page, the way it was sent (as the mockup's). */
+const STACK_OUT: Readonly<Record<Direction, string>> = {
+  right: 'translate(120%, -40px) rotate(14deg)',
+  up: 'translate(0, -120%) scale(0.9)',
+  left: 'translate(-120%, -40px) rotate(-14deg)',
+}
+
+/**
+ * A card of the review's stack, decided (crit. 5.4): it flies off towards its way — right, up or left —
+ * from `from`, the transform the finger left it at (`''` from a button or a key: from rest). It is
+ * dropped from the stack when it lands, so it is held at its end; under reduce, the fade alone.
+ */
+export function stackFly(card: Element, way: Direction, from: string, ms: number): Promise<void> {
+  if (isReducedMotion()) return fade(card, 1, 0, 'forwards')
+  const frames = [{ transform: from === '' ? 'none' : from, opacity: 1 }, { transform: STACK_OUT[way], opacity: 0 }]
+  return run(card.animate(frames, { duration: ms, easing: easing('--ease-arc'), fill: 'forwards' }))
 }

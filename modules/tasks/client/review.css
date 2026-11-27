@@ -1,7 +1,7 @@
 /*
  * The Monday review (spec 2026-11-25, design D8; crit. 5.1 and 5.2): a page in place of the columns, as
- * the mockup's step 10 — four numbers on cards, the heatmap of four weeks, and the carried cards with
- * where each goes. The rules of the carried list came from the «Close W42» sheet. Tokens by name only;
+ * the mockup's step 10 — four numbers on cards, the heatmap of four weeks, and the stack of the carried
+ * cards (`stack.tsx`). Tokens by name only;
  * the heatmap's three greens are local properties over `--ok`. The motion (count up, painting the days)
  * is `motion.ts`'s; nothing here sets a duration.
  */
@@ -115,7 +115,7 @@
   font-size: var(--text-caption);
 }
 
-/* --- The carried cards (until the stack, R7a) ------------------------------- */
+/* --- The carried cards ------------------------------------------------------ */
 
 .t-review-head {
   flex: 1;
@@ -171,78 +171,97 @@
   margin-right: calc(-1 * var(--space-2));
 }
 
-.t-close-list {
-  list-style: none;
-  margin: calc(-1 * var(--space-2)) 0 0;
-  padding: 0;
-}
-
-.t-close-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2h);
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--line);
-}
-
-.t-close-text {
-  flex: 1;
-  min-width: 0;
+/*
+ * The stack (crit. 5.4): every card in the same grid cell, so the pile is as tall as its tallest card;
+ * the ones under the top peek out below it, a little smaller. `translate` and `scale` are their own
+ * properties, so the top card's `transform` (the finger, the flight) never fights them.
+ */
+.t-carry {
   display: grid;
+  gap: var(--space-3);
+}
+
+.t-stack {
+  display: grid;
+  padding-bottom: var(--space-4);
+}
+
+.t-stack-card {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: calc(3 - var(--t-depth, 0));
+  translate: 0 calc(var(--t-depth, 0) * var(--space-2));
+  scale: calc(1 - var(--t-depth, 0) * 0.04);
+  border-radius: var(--radius-16);
+  background: var(--t-card, var(--bg));
+  box-shadow: var(--shadow);
+  user-select: none;
+}
+
+/* Up is a way out, so the top card takes every direction from the browser. */
+.t-stack-top {
+  box-shadow: var(--shadow-lift);
+  touch-action: none;
+  cursor: grab;
+}
+
+.t-stack-face {
+  display: grid;
+  gap: var(--space-1h);
+  min-height: 96px;
+  align-content: start;
+  padding: var(--space-4);
+  font-size: var(--text-small);
+}
+
+.t-stack-col {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
   font-size: var(--text-caption);
 }
 
-.t-close-title {
-  font-size: var(--text-small);
-  font-weight: 500;
+.t-stack-title {
+  font-size: var(--text-body);
+  font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.t-segment {
-  flex: none;
-  display: inline-flex;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-10);
-  overflow: hidden;
-}
-
-.t-segment button {
-  min-height: var(--hit);
-  padding: 0 var(--space-2h);
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-small);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.t-segment button + button {
-  border-left: 1px solid var(--line);
-}
-
-.t-segment button[aria-pressed='true'] {
+/* Where the card goes, named as the finger takes it there; `stack.tsx` sets its text and opacity. */
+.t-stack-stamp {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-6);
   background: var(--chip-on);
   color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
 }
 
-/* 36 px only where the board is the desktop one: below 900 px a touch tablet gets the phone's 44. */
-@media (min-width: 900px) {
-  .t-segment button {
-    min-height: 36px;
-    padding: 0 var(--space-3);
-  }
+.t-stack-hint,
+.t-stack-done {
+  margin: 0;
+  font-size: var(--text-caption);
+  text-align: center;
 }
 
-/* Three choices do not fit beside a title on the phone: they go under it, to the right. */
-@media (max-width: 719px) {
-  .t-close-row {
-    flex-wrap: wrap;
-  }
+.t-stack-ways,
+.t-stack-all {
+  display: flex;
+  gap: var(--space-2);
+}
 
-  .t-close-row .t-segment {
-    margin-left: auto;
-  }
+.t-stack-ways .btn {
+  flex: 1;
+  min-height: var(--hit);
+}
+
+.t-stack-all {
+  justify-content: center;
 }
