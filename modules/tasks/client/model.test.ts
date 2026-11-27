@@ -173,8 +173,10 @@ test('neighbours: in front of the card at the index, or after the last one, or n
 
 // --- closing a cycle --------------------------------------------------------------------------
 
-test('the close sends every unfinished card, next by default (criterion 15)', () => {
-  assert.deepEqual(closeMoves(['a', 'b', 'c'], new Set(['b'])), { a: 'next', b: 'backlog', c: 'next' })
+test('crit. 5.6: the close sends backlog and cancel and leaves out next, the default', () => {
+  const decided = new Map([['a', 'next'], ['b', 'backlog'], ['c', 'cancel']] as const)
+  assert.deepEqual(closeMoves(decided), { b: 'backlog', c: 'cancel' })
+  assert.deepEqual(closeMoves(new Map()), {})
 })
 
 // --- the sheet: a draft of the card and the patch of what changed (criterion 10) -------------

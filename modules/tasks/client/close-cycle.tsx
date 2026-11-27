@@ -52,7 +52,10 @@ export function CloseCycle({
   const confirm = async (): Promise<void> => {
     setSending(true)
     // A 409 (closed on another device) still reloads the board, which then has nothing to close.
-    await act('cycles/close', { from: view.openCycle, moves: closeMoves(unfinished.map((t) => t.id), back) })
+    await act('cycles/close', {
+      from: view.openCycle,
+      moves: closeMoves(new Map(unfinished.filter((t) => back.has(t.id)).map((t) => [t.id, 'backlog'] as const))),
+    })
     setSending(false)
   }
 

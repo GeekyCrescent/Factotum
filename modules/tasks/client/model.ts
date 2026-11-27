@@ -282,9 +282,12 @@ export function neighbours(ids: readonly string[], index: number): { readonly be
   return after === undefined ? {} : { after }
 }
 
-/** Every unfinished card of the closing cycle, `next` unless the owner sent it back (criterion 15). */
-export function closeMoves(ids: readonly string[], back: ReadonlySet<string>): Readonly<Record<string, 'next' | 'backlog'>> {
-  return Object.fromEntries(ids.map((id) => [id, back.has(id) ? 'backlog' : 'next']))
+/** Where an unfinished card goes when its cycle closes. Mirrors `CloseMove` of `types.ts` until it lands there. */
+export type Decision = 'next' | 'backlog' | 'cancel'
+
+/** What `cycles/close` is told (crit. 5.6): every decision but `next`, the daemon's default. */
+export function closeMoves(decided: ReadonlyMap<string, Decision>): Readonly<Record<string, Decision>> {
+  return Object.fromEntries([...decided].filter(([, move]) => move !== 'next'))
 }
 
 // --- The sheet: a draft of the card, and the patch of what changed (criterion 10) ------------
