@@ -43,9 +43,13 @@ test('the permission mode is manual and the settings file is passed', () => {
   assert.equal(args[args.indexOf('--settings') + 1], '/state/settings.json')
 })
 
-test('setting sources are the user ones, so the owner’s skills are reachable', () => {
-  const args = argsFor({ kind: 'none' }, false)
-  assert.equal(args[args.indexOf('--setting-sources') + 1], 'user')
+test('setting sources are user AND project, on the first turn and on every resume (spec 2026-11-27, crit. 3)', () => {
+  // `user` brings the owner's skills; `project` brings the repo's CLAUDE.md and its skills. `local`
+  // stays out on purpose: settings.local.json carries personal permissions (requirements §7).
+  for (const resume of [false, true]) {
+    const args = argsFor({ kind: 'none' }, resume)
+    assert.equal(args[args.indexOf('--setting-sources') + 1], 'user,project')
+  }
 })
 
 test('the argv is EXACTLY this, so nothing can be slipped in unnoticed', () => {
@@ -63,7 +67,7 @@ test('the argv is EXACTLY this, so nothing can be slipped in unnoticed', () => {
     'stream-json',
     '--verbose',
     '--setting-sources',
-    'user',
+    'user,project',
     '--permission-mode',
     'manual',
     '--settings',

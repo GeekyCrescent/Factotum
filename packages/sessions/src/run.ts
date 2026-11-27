@@ -58,9 +58,13 @@ export function buildArgs(opts: BuildArgsInput): readonly string[] {
     'stream-json',
     // The CLI requires it alongside --print and stream-json.
     '--verbose',
-    // How the owner's own skills reach the agent without copying anything.
+    // `user` is how the owner's own skills reach the agent without copying anything. `project` is
+    // the repo's CLAUDE.md, its .claude/skills and its .claude/settings.json (spec 2026-11-27, D1):
+    // without it no session saw the manual of the project it works in. A project's settings cannot
+    // switch the gate off — `disableAllHooks: false` in `--settings` outranks them (measured, A1).
+    // `local` stays OUT on purpose: settings.local.json carries personal permissions (requirements §7).
     '--setting-sources',
-    'user',
+    'user,project',
     // The hook decides. There is no terminal here to ask.
     '--permission-mode',
     'manual',

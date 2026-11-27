@@ -45,6 +45,15 @@ export const ASK_ANSWER_MARGIN_SECONDS = 30
 export const ASK_TIMEOUT_SECONDS = HOOK_TIMEOUT_SECONDS - ASK_ANSWER_MARGIN_SECONDS
 
 export interface HookSettings {
+  /**
+   * ALWAYS `false`, and written out rather than left to the default (spec 2026-11-27, D1).
+   *
+   * With `--setting-sources user,project`, a repo's own `.claude/settings.json` loads, and a
+   * `disableAllHooks: true` there stopped this hook from being called at all: no gate and nothing
+   * in the log (measured, tasks §M A1). `--settings` outranks the project, and with `false` here
+   * the gate came back in every combination measured.
+   */
+  readonly disableAllHooks: false
   readonly hooks: {
     readonly PreToolUse: readonly {
       readonly matcher: string
@@ -63,6 +72,7 @@ export interface HookSettings {
  */
 export function hookSettings(hookUrl: string): HookSettings {
   return {
+    disableAllHooks: false,
     hooks: {
       PreToolUse: [
         {
