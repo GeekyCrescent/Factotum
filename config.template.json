@@ -25,6 +25,12 @@
     "publicOrigin, e.g. [{ \"origin\": \"https://other-machine.your-tailnet.ts.net\" }].",
     "Empty, this host runs alone. See docs/hosts.md.",
     "",
+    "sessions.vault: optional, the absolute path of the owner's Obsidian vault ON THIS HOST",
+    "(each host has its own). With it, a session's first turn gets pointers to its project's",
+    "hub (path, state date, «Dónde retomo»; at most 1 KB) and a turn that leaves a .md in",
+    "the repo and nothing in the vault is sent back once. Not absolute, with '..' or missing:",
+    "both are off, with one warning, and sessions run as usual. See docs/running-agents.md.",
+    "",
     "modules: a module is OFF unless its block says enabled. Everything else in the block",
     "belongs to that module and is validated by its own schema — a bad value disables that",
     "module with a reason and leaves the rest running.",
@@ -88,6 +94,7 @@
       "skills": {
         "notes": "/Users/you/notes/skills.md"
       },
+      "vault": "/Users/you/Obsidian/Personal",
       "catalog": [
         {
           "id": "free",
