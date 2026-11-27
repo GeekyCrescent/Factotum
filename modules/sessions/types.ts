@@ -204,6 +204,11 @@ export interface EngineSetup {
   readonly titles: TitlesConfig
   /** `allowOutside` from the config: writes outside the boundary go through unasked. */
   readonly allowOutside?: boolean
+  /**
+   * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
+   * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.
+   */
+  readonly vault?: { readonly root: string; readonly realRoot?: string }
   /** The models a launch may choose from. REQUIRED here: `server.ts` cannot forget it. */
   readonly models: readonly ModelChoice[]
   /** The ceiling of one upload: `UPLOAD_MAX_BYTES` from `config.ts`, the one literal (spec 2026-10-01, D4). */
@@ -557,6 +562,9 @@ export type InspectResult =
 
 export type Decision = 'allow' | 'deny' | 'ask'
 
+/** What the Stop hook answers: nothing, or the one reason the turn goes back (spec 2026-11-27, D6). */
+export type StopHookReply = Record<string, never> | { readonly decision: 'block'; readonly reason: string }
+
 export interface HookDecision {
   readonly hookSpecificOutput: {
     readonly hookEventName: 'PreToolUse'
@@ -839,6 +847,11 @@ export interface SessionEngine {
   readonly list: (page: Page) => Promise<SessionPage>
   readonly read: (id: string, fromSeq: number) => Promise<EventPage | SiteMissing | InvalidId>
   readonly decide: (payload: unknown) => Promise<HookDecision>
+  /**
+   * The end-of-turn check (spec 2026-11-27-cableado-de-contexto, D6): `{}` to let the turn end, or a
+   * `block` that sends it back once. NEVER throws: whatever cannot be read is `{}` (crit. 16).
+   */
+  readonly stopCheck: (payload: unknown) => Promise<StopHookReply>
   readonly summary: (id: string) => Promise<SummaryResult>
   readonly rename: (id: string, title: string) => Promise<SessionEdit>
   readonly archive: (id: string, archived: boolean) => Promise<SessionEdit>

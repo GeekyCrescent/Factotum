@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildArgs } from './run.ts'
 
-const base = { sessionId: 'sid-1', input: 'do the thing', settingsPath: '/state/settings.json', mcpConfigPath: '/state/mcp.json', model: undefined }
+const base = { sessionId: 'sid-1', input: 'do the thing', settingsPath: '/state/settings.json', mcpConfigPath: '/state/mcp.json', model: undefined, contextPath: undefined }
 
 function argsFor(invoke: Parameters<typeof buildArgs>[0]['invoke'], resume: boolean): readonly string[] {
   return buildArgs({ ...base, invoke, resume })
@@ -43,9 +43,13 @@ test('the permission mode is manual and the settings file is passed', () => {
   assert.equal(args[args.indexOf('--settings') + 1], '/state/settings.json')
 })
 
-test('setting sources are the user ones, so the owner’s skills are reachable', () => {
-  const args = argsFor({ kind: 'none' }, false)
-  assert.equal(args[args.indexOf('--setting-sources') + 1], 'user')
+test('setting sources are user AND project, on the first turn and on every resume (spec 2026-11-27, crit. 3)', () => {
+  // `user` brings the owner's skills; `project` brings the repo's CLAUDE.md and its skills. `local`
+  // stays out on purpose: settings.local.json carries personal permissions (requirements §7).
+  for (const resume of [false, true]) {
+    const args = argsFor({ kind: 'none' }, resume)
+    assert.equal(args[args.indexOf('--setting-sources') + 1], 'user,project')
+  }
 })
 
 test('the argv is EXACTLY this, so nothing can be slipped in unnoticed', () => {
@@ -63,7 +67,7 @@ test('the argv is EXACTLY this, so nothing can be slipped in unnoticed', () => {
     'stream-json',
     '--verbose',
     '--setting-sources',
-    'user',
+    'user,project',
     '--permission-mode',
     'manual',
     '--settings',
@@ -162,4 +166,27 @@ test('the model rides along with --agent on a first turn', () => {
   const args = buildArgs({ ...base, model: 'opus[1m]', invoke: { kind: 'subagent', name: 'ecc:planner' }, resume: false })
   assert.equal(args[args.indexOf('--model') + 1], 'opus[1m]')
   assert.equal(args[args.indexOf('--agent') + 1], 'ecc:planner')
+})
+
+// ---------------------------------------------------------------------------
+// The hub pointers (spec 2026-11-27-cableado-de-contexto, D4; crit. 8)
+// ---------------------------------------------------------------------------
+
+test('a first turn with a context file appends it to the system prompt', () => {
+  const args = buildArgs({ ...base, contextPath: '/state/context.md', invoke: { kind: 'none' }, resume: false })
+  assert.equal(args[args.indexOf('--append-system-prompt-file') + 1], '/state/context.md')
+  assert.equal(args.filter((arg) => arg === '--append-system-prompt-file').length, 1)
+})
+
+test('a resume NEVER appends it, even when it is given: the CLI keeps the first turn\'s system prompt (crit. 8)', () => {
+  // Measured (tasks §M A3): the text of the first turn is still seen after two resumes without it.
+  const args = buildArgs({ ...base, contextPath: '/state/context.md', invoke: { kind: 'none' }, resume: true })
+  assert.equal(args.includes('--append-system-prompt-file'), false)
+  assert.equal(args.includes('/state/context.md'), false)
+})
+
+test('without a context file there is no flag, on any turn', () => {
+  for (const resume of [false, true]) {
+    assert.equal(argsFor({ kind: 'none' }, resume).includes('--append-system-prompt-file'), false)
+  }
 })

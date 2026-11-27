@@ -219,6 +219,11 @@ export interface EngineSetup {
   /** `allowOutside` from the config: writes outside the boundary go through unasked. Absent is false. */
   readonly allowOutside?: boolean
   /**
+   * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
+   * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.
+   */
+  readonly vault?: { readonly root: string; readonly realRoot?: string }
+  /**
    * The models a launch may choose from, parsed by the module's one schema. OPTIONAL so the setups
    * that predate it still compile; absent is none, and then every session runs on the owner's settings.
    */
@@ -574,6 +579,9 @@ export type InspectResult =
 export type Decision = 'allow' | 'deny' | 'ask'
 
 /** The body of the 200 that IS the decision. Shape measured in requirements §0.8. */
+/** What the Stop hook answers: nothing, or the one reason the turn goes back (spec 2026-11-27, D6). */
+export type StopHookReply = Record<string, never> | { readonly decision: 'block'; readonly reason: string }
+
 export interface HookDecision {
   readonly hookSpecificOutput: {
     readonly hookEventName: 'PreToolUse'
@@ -900,6 +908,11 @@ export interface SessionEngine {
   readonly list: (page: Page) => Promise<SessionPage>
   readonly read: (id: string, fromSeq: number) => Promise<EventPage | SiteMissing | InvalidId>
   readonly decide: (payload: unknown) => Promise<HookDecision>
+  /**
+   * The end-of-turn check (spec 2026-11-27-cableado-de-contexto, D6): `{}` to let the turn end, or a
+   * `block` that sends it back once. NEVER throws: whatever cannot be read is `{}` (crit. 16).
+   */
+  readonly stopCheck: (payload: unknown) => Promise<StopHookReply>
   // --- the history (spec 2026-09-29, D4, D6, D7) ---
   readonly summary: (id: string) => Promise<SummaryResult>
   readonly rename: (id: string, title: string) => Promise<SessionEdit>

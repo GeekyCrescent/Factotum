@@ -146,6 +146,12 @@ export const sessionsConfigSchema = z
      * `dictation` above: interpreted in start() by `skills/config.ts`, so a bad block switches off the note only.
      */
     skills: z.unknown().optional(),
+    /**
+     * The owner's vault on this host (spec 2026-11-27-cableado-de-contexto, D2). `z.unknown()` for the
+     * same reason as `dictation`: interpreted in start() by `vault-config.ts`, which also checks that it
+     * exists. A bad value switches off the hub pointers and the Stop check only (crit. 21).
+     */
+    vault: z.unknown().optional(),
   })
   // Duplicate ids are refused here rather than resolved somewhere later: two sites
   // with one id means two directories sharing one lock, which is the one thing the

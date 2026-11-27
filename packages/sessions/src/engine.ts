@@ -10,10 +10,15 @@
  * can read. So every check that touches the disk lives here, below `start()`.
  */
 
-import { lstat, mkdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
+import { checkProjectSettings } from './context/project-settings.ts'
+import { createHubContext } from './context/session-context.ts'
+import { decideStop, isDocumentPath, listedDocuments, parseStopPayload } from './context/stop-check.ts'
+import { createTurnWrites } from './context/turn-writes.ts'
+import type { HubMatch } from './context/hubs.ts'
 import { findInvokable, isInvokableName, resolveCatalog, type Invoke, type ResolvedEntry } from './catalog.ts'
 import {
   checkFreshness,
@@ -31,7 +36,7 @@ import { noticeFor } from './notices.ts'
 import { isHandoffHolder, REMOVING_HOLDER, SiteLocks, type LockMode } from './locks.ts'
 import { sessionPaths } from './paths.ts'
 import { createAskTable, type AnswerResult as TableAnswer } from './permissions/asks.ts'
-import { decide as decidePure, resolveTarget } from './permissions/decide.ts'
+import { decide as decidePure, isWritingTool, resolveTarget } from './permissions/decide.ts'
 import { previewOf, type AskPreview } from './permissions/preview.ts'
 import { agentOf, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
 import { ASK_TIMEOUT_SECONDS, hookSettings, serializeSettings } from './permissions/settings.ts'
@@ -58,6 +63,7 @@ import type {
   EventInput,
   EventPage,
   HookDecision,
+  StopHookReply,
   InspectResult,
   InvalidId,
   LaunchInput,
@@ -127,6 +133,10 @@ export interface EngineDeps {
 interface SessionFiles {
   readonly settings: string
   readonly mcp: string
+  /** The hub pointers, written on the FIRST turn only; `undefined` on a resume or with nothing to say. */
+  readonly context: string | undefined
+  /** This turn's hub match, for the Stop check; `undefined` without a readable vault. */
+  readonly hub: HubMatch | undefined
 }
 
 /** What a lock holds while a project is being deleted: not a session id, so nothing mistakes it. */
@@ -161,6 +171,33 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   // refreshed by the `init` of any turn, a reply included.
   const announced = createAnnounced({ file: paths.announcedFile, log, now: setup.now })
   await announced.load()
+
+  // The owner's vault (spec 2026-11-27-cableado-de-contexto, D3–D4). Without `setup.vault` it reads nothing.
+  const hubContext = createHubContext({
+    vault: setup.vault,
+    home: setup.home,
+    fs: { readdir: (path) => readdir(path, { withFileTypes: true }), readFile: (path) => readFile(path, 'utf8') },
+    warn: (message) => log.warn(message),
+  })
+  // What each session wrote in its current turn, for the Stop check (spec 2026-11-27, D5). In memory.
+  const turnWrites = createTurnWrites()
+
+  /**
+   * A project whose own settings would act outside the gate — hooks, an apiKeyHelper, env, a .mcp.json —
+   * is refused (owner's decision, 2026-11-27; `context/project-settings.ts`). Checked on EVERY turn: the
+   * pull before a launch can bring the file, and so can the agent itself, writing inside its project.
+   */
+  const projectSettingsFs = {
+    readFile: (path: string) => readFile(path, 'utf8'),
+    exists: (path: string) => lstat(path).then(
+      () => true,
+      (error: unknown) => (error as { code?: unknown } | null)?.code !== 'ENOENT',
+    ),
+  }
+  async function projectRefusal(site: Site): Promise<string | undefined> {
+    const verdict = await checkProjectSettings(site.path, projectSettingsFs)
+    return verdict.kind === 'refused' ? verdict.reason : undefined
+  }
 
   /**
    * How a launch or a reply in this project asks for its lock (spec 2026-10-03, D4). A THUNK, read
@@ -322,8 +359,12 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    * The two files the CLI is handed: the hook's settings and the `--mcp-config` of the questions tool
    * (spec 2026-10-01-preguntas-con-opciones, D4). Both point at the same base URL.
    * `undefined` when the conversation was deleted in the meantime: nothing is written (crit. 33).
+   *
+   * And the hub (spec 2026-11-27-cableado-de-contexto, D4): matched on EVERY turn, because the Stop check
+   * needs it; its pointer text written to `context.md` on the FIRST turn only, since the CLI keeps the
+   * first turn's system prompt for the whole session.
    */
-  async function writeSessionFiles(sessionId: string): Promise<SessionFiles | undefined> {
+  async function writeSessionFiles(sessionId: string, site: Site, resume: boolean): Promise<SessionFiles | undefined> {
     if ((await store.ensureDir(sessionId)) === undefined) return undefined
     // `hookUrl()` throws while the composition root has not filled the thunk in. That
     // is on purpose and it is the last thing that can go wrong before a subprocess
@@ -333,7 +374,11 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const mcp = store.mcpConfigFile(sessionId)
     await writeFile(settings, serializeSettings(hookSettings(base)), 'utf8')
     await writeFile(mcp, serializeMcpConfig(mcpConfig(base, sessionId)), 'utf8')
-    return { settings, mcp }
+    const { hub, text } = await hubContext.forFolder(site.path)
+    if (resume || text === undefined) return { settings, mcp, context: undefined, hub }
+    const context = store.contextFile(sessionId)
+    await writeFile(context, text, 'utf8')
+    return { settings, mcp, context, hub }
   }
 
   /**
@@ -366,6 +411,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   ): Promise<void> {
     if (finalized.has(sessionId)) return
     finalized.add(sessionId)
+    turnWrites.forget(sessionId)
     // A process that ended by itself with a batch open (criterion 42): closed, and its `settled`
     // written BEFORE the terminal state below. After a Cancel there is nothing left to close.
     await closeQuestions(sessionId)
@@ -434,6 +480,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     let reported: { state: SessionState; reason: string | undefined } | undefined
     // A Cancel left the session `closing` for services; a new turn may start them again (D5).
     services.table.reopen(sessionId)
+    // A new turn: an empty list of writes, and this turn's hub (spec 2026-11-27, D5).
+    turnWrites.begin(sessionId, files.hub)
 
     const run = runAgent({
       sessionId,
@@ -441,6 +489,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       input: text,
       settingsPath: files.settings,
       mcpConfigPath: files.mcp,
+      contextPath: files.context,
       resume,
       model,
       cwd: site.path,
@@ -618,7 +667,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         notes = checked.notes
       }
 
-      const files = await writeSessionFiles(sessionId)
+      const refusal = await projectRefusal(site)
+      if (refusal !== undefined) return { outcome: 'rejected', reason: refusal }
+      const files = await writeSessionFiles(sessionId, site, false)
       // A fresh id is never a deleted one; said rather than asserted with a cast.
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
       await store.create({
@@ -718,7 +769,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A DELETE THAT RAN SINCE THE CHECKS ABOVE: the tombstone refuses the directory and the
       // missing meta refuses the patch. Either way this is `rejected`, and the `finally` gives the
       // lock back — nothing is made again (criterion 33).
-      const files = await writeSessionFiles(id)
+      const refusal = await projectRefusal(site)
+      if (refusal !== undefined) return { outcome: 'rejected', reason: refusal }
+      const files = await writeSessionFiles(id, site, true)
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
       finalized.delete(id)
       const reopened = await store.patchMeta(id, (current) => ({
@@ -857,6 +910,13 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     // Who is about to call `ask_owner`, by tool_use_id: the MCP call does not say (requirements §0.3).
     callers.note({ toolName: body.tool_name, toolUseId: body.tool_use_id, agentId: task, sessionId: body.session_id })
 
+    // A write the gate let through, for the Stop check. ONLY `isWritingTool`: `resolveTarget` places a
+    // `Read` too, and a read of a document must never send a turn back (spec 2026-11-27, D5; crit. 11).
+    // Documents only: code writes never decide the check, and kept they could push a document out of the cap.
+    if (result.decision === 'allow' && isWritingTool(body.tool_name) && target !== undefined && isDocumentPath(target)) {
+      turnWrites.note(body.session_id, target)
+    }
+
     if (result.decision === 'ask') {
       const preview = previewOf(body.tool_name, body.tool_input)
       return await askTheOwner(body.session_id, meta.siteId, body.tool_name, target, preview, result.reason, task)
@@ -938,7 +998,44 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     })()
 
     await store.append(sessionId, gateResult(toolName, ok, summary, task, target))
+    // An ask the owner approved is a write like any other (spec 2026-11-27, D5; crit. 11).
+    if (decision === 'allow' && isWritingTool(toolName) && target !== undefined && isDocumentPath(target)) turnWrites.note(sessionId, target)
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } }
+  }
+
+  // --- the end of a turn (spec 2026-11-27-cableado-de-contexto, D6) -----------
+
+  /**
+   * Sends the turn back ONCE when it wrote a document into the project and nothing into the vault. The
+   * decision is `decideStop`, pure; this only gathers its inputs and writes the one log event the owner
+   * sees — paths relative to the project, at most five, never the hub's content (crit. 17, 25). NEVER
+   * throws, and every doubt is `{}`: a check that failed must not hold a turn (crit. 16).
+   */
+  async function stopCheck(payload: unknown): Promise<StopHookReply> {
+    const parsed = parseStopPayload(payload)
+    if (parsed === undefined || stopped) return {}
+    try {
+      const snapshot = turnWrites.snapshot(parsed.sessionId)
+      const meta = snapshot === undefined ? undefined : await store.readMeta(parsed.sessionId)
+      const site = meta === undefined ? undefined : table.lastSite(meta.siteId)
+      if (snapshot === undefined || site === undefined) return {}
+      const decision = decideStop({
+        writes: snapshot.writes,
+        projectDirs: [site.path, site.realPath],
+        vaultRoots: setup.vault === undefined ? [] : [setup.vault.root, setup.vault.realRoot ?? setup.vault.root],
+        hub: snapshot.hub,
+        blocked: snapshot.blocked,
+        stopHookActive: parsed.stopHookActive,
+      })
+      if (decision.kind === 'pass') return {}
+      turnWrites.markBlocked(parsed.sessionId)
+      const summary = `sent back: documents in the project folder: ${listedDocuments(decision.documents)}`
+      await store.append(parsed.sessionId, gateResult('Stop', false, summary, undefined, undefined))
+      return { decision: 'block', reason: decision.reason }
+    } catch (error) {
+      log.warn(`the Stop check of session ${parsed.sessionId} failed, so the turn ends as usual: ${error instanceof Error ? error.name : 'error'}`)
+      return {}
+    }
   }
 
   /**
@@ -1126,6 +1223,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     list: history.list,
     read,
     decide,
+    stopCheck,
     reconcile,
     announced: announced.get,
     // The IN-MEMORY registry, never `projects()`: that one checks every project on disk, and this

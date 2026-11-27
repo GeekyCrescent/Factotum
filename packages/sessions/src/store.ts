@@ -510,6 +510,10 @@ export class SessionStore {
     return this.#paths.mcpConfigFile(id)
   }
 
+  contextFile(id: string): string {
+    return this.#paths.contextFile(id)
+  }
+
   async ensureRoots(): Promise<void> {
     await mkdir(this.#paths.locks, { recursive: true })
     await mkdir(this.#paths.sessions, { recursive: true })

@@ -25,10 +25,12 @@ import { sessionsConfigSchema, UPLOAD_MAX_BYTES, type SessionsConfig } from './c
 import { createRegistryStore, factotumRootOf, registryFile } from './registry.ts'
 import { dictationRoutes } from './dictation/routes.ts'
 import { handoffRoutes } from './handoff-routes.ts'
+import { stopRoutes } from './stop-routes.ts'
 import { createDictation, type DictationState } from './dictation/service.ts'
 import { interpretSkillsConfig } from './skills/config.ts'
 import { createNotes } from './skills/notes.ts'
 import { skillsRoutes } from './skills/routes.ts'
+import { interpretVaultConfig, VAULT_DISK } from './vault-config.ts'
 import {
   isSiteId,
   parseArchived,
@@ -729,6 +731,9 @@ function routeTable(holder: EngineHolder, home: string): RouteTable {
       }
     },
 
+    // The end-of-turn check (spec 2026-11-27-cableado-de-contexto, D6): its own file, like the handoff's.
+    ...stopRoutes(() => holder.engine),
+
     // The handoff (spec 2026-10-07-dos-hosts, D13): its own file, the engine's answers mapped to HTTP.
     ...handoffRoutes(() => holder.engine?.handoff),
 
@@ -800,6 +805,9 @@ export function sessionsModule(
       const skillsConfig = interpretSkillsConfig(ctx.config.skills)
       if (skillsConfig.kind === 'invalid') ctx.log.warn(`skills note is off: ${skillsConfig.reason}`)
       holder.skills = createNotes(skillsConfig)
+      // Never throws: a bad `vault` switches off the hub pointers and the Stop check (spec 2026-11-27, crit. 21).
+      const vault = await interpretVaultConfig(ctx.config.vault, VAULT_DISK)
+      if (vault.kind === 'invalid') ctx.log.warn(`hub pointers are off: ${vault.reason}`)
       const engine = await createEngine({
         stateDir: ctx.stateDir,
         registry,
@@ -817,6 +825,7 @@ export function sessionsModule(
         models: ctx.config.models,
         uploadMaxBytes: UPLOAD_MAX_BYTES,
         peers: ctx.peers,
+        ...(vault.kind === 'on' ? { vault: { root: vault.root, realRoot: vault.realRoot } } : {}),
         ...(options.agentTools === undefined ? {} : { agentTools: options.agentTools }),
       })
       await engine.reconcile()

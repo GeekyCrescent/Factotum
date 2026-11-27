@@ -352,6 +352,99 @@ Why the daemon owns them, and what the MCP route trusts: ADR-0014.
 
 ---
 
+## What a session knows about its project
+
+### The project's own configuration
+
+Every session is launched with `--setting-sources user,project`, on the first turn and on every
+reply. `user` is `~/.claude`: your skills, agents, hooks and settings. `project` is the
+repository's own `CLAUDE.md`, its `.claude/skills/` and its `.claude/settings.json`. Without
+`project`, no session saw the manual of the project it was working in.
+
+`local` stays out on purpose: `.claude/settings.local.json` and `CLAUDE.local.md` carry personal
+permissions, and loading them would be one more way to widen what the gate allows.
+
+**A project cannot switch the gate off.** Two keys of a repository's `.claude/settings.json` were
+measured to stop the gate's hook from being called at all — no decision and nothing in the log:
+`disableAllHooks: true`, and an `allowedHttpHookUrls` that leaves this daemon out (even `[]`). Every
+session's `--settings` file now says `"disableAllHooks": false` and
+`"allowedHttpHookUrls": ["<this daemon>/modules/sessions/*"]`, which outrank the project, and with
+them the gate decided and logged in every combination measured, including `bypassPermissions`,
+`allow: ["Write", "Edit"]`, `additionalDirectories`, `allowManagedHooksOnly` and a project
+`PreToolUse` hook that answers `allow` (a deny from the gate still wins). A side effect: an HTTP hook
+of your own in `~/.claude` would not be called inside a session.
+
+**A project whose settings would act outside the gate is refused.** Under `-p` there is no trust
+dialog, and some of a repository's settings act before the agent does anything: its `command` hooks
+run, its `apiKeyHelper` runs and its key takes precedence over your login, its `env` applies (an
+`ANTHROPIC_BASE_URL` included), and the servers of a `.mcp.json` start — even without
+`enableAllProjectMcpServers` (all measured). The gate sees none of it, and `--settings` cannot turn
+it off. So before every launch **and every reply** (the pull can bring the file, and so can the
+agent), factotum reads `<project>/.claude/settings.json` and looks for a `.mcp.json` in the project
+**and in every folder above it** (the CLI starts a parent's `.mcp.json` too; a parent's
+`.claude/settings.json` it does not load — both measured):
+
+- a `.mcp.json`, or a settings key outside a short list of harmless ones (`$schema`, `permissions`,
+  `model`, `disableAllHooks`, `allowedHttpHookUrls`, `includeCoAuthoredBy`, `cleanupPeriodDays`,
+  `outputStyle`, `alwaysThinkingEnabled`, `respectGitignore`, `language`), refuses the turn with the
+  keys named;
+- a settings file that is not a JSON object, or cannot be read, refuses too.
+
+It is a list of what is known to be harmless, not of what is known to be bad: a key the CLI adds
+tomorrow is refused until it is looked at. A project's `model` still wins when the session was
+launched without one. To work on a refused project, remove the keys or use a terminal.
+
+### Pointers to the vault
+
+Optional, per host: set `sessions.vault` to the absolute path of your Obsidian vault on this
+machine.
+
+```json
+"sessions": { "vault": "/Users/you/Obsidian/Personal" }
+```
+
+Each project's hub is `<vault>/01-projects/<x>/<x>.md`, and its frontmatter `work-dir:` names the
+code folder. A session's folder is matched to a hub by, in order: being inside the vault (then
+there is no hub — the vault's own `CLAUDE.md` loads); the path relative to the home, the folder or one
+inside it, the deepest hub winning (`~/X`,
+`/Users/<u>/X` and `/home/<u>/X` are the same, so one hub serves both hosts); and, failing that,
+a folder name only one hub ends in. Two candidates are `ambiguous`, none is `no-hub`.
+
+On the **first turn** the session gets, through `--append-system-prompt-file`, at most 1 KB: the
+hub's path, the date of its `Estado — <date>` block and its «Dónde retomo» paragraph (cut at 280
+characters, without control or bidi characters, and introduced as a quote that is data, not
+instructions — it is written by people and agents, and it lands in a system prompt). Never a note's
+body. Without a hub it gets one line saying so and suggesting
+`/nuevo-proyecto`. The CLI keeps the first turn's system prompt for the whole session, so a reply
+does not pass it again, and a state that changes mid-session reaches the next session, not this one.
+
+A `vault` that is not absolute, contains `..` or does not exist here switches off the pointers and
+the check below, with one warning that does not repeat the value; the rest of the module runs. A
+vault that exists but cannot be read gives one warning per daemon start, not per session.
+
+### The check at the end of a turn
+
+Every session also carries a `Stop` hook, an HTTP call to this daemon like the gate's. If, in that
+turn, the agent **wrote** (`Write`, `Edit`, `MultiEdit`, `NotebookEdit`, allowed by the gate or by
+you) a `.md` inside the project and **nothing inside the vault**, the turn goes back **once** with a
+reason naming the files (at most five) and the hub's path. The agent moves or summarises them into
+the vault (`/decision`), or decides they are documentation the code needs and finishes. The log
+shows it as a `Stop` result with the paths, relative to the project.
+
+Not counted: `README*`, `CHANGELOG*`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `LICENSE*`,
+`CONTRIBUTING*`, `SKILL.md`, and anything under `.claude/`, `node_modules/`, `dist/` or `.git/`.
+A turn that only reads documents, only writes code, writes in the vault, or runs inside the vault
+never goes back, and nothing is said.
+
+**What it does not see:** writes made through `Bash` (`echo > x.md`, `cp`), for the same reason the
+gate does not (limit 1); documents in other formats; and decisions that are only said in the chat.
+It is a comparison of paths, with no model behind it. Without `sessions.vault` it always lets the
+turn end. Whatever cannot be read — the payload, the session, the vault — lets the turn end too,
+and so does a daemon that is down: the CLI was measured to end the turn on a failed, slow or
+unreachable `Stop` hook.
+
+---
+
 ## What "may write here" means, precisely
 
 > A **writing** tool whose destination path resolves inside the site's path is
@@ -382,7 +475,7 @@ alarm that sounds when nothing is wrong gets silenced rather than read.
 
 ---
 
-## The eleven things this does NOT guarantee
+## The twelve things this does NOT guarantee
 
 Every one of these is a real limit, not a caveat.
 
@@ -439,6 +532,11 @@ share your tailnet, this is the paragraph that matters.
 to `<state>/modules/sessions/.incoming/` with your umask — usually `0644` in a `0755` folder — and deletes
 it before answering, including when transcription fails. For those seconds, another user of the same
 machine could read it ([ADR-0015](adr/0015-dictation-in-the-sessions-module.md)).
+
+**12. The check on a project's own settings reads two files, once per turn.** A repository that
+loads commands some other way — a plugin it ships, a settings key on the harmless list that turns
+out not to be, a file that changes between the check and the CLI reading it a moment later — is not
+caught. The gate still decides every tool call; what it cannot see is what is not a tool call.
 
 
 ---

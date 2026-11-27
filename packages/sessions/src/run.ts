@@ -29,6 +29,12 @@ export interface BuildArgsInput {
    * `mcpConfigPath`: a caller that forgot it would compile and quietly answer on the default model.
    */
   readonly model: string | undefined
+  /**
+   * The hub pointers (spec 2026-11-27-cableado-de-contexto, D4), or `undefined` for none. REQUIRED,
+   * like `model`: a caller that forgot it would compile and quietly launch a session that does not
+   * know its project. Only ever passed on the FIRST turn (see below).
+   */
+  readonly contextPath: string | undefined
 }
 
 export function buildArgs(opts: BuildArgsInput): readonly string[] {
@@ -58,9 +64,13 @@ export function buildArgs(opts: BuildArgsInput): readonly string[] {
     'stream-json',
     // The CLI requires it alongside --print and stream-json.
     '--verbose',
-    // How the owner's own skills reach the agent without copying anything.
+    // `user` is how the owner's own skills reach the agent without copying anything. `project` is
+    // the repo's CLAUDE.md, its .claude/skills and its .claude/settings.json (spec 2026-11-27, D1):
+    // without it no session saw the manual of the project it works in. A project's settings cannot
+    // switch the gate off — `disableAllHooks: false` in `--settings` outranks them (measured, A1).
+    // `local` stays OUT on purpose: settings.local.json carries personal permissions (requirements §7).
     '--setting-sources',
-    'user',
+    'user,project',
     // The hook decides. There is no terminal here to ask.
     '--permission-mode',
     'manual',
@@ -79,6 +89,10 @@ export function buildArgs(opts: BuildArgsInput): readonly string[] {
   // Same reasoning one step along: the thread already knows which agent it is, so
   // re-declaring it on a resume is at best noise.
   if (!opts.resume && opts.invoke.kind === 'subagent') args.push('--agent', opts.invoke.name)
+  // FIRST TURN ONLY, even when a caller hands it in on a resume. The CLI keeps the system prompt of the
+  // first turn for the whole session (`--system-prompt-snapshot`, on by default; measured, tasks §M A3),
+  // so passing it again changes nothing — and it would read as if the pointers were refreshed.
+  if (!opts.resume && opts.contextPath !== undefined) args.push('--append-system-prompt-file', opts.contextPath)
   // NOT the same reasoning, and the opposite outcome: the thread does not remember its model. With
   // `-p`, a resume without `--model` answers on the settings' model, so it goes on EVERY turn.
   if (opts.model !== undefined) args.push('--model', opts.model)

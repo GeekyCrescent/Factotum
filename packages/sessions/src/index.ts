@@ -23,6 +23,7 @@ export type {
   FreshnessReport,
   AskPreview,
   HookDecision,
+  StopHookReply,
   InspectResult,
   InvokeConfig,
   LaunchInput,
