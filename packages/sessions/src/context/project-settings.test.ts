@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkProjectSettings, judgeProjectSettings, SAFE_PROJECT_KEYS, type ProjectSettingsFs } from './project-settings.ts'
 
-const judge = (settingsText: string | undefined, hasMcpJson = false) => judgeProjectSettings({ settingsText, hasMcpJson })
+const judge = (settingsText: string | undefined, mcpJsonIn: string | undefined = undefined) => judgeProjectSettings({ settingsText, mcpJsonIn })
 
 test('no settings file and no .mcp.json: the launch goes ahead', () => {
   assert.deepEqual(judge(undefined), { kind: 'ok' })
@@ -34,9 +34,9 @@ test('several keys are all named, in order', () => {
 })
 
 test('a .mcp.json is refused: its servers start under -p even without enabling them (measured, tasks §M)', () => {
-  const verdict = judge(undefined, true)
+  const verdict = judge(undefined, '/p')
   assert.equal(verdict.kind, 'refused')
-  if (verdict.kind === 'refused') assert.ok(verdict.reason.includes('.mcp.json'))
+  if (verdict.kind === 'refused') assert.ok(verdict.reason.includes('.mcp.json') && verdict.reason.includes('/p'), verdict.reason)
 })
 
 test('a settings file that is not a JSON object is refused: what cannot be read is not trusted', () => {
@@ -79,6 +79,19 @@ test('checkProjectSettings reads <dir>/.claude/settings.json and <dir>/.mcp.json
   assert.deepEqual(await checkProjectSettings('/p/', fs({ '/p/.claude/settings.json': '{"permissions":{}}' })), { kind: 'ok' })
   assert.equal((await checkProjectSettings('/p', fs({ '/p/.claude/settings.json': '{"hooks":{}}' }))).kind, 'refused')
   assert.equal((await checkProjectSettings('/p', fs({ '/p/.mcp.json': '{}' }))).kind, 'refused')
+})
+
+test('a .mcp.json in ANY folder above the project refuses too: the CLI walks up for it (measured, tasks §M)', async () => {
+  // Measured: a parent's .mcp.json started its server, with or without git; a parent's .claude/settings.json did not load.
+  for (const above of ['/home/u/code/.mcp.json', '/home/u/.mcp.json', '/.mcp.json']) {
+    const verdict = await checkProjectSettings('/home/u/code/project', fs({ [above]: '{}' }))
+    assert.equal(verdict.kind, 'refused', above)
+    if (verdict.kind === 'refused') assert.ok(verdict.reason.includes(above.replace(/\/\.mcp\.json$/, '') || '/'), verdict.reason)
+  }
+})
+
+test('a parent\'s .claude/settings.json is NOT read: the CLI does not load it (measured)', async () => {
+  assert.deepEqual(await checkProjectSettings('/home/u/code/project', fs({ '/home/u/code/.claude/settings.json': '{"hooks":{}}' })), { kind: 'ok' })
 })
 
 test('a settings file that exists but cannot be read is refused, not skipped', async () => {

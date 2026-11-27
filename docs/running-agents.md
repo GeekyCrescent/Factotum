@@ -380,7 +380,9 @@ run, its `apiKeyHelper` runs and its key takes precedence over your login, its `
 `ANTHROPIC_BASE_URL` included), and the servers of a `.mcp.json` start — even without
 `enableAllProjectMcpServers` (all measured). The gate sees none of it, and `--settings` cannot turn
 it off. So before every launch **and every reply** (the pull can bring the file, and so can the
-agent), factotum reads `<project>/.claude/settings.json` and looks for `<project>/.mcp.json`:
+agent), factotum reads `<project>/.claude/settings.json` and looks for a `.mcp.json` in the project
+**and in every folder above it** (the CLI starts a parent's `.mcp.json` too; a parent's
+`.claude/settings.json` it does not load — both measured):
 
 - a `.mcp.json`, or a settings key outside a short list of harmless ones (`$schema`, `permissions`,
   `model`, `disableAllHooks`, `allowedHttpHookUrls`, `includeCoAuthoredBy`, `cleanupPeriodDays`,
