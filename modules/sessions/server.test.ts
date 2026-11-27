@@ -1525,6 +1525,37 @@ test('an invalid `skills` switches off the note only: it is logged, the module s
   assert.equal(launched.status, 200)
 })
 
+/** The module started with a `vault` key as given: the setup the engine got, and the warnings. */
+async function startedWithVault(vault: unknown) {
+  const warnings: string[] = []
+  let setup: EngineSetup | undefined
+  const base = context(EMPTY)
+  const ctx = { ...base, config: { ...EMPTY, vault } as never, log: { ...base.log, warn: (message: string) => void warnings.push(message) } }
+  const module = sessionsModule(async (given) => ((setup = given), fakeEngine()), () => 'http://host:7778')
+  const table = module.routes!(ctx)
+  await module.start!(ctx)
+  return { table, warnings, setup: setup! }
+}
+
+test('an invalid sessions.vault switches off the pointers only: one warning without the value, the module starts and launches (crit. 21)', async () => {
+  const { table, warnings, setup } = await startedWithVault('relative/PRIVATE-NAME')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0]!, /sessions\.vault/)
+  assert.ok(!warnings[0]!.includes('PRIVATE-NAME'))
+  assert.equal(setup.vault, undefined)
+  const launched = await call(table, 'POST /sessions', request('POST', '/sessions', { body: { siteId: 'a', entryId: 'free', text: 'x' } }))
+  assert.equal(launched.status, 200)
+})
+
+test('a valid sessions.vault reaches the engine as { root }; absent is undefined and silent', async () => {
+  const valid = await startedWithVault(tmpdir())
+  assert.deepEqual(valid.setup.vault, { root: tmpdir().replace(/\/+$/, '') })
+  assert.equal(valid.warnings.length, 0)
+  const absent = await startedWithVault(undefined)
+  assert.equal(absent.setup.vault, undefined)
+  assert.equal(absent.warnings.length, 0)
+})
+
 test('the config schema lets any `skills` through untouched: it is interpreted in start(), not here', () => {
   assert.deepEqual(sessionsConfigSchema.parse({ skills: { notes: 3 } }).skills, { notes: 3 })
 })

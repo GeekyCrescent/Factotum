@@ -219,6 +219,11 @@ export interface EngineSetup {
   /** `allowOutside` from the config: writes outside the boundary go through unasked. Absent is false. */
   readonly allowOutside?: boolean
   /**
+   * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
+   * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.
+   */
+  readonly vault?: { readonly root: string }
+  /**
    * The models a launch may choose from, parsed by the module's one schema. OPTIONAL so the setups
    * that predate it still compile; absent is none, and then every session runs on the owner's settings.
    */

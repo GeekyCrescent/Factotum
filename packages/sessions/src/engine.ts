@@ -10,10 +10,12 @@
  * can read. So every check that touches the disk lives here, below `start()`.
  */
 
-import { lstat, mkdir, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
+import { createHubContext } from './context/session-context.ts'
+import type { HubMatch } from './context/hubs.ts'
 import { findInvokable, isInvokableName, resolveCatalog, type Invoke, type ResolvedEntry } from './catalog.ts'
 import {
   checkFreshness,
@@ -127,6 +129,10 @@ export interface EngineDeps {
 interface SessionFiles {
   readonly settings: string
   readonly mcp: string
+  /** The hub pointers, written on the FIRST turn only; `undefined` on a resume or with nothing to say. */
+  readonly context: string | undefined
+  /** This turn's hub match, for the Stop check; `undefined` without a readable vault. */
+  readonly hub: HubMatch | undefined
 }
 
 /** What a lock holds while a project is being deleted: not a session id, so nothing mistakes it. */
@@ -161,6 +167,14 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   // refreshed by the `init` of any turn, a reply included.
   const announced = createAnnounced({ file: paths.announcedFile, log, now: setup.now })
   await announced.load()
+
+  // The owner's vault (spec 2026-11-27-cableado-de-contexto, D3–D4). Without `setup.vault` it reads nothing.
+  const hubContext = createHubContext({
+    vaultRoot: setup.vault?.root,
+    home: setup.home,
+    fs: { readdir: (path) => readdir(path, { withFileTypes: true }), readFile: (path) => readFile(path, 'utf8') },
+    warn: (message) => log.warn(message),
+  })
 
   /**
    * How a launch or a reply in this project asks for its lock (spec 2026-10-03, D4). A THUNK, read
@@ -322,8 +336,12 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    * The two files the CLI is handed: the hook's settings and the `--mcp-config` of the questions tool
    * (spec 2026-10-01-preguntas-con-opciones, D4). Both point at the same base URL.
    * `undefined` when the conversation was deleted in the meantime: nothing is written (crit. 33).
+   *
+   * And the hub (spec 2026-11-27-cableado-de-contexto, D4): matched on EVERY turn, because the Stop check
+   * needs it; its pointer text written to `context.md` on the FIRST turn only, since the CLI keeps the
+   * first turn's system prompt for the whole session.
    */
-  async function writeSessionFiles(sessionId: string): Promise<SessionFiles | undefined> {
+  async function writeSessionFiles(sessionId: string, site: Site, resume: boolean): Promise<SessionFiles | undefined> {
     if ((await store.ensureDir(sessionId)) === undefined) return undefined
     // `hookUrl()` throws while the composition root has not filled the thunk in. That
     // is on purpose and it is the last thing that can go wrong before a subprocess
@@ -333,7 +351,11 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const mcp = store.mcpConfigFile(sessionId)
     await writeFile(settings, serializeSettings(hookSettings(base)), 'utf8')
     await writeFile(mcp, serializeMcpConfig(mcpConfig(base, sessionId)), 'utf8')
-    return { settings, mcp }
+    const { hub, text } = await hubContext.forFolder(site.path)
+    if (resume || text === undefined) return { settings, mcp, context: undefined, hub }
+    const context = store.contextFile(sessionId)
+    await writeFile(context, text, 'utf8')
+    return { settings, mcp, context, hub }
   }
 
   /**
@@ -441,6 +463,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       input: text,
       settingsPath: files.settings,
       mcpConfigPath: files.mcp,
+      contextPath: files.context,
       resume,
       model,
       cwd: site.path,
@@ -618,7 +641,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         notes = checked.notes
       }
 
-      const files = await writeSessionFiles(sessionId)
+      const files = await writeSessionFiles(sessionId, site, false)
       // A fresh id is never a deleted one; said rather than asserted with a cast.
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
       await store.create({
@@ -718,7 +741,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A DELETE THAT RAN SINCE THE CHECKS ABOVE: the tombstone refuses the directory and the
       // missing meta refuses the patch. Either way this is `rejected`, and the `finally` gives the
       // lock back — nothing is made again (criterion 33).
-      const files = await writeSessionFiles(id)
+      const files = await writeSessionFiles(id, site, true)
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
       finalized.delete(id)
       const reopened = await store.patchMeta(id, (current) => ({

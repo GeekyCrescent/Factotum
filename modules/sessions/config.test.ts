@@ -32,3 +32,12 @@ test('a fragment without dictation parses as it always did', () => {
     assert.deepEqual(parsed.data.sites, [])
   }
 })
+
+test('sessions.vault passes through WHOLE, uninterpreted: a bad value must not take the module down (spec 2026-11-27, crit. 21)', () => {
+  for (const vault of ['/abs/path', 'relative', 42, { root: '/x' }]) {
+    const parsed = sessionsConfigSchema.safeParse({ vault })
+    assert.equal(parsed.success, true, String(vault))
+    if (parsed.success) assert.deepEqual(parsed.data.vault, vault)
+  }
+  assert.equal(sessionsConfigSchema.parse({}).vault, undefined)
+})
