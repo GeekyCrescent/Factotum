@@ -79,6 +79,20 @@ test('an op that refuses leaves memory and disk as they were, and writes nothing
   assert.equal(await readFile(join(dir, BOARD_FILE), 'utf8'), before)
 })
 
+test('crit. 4.5: an op that answers the same board writes nothing: a no-op succeeds even when the disk cannot be written', async (t) => {
+  const dir = await tempDir()
+  t.after(async () => {
+    await chmod(dir, 0o700)
+    await rm(dir, { recursive: true, force: true })
+  })
+  const store = await open(dir)
+  const memory = store.current()
+  await chmod(dir, 0o500) // a write would fail
+  const result = await store.change((b) => ({ ok: true, value: { board: b } }))
+  assert.equal(result.ok, true)
+  assert.equal(store.current(), memory)
+})
+
 test('a write that fails leaves memory and disk the same, and answers module-error', async (t) => {
   const dir = await tempDir()
   t.after(async () => {

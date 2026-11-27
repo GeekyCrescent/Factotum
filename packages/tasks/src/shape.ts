@@ -93,7 +93,7 @@ const moveSchema = z.strictObject({
 const acceptSchema = z.strictObject({ to: z.enum(['backlog', 'todo']) })
 const closeSchema = z.strictObject({
   from: z.string().regex(CYCLE_ID_PATTERN, 'a cycle is YYYY-Www, the week with two digits'),
-  moves: z.record(z.string().min(1).max(MAX_ID_CHARS), z.enum(['next', 'backlog'])).optional(),
+  moves: z.record(z.string().min(1).max(MAX_ID_CHARS), z.enum(['next', 'backlog', 'cancel'])).optional(),
 })
 const linkSchema = z.strictObject({
   host: hostName.nullable(),
@@ -170,6 +170,13 @@ export const parsePatch = (raw: unknown): Shaped<TaskPatch> => shape(patchSchema
 export const parseMove = (raw: unknown): Shaped<MoveInput> => shape(moveSchema, raw)
 export const parseClose = (raw: unknown): Shaped<CloseInput> => shape(closeSchema, raw)
 export const parseLink = (raw: unknown): Shaped<LinkInput> => shape(linkSchema, raw)
+
+/**
+ * A snooze (design D6): the day it comes back, or `null` to wake it. Only the shape is checked here;
+ * «after today» needs the clock, so the op checks it.
+ */
+const snoozeSchema = z.strictObject({ until: z.string().refine(isCalendarDate, 'a snooze ends on a real day, YYYY-MM-DD').nullable() })
+export const parseSnooze = (raw: unknown): Shaped<{ readonly until: string | null }> => shape(snoozeSchema, raw)
 
 export function parseAccept(raw: unknown): Shaped<'backlog' | 'todo'> {
   const shaped = shape<{ readonly to: 'backlog' | 'todo' }>(acceptSchema, raw)

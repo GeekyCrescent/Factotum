@@ -109,3 +109,17 @@ test('criterion 4: the view of a 2 000-card board takes less than 300 ms', () =>
   assert.ok(ms < 300, `${ms} ms`)
   assert.ok(withJson < 300, `${withJson} ms with JSON`)
 })
+
+test('crit. 3.3: the view carries the last answer of What\'s next as it is kept, or null', () => {
+  const next = { at: '2026-10-13T22:00:00.000Z', items: [{ id: 'a', why: 'first' }], note: 'n' }
+  assert.equal(boardView(board([task({ id: 'a' })], { next }), NOW, ZONE).next, next)
+  assert.equal(boardView(board([]), NOW, ZONE).next, null)
+})
+
+test('crit. 4.0: today is the daemon\'s day in the board\'s zone, and moves with its clock', () => {
+  // 23:00 UTC on the 13th is 10:00 on the 14th in Sydney.
+  assert.equal(boardView(board([]), NOW, ZONE).today, '2026-10-14')
+  const movedADay = new Date(NOW.getTime() + 24 * 60 * 60 * 1000)
+  assert.equal(boardView(board([]), movedADay, ZONE).today, '2026-10-15')
+  assert.equal(boardView(board([]), NOW, 'UTC').today, '2026-10-13')
+})

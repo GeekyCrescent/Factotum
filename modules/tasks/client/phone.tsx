@@ -1,30 +1,12 @@
 /**
- * The board's pieces that only the phone has (redesign A): the strip that says what is overdue, and
- * the tabs — one per column, with its count — whose end is never cut without saying so: while there
- * are more tabs to the right, a «›» at the edge scrolls to them.
+ * The phone's tabs (redesign A, design D3): one capsule per column, with its count, whose end is never
+ * cut without saying so — while there are more tabs to the right, a «›» at the edge scrolls to them.
+ * Each tab carries `data-tab="<status>"` and the «›» `data-tab-more`: where a flight lands (D1).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import type { Task } from '../types.ts'
 import { Icon } from './icon.tsx'
 import { COLUMNS, type Column } from './model.ts'
-
-/** «2 overdue · Essay draft for 8780 · Open»: opens the oldest. Nothing when nothing is late. */
-export function OverdueStrip({ late, open }: { readonly late: readonly Task[]; readonly open: (id: string) => void }) {
-  const oldest = late[0]
-  if (oldest === undefined) return null
-  return (
-    <button type="button" class="t-strip" onClick={() => open(oldest.id)}>
-      <Icon name="warning" size={16} />
-      <b>{late.length} overdue</b>
-      <span class="t-strip-title">{oldest.title}</span>
-      <span class="t-strip-go">
-        Open
-        <Icon name="caret-right" size={14} />
-      </span>
-    </button>
-  )
-}
 
 /** Slack under which the strip counts as scrolled to its end: sub-pixel widths never meet exactly. */
 const END_SLACK_PX = 2
@@ -64,7 +46,7 @@ export function Tabs({
   }, [measure])
   useEffect(measure, [counts, measure])
 
-  // The chosen tab is always in view, even when it was chosen from elsewhere (the overdue strip).
+  // The chosen tab is always in view, even when it was chosen from elsewhere (the overdue pill).
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab])
@@ -76,6 +58,7 @@ export function Tabs({
           <button
             key={column.status}
             type="button"
+            data-tab={column.status}
             aria-pressed={tab === column.status}
             class={['t-tab', tab === column.status ? 't-tab-on' : '', counts[column.status] === 0 ? 't-tab-empty' : ''].filter((c) => c !== '').join(' ')}
             onClick={() => setTab(column.status)}
@@ -89,6 +72,7 @@ export function Tabs({
           ref={next}
           type="button"
           class="icon-btn t-tabs-next"
+          data-tab-more
           aria-label="More columns"
           onClick={() => strip.current?.scrollBy({ left: strip.current.clientWidth * 0.6, behavior: 'smooth' })}
         >

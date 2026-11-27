@@ -1,0 +1,58 @@
+/*
+ * The phone's swipe row (`swipe-row.tsx`, design D5): the card's face over a background in `--ok`
+ * (right, Done) or `--ask-bg` (left, the snooze), with a check in `--on-ok` that draws itself. Tokens by
+ * name only. No duration here: the spring back and its fade are WAAPI, timed in `motion.ts`.
+ */
+
+/* A vertical move is the page's scroll; a horizontal one is the swipe (crit. 2.3). */
+.t-swipe {
+  position: relative;
+  border-radius: var(--radius-16);
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.t-swipe-under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-16);
+  background: var(--ok);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.t-swipe-under[data-side='left'] {
+  justify-content: flex-end;
+  background: var(--ask-bg);
+}
+
+/* The check is Done's: the left side shows only its colour. */
+.t-swipe-under[data-side='left'] .t-swipe-check {
+  visibility: hidden;
+}
+
+.t-swipe-check {
+  fill: none;
+  stroke: var(--on-ok);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+/* The face lifted while the finger has it. */
+.t-swipe > .t-lift {
+  box-shadow: var(--shadow-lift);
+}
+
+/* On the phone the capture is fixed at the bottom: the notice of Deshacer sits over it. */
+@media (max-width: 899px) {
+  .t-screen {
+    --st-offset: calc(var(--hit) + var(--space-6) + env(safe-area-inset-bottom));
+  }
+}

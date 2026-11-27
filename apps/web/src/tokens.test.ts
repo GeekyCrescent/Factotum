@@ -13,13 +13,13 @@ import { measure, modesOf, PAIRS, ratio } from './contrast.ts'
 const STYLES = join(dirname(fileURLToPath(import.meta.url)), 'styles')
 const tokensCss = () => readFile(join(STYLES, 'tokens.css'), 'utf8')
 
-/** design/direccion-visual.md §Tokens, the seventeen colour tokens. */
+/** design/direccion-visual.md §Tokens, the eighteen colour tokens. */
 const COLOUR_TOKENS = [
   'bg', 'surface', 'surface-2', 'line', 'line-strong', 'text', 'text-2', 'text-3', 'accent',
-  'on-accent', 'accent-text', 'ask', 'ask-bg', 'ok', 'err', 'err-bg', 'scrim',
+  'on-accent', 'accent-text', 'ask', 'ask-bg', 'ok', 'on-ok', 'err', 'err-bg', 'scrim',
 ]
 
-test('all seventeen colour tokens are declared in BOTH blocks, in the one form contrast.ts reads (criterion 1)', async () => {
+test('all eighteen colour tokens are declared in BOTH blocks, in the one form contrast.ts reads (criterion 1)', async () => {
   const css = await tokensCss()
   const at = css.indexOf('@media (prefers-color-scheme: dark)')
   for (const [mode, block] of [['light', css.slice(0, at)], ['dark', css.slice(at)]] as const) {
@@ -36,12 +36,18 @@ test('--dur-press is fixed at 140ms, the middle of the range the direction gives
   assert.match(await tokensCss(), /--dur-press:\s*140ms;/)
 })
 
-test('contrast: ZERO failing pairs, and EXACTLY 32 evaluated — a skipped pair cannot pass (criterion 2)', async () => {
+test('contrast: ZERO failing pairs, and EXACTLY 34 evaluated (crit. 1.2) — a skipped pair cannot pass (criterion 2)', async () => {
   const results = measure(await tokensCss())
   const failing = results.filter((r) => !r.ok).map((r) => `${r.mode} --${r.pair.fg} on --${r.pair.bg}: ${r.ratio.toFixed(2)}`)
-  assert.equal(results.length, 32)
+  assert.equal(results.length, 34)
   assert.equal(results.length, PAIRS.length * 2)
   assert.deepEqual(failing, [])
+})
+
+test('--on-ok on --ok passes 4.5:1 in BOTH modes, the check on the board (crit. 1.2)', async () => {
+  const results = measure(await tokensCss()).filter((r) => r.pair.fg === 'on-ok' && r.pair.bg === 'ok')
+  assert.deepEqual(results.map((r) => r.mode), ['light', 'dark'])
+  for (const r of results) assert.ok(r.ratio >= 4.5, `${r.mode}: ${r.ratio.toFixed(2)}`)
 })
 
 test('contrast FAILS on a colour that is too light (criterion 2, in red)', async () => {

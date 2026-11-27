@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Task } from '../types.ts'
-import { agoOf, anyReading, originSessionOf, readingOf, sourceOf, wroteOf } from './triage-model.ts'
+import { agoOf, anyReading, decisionOf, originSessionOf, readingOf, sourceOf, wroteOf } from './triage-model.ts'
 import type { Where } from './where.ts'
 
 function card(over: Partial<Task> = {}): Task {
@@ -94,4 +94,10 @@ test('agoOf: just now, minutes, hours, days', () => {
   assert.equal(agoOf('2026-10-14T09:00:00.000Z', now), '3 h ago')
   assert.equal(agoOf('2026-10-12T12:00:00.000Z', now), '2 d ago')
   assert.equal(agoOf('not a date', now), '')
+})
+
+test('decisionOf: accept posts `accept` with where to, discard posts `remove` — never a `move` on Triage (crit. 1.11b)', () => {
+  assert.deepEqual(decisionOf('a/b', 'todo'), { path: 'tasks/a%2Fb/accept', body: { to: 'todo' } })
+  assert.deepEqual(decisionOf('x1', 'backlog'), { path: 'tasks/x1/accept', body: { to: 'backlog' } })
+  assert.deepEqual(decisionOf('x1', 'discard'), { path: 'tasks/x1/remove' })
 })

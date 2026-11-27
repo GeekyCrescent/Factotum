@@ -16,7 +16,7 @@ export interface Pair {
   readonly what: string
 }
 
-/** The pairs of design/direccion-visual.md, the same sixteen for each mode. */
+/** The pairs of design/direccion-visual.md, the same seventeen for each mode. */
 export const PAIRS: readonly Pair[] = [
   { fg: 'text', bg: 'bg', min: 4.5, what: 'body' },
   { fg: 'text-2', bg: 'bg', min: 4.5, what: 'secondary' },
@@ -30,6 +30,7 @@ export const PAIRS: readonly Pair[] = [
   { fg: 'text', bg: 'ask-bg', min: 4.5, what: 'body on ask tint' },
   { fg: 'text-2', bg: 'ask-bg', min: 4.5, what: 'secondary on ask tint' },
   { fg: 'ok', bg: 'bg', min: 4.5, what: 'success text' },
+  { fg: 'on-ok', bg: 'ok', min: 4.5, what: 'check on success (tasks board)' },
   { fg: 'err', bg: 'bg', min: 4.5, what: 'error text' },
   { fg: 'err', bg: 'err-bg', min: 4.5, what: 'error on its tint' },
   { fg: 'line-strong', bg: 'surface', min: 3, what: 'input border (1.4.11)' },

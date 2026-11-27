@@ -169,7 +169,7 @@
   font-weight: 500;
 }
 
-.t-subtasks h3,
+.t-subtasks h2,
 .t-notes > span {
   display: flex;
   gap: var(--space-1h);
@@ -284,116 +284,6 @@
   justify-content: space-between;
   gap: var(--space-2);
   font-size: var(--text-caption);
-}
-
-/* --- Closing a cycle ------------------------------------------------------- */
-
-.t-close-sub {
-  margin-top: calc(-1 * var(--space-2));
-  font-size: var(--text-small);
-}
-
-.t-tally {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-size: var(--text-small);
-  color: var(--text-2);
-}
-
-.t-tally span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1h);
-}
-
-.t-tally b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.t-close-lead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-top: var(--space-2h);
-  border-top: 1px solid var(--line);
-}
-
-.t-close-lead p {
-  flex: 1;
-  font-size: var(--text-small);
-  text-wrap: pretty;
-}
-
-.t-close-lead .btn {
-  flex: none;
-  margin-right: calc(-1 * var(--space-2));
-}
-
-.t-close-list {
-  list-style: none;
-  margin: calc(-1 * var(--space-2)) 0 0;
-  padding: 0;
-}
-
-.t-close-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2h);
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--line);
-}
-
-.t-close-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  font-size: var(--text-caption);
-}
-
-.t-close-title {
-  font-size: var(--text-small);
-  font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.t-segment {
-  flex: none;
-  display: inline-flex;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-10);
-  overflow: hidden;
-}
-
-.t-segment button {
-  min-height: var(--hit);
-  padding: 0 var(--space-2h);
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-small);
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.t-segment button + button {
-  border-left: 1px solid var(--line);
-}
-
-.t-segment button[aria-pressed='true'] {
-  background: var(--chip-on);
-  color: var(--text);
-}
-
-/* 36 px only where the board is the desktop one: below 900 px a touch tablet gets the phone's 44. */
-@media (min-width: 900px) {
-  .t-segment button {
-    min-height: 36px;
-    padding: 0 var(--space-3);
-  }
 }
 
 /* On the phone the close's foot is the decision: two big buttons, the note above them. */

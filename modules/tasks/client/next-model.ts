@@ -38,3 +38,18 @@ export function nextStage(status: NextStatus): NextStage {
   if (status.last !== null) return 'answer'
   return status.error === null ? 'never' : 'failed'
 }
+
+/**
+ * Whether the answer read is a new one since the last read (design D7): what makes `<Board>` read the
+ * board again, once. `seen` is `undefined` before the first read, which is where things stand and not
+ * a run that ended; `null` is «read, and no answer yet».
+ */
+export function isNewAnswer(seen: string | null | undefined, at: string | null): boolean {
+  return seen !== undefined && at !== null && at !== seen
+}
+
+/** On opening the sheet: ask by itself only when nothing runs and there is no answer from today (criterion 40). */
+export function shouldAsk(status: NextStatus, timeZone: string, today: string): boolean {
+  if (status.running) return false
+  return status.last === null || !askedAt(status.last.at, timeZone, today).startsWith('Today')
+}

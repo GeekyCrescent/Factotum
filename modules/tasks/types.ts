@@ -67,6 +67,8 @@ export interface Task {
   readonly createdAt: string
   readonly updatedAt: string
   readonly completedAt: string | null
+  /** `YYYY-MM-DD`, the day it comes back. ABSENT when not snoozed: never `null` (crit. 4.8). */
+  readonly snoozedUntil?: string
 }
 
 export interface ClosedCycle {
@@ -93,6 +95,10 @@ export interface BoardView {
   readonly areas: readonly string[]
   readonly labels: readonly string[]
   readonly projects: readonly ProjectRef[]
+  /** `YYYY-MM-DD` by the daemon's clock, in the board's zone (crit. 4.0). */
+  readonly today: string
+  /** The last answer of What's next: the board and Today in one read (crit. 3.3). */
+  readonly next: NextResult | null
 }
 
 export interface CycleSummary {
@@ -103,6 +109,15 @@ export interface CycleSummary {
   readonly canceled: number
   readonly carried: number
 }
+
+/** `GET /activity` (crit. 5.3): only counts. */
+export interface Activity {
+  readonly days: readonly { readonly date: string; readonly done: number }[]
+  readonly streak: number
+}
+
+/** What the close does with an unfinished card (crit. 5.7). */
+export type CloseMove = 'next' | 'backlog' | 'cancel'
 
 export type TaskError =
   | { readonly code: 'invalid'; readonly field: string; readonly reason: string }
@@ -165,11 +180,15 @@ export interface Tasks {
   readonly patch: (id: string, patch: unknown) => Promise<Result<Task>>
   readonly move: (id: string, to: unknown) => Promise<Result<Task>>
   readonly accept: (id: string, to: unknown) => Promise<Result<Task>>
+  /** `{ until: 'YYYY-MM-DD' | null }`: snoozes the card until that day, or wakes it (design D6). */
+  readonly snooze: (id: string, input: unknown) => Promise<Result<Task>>
   readonly remove: (id: string) => Promise<Result<{ readonly id: string }>>
   readonly linkSession: (id: string, link: unknown) => Promise<Result<Task>>
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>
   readonly cycles: () => readonly CycleSummary[]
   readonly cycle: (id: string) => ClosedCycle | undefined
+  /** The completed cards per day and the streak: only counts (crit. 5.3). */
+  readonly activity: () => Activity
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

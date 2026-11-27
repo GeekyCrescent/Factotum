@@ -100,6 +100,7 @@ function routeTable(holder: Holder): RouteTable {
     'POST /tasks/:id': withTasks(async (tasks, req) => answer(await tasks.patch(id(req), req.body))),
     'POST /tasks/:id/move': withTasks(async (tasks, req) => answer(await tasks.move(id(req), req.body))),
     'POST /tasks/:id/accept': withTasks(async (tasks, req) => answer(await tasks.accept(id(req), req.body))),
+    'POST /tasks/:id/snooze': withTasks(async (tasks, req) => answer(await tasks.snooze(id(req), req.body))),
     'POST /tasks/:id/remove': withTasks(async (tasks, req) => answer(await tasks.remove(id(req)))),
     'POST /tasks/:id/sessions': withTasks(async (tasks, req) => answer(await tasks.linkSession(id(req), req.body))),
 
@@ -132,6 +133,8 @@ function routeTable(holder: Holder): RouteTable {
 
     'POST /cycles/close': withTasks(async (tasks, req) => answer(await tasks.closeCycles(req.body), (closed) => ({ closed }))),
     'GET /cycles': withTasks((tasks) => ok({ cycles: tasks.cycles() })),
+    // The Monday review's summary (crit. 5.3): only counts, read by day; never a card.
+    'GET /activity': withTasks((tasks) => ok(tasks.activity())),
     'GET /cycles/:id': withTasks((tasks, req) => {
       if (!CYCLE_ID_PATTERN.test(id(req))) return badCycle()
       const cycle = tasks.cycle(id(req))

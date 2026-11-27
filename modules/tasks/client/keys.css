@@ -1,0 +1,33 @@
+/*
+ * The desk's shortcuts (`use-board-keys.ts`, design D5): the selected card and its title edited in place
+ * (crit. 2.10, 2.11). Tokens by name only; the ring is the shell's focus ring (`base.css`), drawn on the
+ * selection too, so it shows even when the focus is elsewhere (the capture, a column's «+»).
+ */
+
+.t-card.t-selected,
+.t-card.t-selected:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: var(--shadow), 0 0 0 4px var(--ring);
+}
+
+/* The title as a field: the same type and place as the title it replaces. */
+.t-card-title.t-title-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-6);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-title);
+  font-weight: 550;
+  line-height: 22px;
+}
+
+.t-card-title.t-title-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}

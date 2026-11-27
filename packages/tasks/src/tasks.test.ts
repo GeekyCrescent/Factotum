@@ -133,6 +133,23 @@ test('a week later the board asks to close; closing archives and the history lis
   assert.deepEqual(errorOf(await tasks.closeCycles({ from: '2026-W42' })), { code: 'conflict' })
 })
 
+test('crit. 5.3 and 5.7: a close with cancel archives the card as canceled, and activity counts the done of the board and of the closed cycle', async (t) => {
+  const { tasks, clock } = await harness(t)
+  const dropped = ok(await tasks.create({ title: 'dropped', status: 'todo' }))
+  ok(await tasks.move(ok(await tasks.create({ title: 'finished', status: 'todo' })).id, { status: 'done' }))
+  assert.equal(tasks.activity().streak, 1)
+
+  clock.now = new Date(NOW.getTime() + 24 * 60 * 60 * 1000 * 6)
+  ok(await tasks.closeCycles({ from: '2026-W42', moves: { [dropped.id]: 'cancel' } }))
+  ok(await tasks.move(ok(await tasks.create({ title: 'next week', status: 'todo' })).id, { status: 'done' }))
+  assert.deepEqual(tasks.cycle('2026-W42')?.canceled.map((c) => [c.id, c.status, c.completedAt]), [[dropped.id, 'canceled', null]])
+  assert.deepEqual(tasks.cycles().map((c) => [c.canceled, c.carried]), [[1, 0]])
+  const result = tasks.activity()
+  assert.equal(result.days.length, 28)
+  assert.deepEqual(result.days.slice(-7).map((d) => d.done), [1, 0, 0, 0, 0, 0, 1])
+  assert.equal(result.streak, 1)
+})
+
 test('a capture through the facade: triage now, parsed by claude (the fake CLI) afterwards, in <stateDir>/run', async (t) => {
   const { tasks, dir } = await harness(t, { timeZone: ZONE }, undefined, { timers: realTimers, claudeBin: FAKE })
   const created = ok(await tasks.capture({ text: 'comprar pan mañana', projects: [{ host: null, siteId: 'factotum', name: 'Factotum' }] }))
@@ -185,6 +202,18 @@ test('the log of a create carries no title (criterion 41)', async (t) => {
   const { tasks, log } = await harness(t)
   ok(await tasks.create({ title: 'SECRET-TITLE', status: 'backlog', notes: 'SECRET-NOTES' }))
   assert.ok(!log.lines.some((line) => line.includes('SECRET')))
+})
+
+test('snooze: shaped, run on the board, on disk; and the log carries no title, notes nor date (crit. 4.5 and 6.5)', async (t) => {
+  const { tasks, dir, log } = await harness(t)
+  const card = ok(await tasks.create({ title: 'SECRET-TITLE', status: 'todo', notes: 'SECRET-NOTES' }))
+  assert.equal(ok(await tasks.snooze(card.id, { until: '2026-11-03' })).snoozedUntil, '2026-11-03')
+  assert.ok((await readFile(join(dir, BOARD_FILE), 'utf8')).includes('"snoozedUntil":"2026-11-03"'))
+  assert.deepEqual(errorOf(await tasks.snooze(card.id, { until: '2026-10-14' })), { code: 'invalid', field: 'until' })
+  assert.deepEqual(errorOf(await tasks.snooze(card.id, { until: 'soon' })), { code: 'invalid', field: 'until' })
+  assert.deepEqual(errorOf(await tasks.snooze('ghost', { until: null })), { code: 'not-found' })
+  assert.equal('snoozedUntil' in ok(await tasks.snooze(card.id, { until: null })), false)
+  assert.ok(!log.lines.some((line) => line.includes('SECRET') || line.includes('2026-11-03')), log.lines.join('\n'))
 })
 
 // --- what does not start -------------------------------------------------------------------

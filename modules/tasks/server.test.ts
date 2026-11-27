@@ -37,9 +37,8 @@ const VIEW: BoardView = {
   needsClose: false,
   tasks: [CARD],
   triage: 0,
-  areas: [],
-  labels: [],
-  projects: [],
+  areas: [], labels: [], projects: [],
+  today: '2026-10-14', next: null,
 }
 
 const CLOSED: ClosedCycle = { id: '2026-W41', closedAt: 'b', done: [], canceled: [], carried: [] }
@@ -64,12 +63,12 @@ function fakeTasks(calls: Calls, over: Partial<Tasks> = {}): Tasks {
     create: answer('create', { ok: true, value: CARD }),
     patch: answer('patch', { ok: true, value: CARD }),
     move: answer('move', { ok: true, value: CARD }),
-    accept: answer('accept', { ok: true, value: CARD }),
+    accept: answer('accept', { ok: true, value: CARD }), snooze: answer('snooze', { ok: true, value: CARD }),
     remove: async (id) => ({ ok: true, value: { id } }),
     linkSession: answer('linkSession', { ok: true, value: CARD }),
     closeCycles: async () => ({ ok: true, value: [CLOSED] }),
     cycles: () => [{ id: CLOSED.id, range: { start: 'x', end: 'y' }, closedAt: 'b', done: 0, canceled: 0, carried: 0 }],
-    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined),
+    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined), activity: () => ({ days: [], streak: 0 }),
     triage: () => [{ ...CARD, status: 'triage', cycle: null, source: { kind: 'capture', raw: 'card', parse: 'pending' } }],
     capture: answer('capture', { ok: true, value: { ...CARD, status: 'triage', cycle: null } }),
     runNext: () => {

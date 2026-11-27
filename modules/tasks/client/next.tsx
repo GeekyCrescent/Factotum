@@ -6,102 +6,44 @@
  * again», so opening the sheet twice does not spend two runs. The last answer stays until the next one
  * (criterion 40).
  *
- * WHILE CLAUDE THINKS the sheet reads `GET next` every `POLL_MS`, only while the page is visible, and
- * stops when the run is over. A start that finds one already running (`409`) just waits for it.
+ * WHILE CLAUDE THINKS `useNext` (`use-next.ts`, mounted by `<Board>`) reads `GET next` every `POLL_MS`,
+ * and goes on after the sheet is closed. A start that finds one already running (`409`) just waits.
+ *
+ * A NEW ANSWER IS DEALT as a hand of cards (crit. 1.9), once: an `at` already dealt this session
+ * (`deal-model.ts`) is not dealt again, neither by a poll nor by opening the sheet again.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import type { BoardView, NextStatus } from '../types.ts'
-import type { Api } from './contract.ts'
+import { DEALT_SHEET, dealt } from './deal-model.ts'
 import { Icon } from './icon.tsx'
-import { messageOf, statusOf } from './model.ts'
+import { dealCards } from './motion.ts'
 import { askedAt, nextRows, nextStage } from './next-model.ts'
 import { Sheet } from './sheet.tsx'
-import { POLL_MS } from './use-triage.ts'
-
-function useNext(api: Api) {
-  const [status, setStatus] = useState<NextStatus | undefined>(undefined)
-  const [error, setError] = useState<string | undefined>(undefined)
-  /** Between a tap (or the opening) and the answer that says it is running: no blank, no double POST. */
-  const [pending, setPending] = useState(false)
-  const reads = useRef({ started: 0, applied: 0 })
-
-  const reload = useCallback(async (): Promise<NextStatus | undefined> => {
-    const mine = ++reads.current.started
-    try {
-      const next = await api.get<NextStatus>('next')
-      if (mine < reads.current.applied) return next
-      reads.current.applied = mine
-      setStatus(next)
-      setError(undefined)
-      return next
-    } catch (cause) {
-      if (mine >= reads.current.applied) setError(messageOf(cause))
-      return undefined
-    }
-  }, [api])
-
-  const ask = useCallback(async (): Promise<void> => {
-    setPending(true)
-    try {
-      await api.post('next')
-    } catch (cause) {
-      // Already thinking (another tab, a double tap): wait for that run instead.
-      if (statusOf(cause) !== 409) setError(messageOf(cause))
-    }
-    await reload()
-    setPending(false)
-  }, [api, reload])
-
-  const running = status?.running === true
-  useEffect(() => {
-    if (!running) return
-    const tick = (): void => {
-      if (document.visibilityState === 'visible') void reload()
-    }
-    const handle = window.setInterval(tick, POLL_MS)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      window.clearInterval(handle)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [running, reload])
-
-  return { status, error, pending, reload, ask }
-}
+import type { NextState } from './use-next.ts'
 
 export function NextSheet({
-  api,
+  next,
   view,
   today,
   open,
   onClose,
 }: {
-  readonly api: Api
+  /** `useNext` of `<Board>`: its poll goes on after the sheet is closed (design D7). */
+  readonly next: NextState
   readonly view: BoardView
   /** `YYYY-MM-DD` in the board's zone: an answer from another day is asked again. */
   readonly today: string
   readonly open: (id: string) => void
   readonly onClose: () => void
 }) {
-  const next = useNext(api)
-  const { reload, ask } = next
-
-  /** Read where it stands, and ask when there is nothing of today to show. Also what «Try again» runs. */
-  const begin = useCallback(
-    async (alive: () => boolean): Promise<void> => {
-      const first = await reload()
-      if (first === undefined || !alive()) return
-      const fresh = first.last !== null && askedAt(first.last.at, view.timeZone, today).startsWith('Today')
-      if (!first.running && !fresh) await ask()
-    },
-    [reload, ask, view.timeZone, today],
-  )
+  const { begin, ask } = next
+  const start = (alive: () => boolean): Promise<void> => begin(alive, view.timeZone, today)
 
   // Once, on opening. Closing before the first read answers spends no run: `alive` is false by then.
   useEffect(() => {
     let alive = true
-    void begin(() => alive)
+    void start(() => alive)
     return () => {
       alive = false
     }
@@ -117,7 +59,7 @@ export function NextSheet({
       type="button"
       class="btn primary"
       disabled={thinking || (status === undefined && !unread)}
-      onClick={() => void (unread ? begin(() => true) : ask())}
+      onClick={() => void (unread ? start(() => true) : ask())}
     >
       <Icon name="lightbulb" size={18} />
       {unread ? 'Try again' : stage === 'answer' ? 'Ask again' : 'Ask'}
@@ -166,6 +108,15 @@ function Answer({
   readonly open: (id: string) => void
 }) {
   const rows = nextRows(last.items, view.tasks)
+  const list = useRef<HTMLOListElement>(null)
+  // A new answer is dealt once (crit. 1.9): before the first paint, so no card shows before it falls.
+  // Claimed only with cards to deal: an answer with none yet is still dealt when they come.
+  useLayoutEffect(() => {
+    const cards = list.current === null ? [] : Array.from(list.current.children)
+    if (cards.length === 0 || !dealt.claim(DEALT_SHEET, last.at)) return
+    // Decoration: a deal that could not run leaves the cards where they are, nothing to report.
+    dealCards(cards).catch(() => undefined)
+  }, [last.at, rows.length > 0])
   return (
     <>
       <p class="t-next-at dim-3">{askedAt(last.at, view.timeZone, today)}</p>
@@ -173,7 +124,7 @@ function Answer({
       {rows.length === 0 ? (
         <p class="dim-2">Nothing to suggest right now.</p>
       ) : (
-        <ol class="t-next-list">
+        <ol class="t-next-list" ref={list}>
           {rows.map((row) => (
             <li key={row.task.id}>
               <button type="button" class="t-next-row" onClick={() => open(row.task.id)}>

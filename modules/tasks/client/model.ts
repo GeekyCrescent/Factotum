@@ -6,7 +6,8 @@
  * order, and a locale would put `a` before `B`.
  */
 
-import type { CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
+import type { CloseMove, CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
+import { dayNumber, weekdayOf } from './day-model.ts'
 
 export type Column = Exclude<Status, 'triage'>
 
@@ -91,11 +92,6 @@ export function serializeFilter(filter: Filter): string {
 
 // --- What a card shows ----------------------------------------------------------------------
 
-/** `YYYY-MM-DD` of `now` in the board's zone: what a due date is compared with. */
-export function todayIn(timeZone: string, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
-
 export function isOverdue(task: Task, today: string): boolean {
   return task.due !== null && task.due < today && task.status !== 'done' && task.status !== 'canceled'
 }
@@ -127,16 +123,10 @@ export function cycleTitle(id: CycleId, range: CycleRange): string {
 // --- The week at a glance: the header of the board (redesign A) -----------------------------
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const DAY_MS = 86_400_000
-
-/** Days since the epoch of a `YYYY-MM-DD`, read as a calendar date (no zone involved). */
-function dayNumber(date: string): number {
-  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) / DAY_MS
-}
 
 /** «Wed 14». */
 export function dayOf(date: string): string {
-  const weekday = WEEKDAYS[new Date(dayNumber(date) * DAY_MS).getUTCDay()] ?? ''
+  const weekday = WEEKDAYS[weekdayOf(date)] ?? ''
   return `${weekday} ${Number(date.slice(8, 10))}`
 }
 
@@ -169,7 +159,7 @@ export function weekLine(week: Week): string {
   return [week.today, left, ...done].join(' · ')
 }
 
-/** What is late, the oldest first: the one the overdue strip opens. */
+/** What is late, the oldest first: the one the overdue pill opens. */
 export function overdueOf(tasks: readonly Task[], today: string): readonly Task[] {
   return tasks
     .filter((t) => isOverdue(t, today))
@@ -292,9 +282,12 @@ export function neighbours(ids: readonly string[], index: number): { readonly be
   return after === undefined ? {} : { after }
 }
 
-/** Every unfinished card of the closing cycle, `next` unless the owner sent it back (criterion 15). */
-export function closeMoves(ids: readonly string[], back: ReadonlySet<string>): Readonly<Record<string, 'next' | 'backlog'>> {
-  return Object.fromEntries(ids.map((id) => [id, back.has(id) ? 'backlog' : 'next']))
+/** Where an unfinished card goes when its cycle closes: the daemon's `CloseMove`, one type. */
+export type Decision = CloseMove
+
+/** What `cycles/close` is told (crit. 5.6): every decision but `next`, the daemon's default. */
+export function closeMoves(decided: ReadonlyMap<string, Decision>): Readonly<Record<string, Decision>> {
+  return Object.fromEntries([...decided].filter(([, move]) => move !== 'next'))
 }
 
 // --- The sheet: a draft of the card, and the patch of what changed (criterion 10) ------------

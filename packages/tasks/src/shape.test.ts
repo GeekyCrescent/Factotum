@@ -14,6 +14,7 @@ import {
   parseMove,
   parseNewTask,
   parsePatch,
+  parseSnooze,
   type Shaped,
 } from './shape.ts'
 
@@ -153,10 +154,27 @@ test('a close names a well-formed cycle and moves of next or backlog', () => {
   assert.equal(refusedField(parseClose({ from: '2026-W42', moves: { a: 'done' } })), 'moves.a')
 })
 
+test('crit. 5.7: a close also takes cancel, and still nothing that is not a close move', () => {
+  assert.deepEqual(value(parseClose({ from: '2026-W42', moves: { a: 'cancel', b: 'next' } })), {
+    from: '2026-W42',
+    moves: { a: 'cancel', b: 'next' },
+  })
+  assert.equal(refusedField(parseClose({ from: '2026-W42', moves: { a: 'canceled' } })), 'moves.a')
+})
+
 test('a link takes a session id of the uuidv7 shape and a host or null', () => {
   const sessionId = '01920000-0000-7000-8000-000000000000'
   assert.deepEqual(value(parseLink({ host: null, sessionId })), { host: null, sessionId })
   assert.deepEqual(value(parseLink({ host: 'omarchy', sessionId })), { host: 'omarchy', sessionId })
   assert.equal(refusedField(parseLink({ host: null, sessionId: '../x' })), 'sessionId')
   assert.equal(refusedField(parseLink({ sessionId })), 'host')
+})
+
+test('crit. 4.5: a snooze takes a calendar day or null, and nothing else', () => {
+  assert.deepEqual(value(parseSnooze({ until: '2026-10-15' })), { until: '2026-10-15' })
+  assert.deepEqual(value(parseSnooze({ until: null })), { until: null })
+  for (const until of ['2026-02-30', '2026-10-5', 'tomorrow', 20261015]) assert.equal(refusedField(parseSnooze({ until })), 'until', String(until))
+  assert.equal(refusedField(parseSnooze({})), 'until')
+  assert.equal(refusedField(parseSnooze({ until: null, days: 3 })), 'days')
+  assert.equal(refusedField(parseSnooze('2026-10-15')), 'body')
 })

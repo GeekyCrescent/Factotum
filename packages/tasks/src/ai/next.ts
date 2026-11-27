@@ -19,6 +19,7 @@
 
 import type { Logger } from '@factotum/core'
 import type { OpContext } from '../board/ops.ts'
+import { plusDays } from '../cycle.ts'
 import type { BoardStore } from '../board/store.ts'
 import type { Board, NextResult, NextStatus, Priority, Result, Status, Task } from '../types.ts'
 import { escapeXml, todayOf, type Today } from './prompt.ts'
@@ -33,15 +34,10 @@ export const MAX_NOTE_CHARS = 280
 const BACKLOG_SHARE = 20
 /** «Falls due soon»: within this many days of today (design D5). */
 const SOON_DAYS = 7
-const DAY_MS = 24 * 60 * 60 * 1000
 
 const UNFINISHED: readonly Status[] = ['todo', 'in_progress', 'blocked']
 const OUT: readonly Status[] = ['triage', 'done', 'canceled']
 const PRIORITY_NAMES: Readonly<Record<Priority, string | undefined>> = { 0: undefined, 1: 'urgent', 2: 'high', 3: 'medium', 4: 'low' }
-
-function plusDays(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
-}
 
 /** Urgent first and «no priority» last, then the column's own order. */
 function byPriority(a: Task, b: Task): number {
@@ -52,7 +48,9 @@ function byPriority(a: Task, b: Task): number {
 
 /** What claude gets to choose from, in this order, each card once, at most `MAX_NEXT_CANDIDATES`. Pure. */
 export function nextCandidates(board: Board, today: string): readonly Task[] {
-  const live = board.tasks.filter((t) => !OUT.includes(t.status))
+  // A snoozed card is out of sight until its day: it is not proposed either (crit. 4.6).
+  const asleep = (t: Task): boolean => t.snoozedUntil !== undefined && t.snoozedUntil > today
+  const live = board.tasks.filter((t) => !OUT.includes(t.status) && !asleep(t))
   const soon = plusDays(today, SOON_DAYS)
   const groups = [
     live.filter((t) => UNFINISHED.includes(t.status) && t.cycle === board.openCycle),

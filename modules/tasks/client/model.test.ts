@@ -32,7 +32,6 @@ import {
   projectKey,
   reminderFrom,
   serializeFilter,
-  todayIn,
 } from './model.ts'
 
 function card(id: string, over: Partial<Task> = {}): Task {
@@ -115,11 +114,6 @@ test('subtasks show as done/total, and nothing without subtasks (criterion 12)',
   assert.equal(progressOf(card('a')), undefined)
 })
 
-test('today is the calendar day in the board’s zone', () => {
-  assert.equal(todayIn('Australia/Sydney', new Date('2026-10-13T14:00:00Z')), '2026-10-14')
-  assert.equal(todayIn('UTC', new Date('2026-10-13T14:00:00Z')), '2026-10-13')
-})
-
 test('the cycle header: week and days, with the month once or twice', () => {
   assert.equal(cycleTitle('2026-W42', { start: '2026-10-12', end: '2026-10-18' }), 'W42 · 12–18 Oct')
   assert.equal(cycleTitle('2026-W44', { start: '2026-10-26', end: '2026-11-01' }), 'W44 · 26 Oct – 1 Nov')
@@ -179,8 +173,10 @@ test('neighbours: in front of the card at the index, or after the last one, or n
 
 // --- closing a cycle --------------------------------------------------------------------------
 
-test('the close sends every unfinished card, next by default (criterion 15)', () => {
-  assert.deepEqual(closeMoves(['a', 'b', 'c'], new Set(['b'])), { a: 'next', b: 'backlog', c: 'next' })
+test('crit. 5.6: the close sends backlog and cancel and leaves out next, the default', () => {
+  const decided = new Map([['a', 'next'], ['b', 'backlog'], ['c', 'cancel']] as const)
+  assert.deepEqual(closeMoves(decided), { b: 'backlog', c: 'cancel' })
+  assert.deepEqual(closeMoves(new Map()), {})
 })
 
 // --- the sheet: a draft of the card and the patch of what changed (criterion 10) -------------

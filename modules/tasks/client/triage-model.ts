@@ -70,3 +70,15 @@ export function agoOf(iso: string, now: Date): string {
   if (elapsed < DAY_MS) return `${Math.floor(elapsed / HOUR_MS)} h ago`
   return `${Math.floor(elapsed / DAY_MS)} d ago`
 }
+
+/** What the owner decides on a card of Triage: accept it to a column, or discard it. */
+export type Decision = 'todo' | 'backlog' | 'discard'
+
+/**
+ * The request a decision sends — from the list, the board's column or the task view alike. Never a
+ * `move`: the daemon answers `409` to one on a card of Triage (crit. 1.11b).
+ */
+export function decisionOf(id: string, what: Decision): { readonly path: string; readonly body?: { readonly to: 'todo' | 'backlog' } } {
+  const path = `tasks/${encodeURIComponent(id)}`
+  return what === 'discard' ? { path: `${path}/remove` } : { path: `${path}/accept`, body: { to: what } }
+}

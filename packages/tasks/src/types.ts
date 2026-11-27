@@ -75,6 +75,12 @@ export interface Task {
   readonly createdAt: string
   readonly updatedAt: string
   readonly completedAt: string | null
+  /**
+   * `YYYY-MM-DD` in the board's zone: the day the card comes back (design D6). ABSENT when it is not
+   * snoozed — never `null`, never a written `undefined`. A key that is not written is today's format,
+   * and the build before reads it (crit. 4.8).
+   */
+  readonly snoozedUntil?: string
 }
 
 /** A closed cycle keeps COPIES of what was done and canceled in it; nothing is ever pruned (S9). */
@@ -127,6 +133,10 @@ export interface BoardView {
   readonly areas: readonly string[]
   readonly labels: readonly string[]
   readonly projects: readonly ProjectRef[]
+  /** `YYYY-MM-DD` by the daemon's clock, in the board's zone: the client never asks its own (crit. 4.0). */
+  readonly today: string
+  /** The last answer of What's next, as kept: one read paints the board and Today (crit. 3.3). */
+  readonly next: NextResult | null
 }
 
 export interface CycleSummary {
@@ -136,6 +146,16 @@ export interface CycleSummary {
   readonly done: number
   readonly canceled: number
   readonly carried: number
+}
+
+/**
+ * What `GET /activity` answers (design D8; crit. 5.3): ONLY COUNTS, never a title, notes or an id.
+ * `days`: the cards completed on each of the last days, oldest first, ending today in the board's zone.
+ * `streak`: calendar days in a row with at least one, ending today or, with none today, yesterday.
+ */
+export interface Activity {
+  readonly days: readonly { readonly date: string; readonly done: number }[]
+  readonly streak: number
 }
 
 /** A field that failed a limit, and why — what the `400` carries (criterion 10). */
@@ -198,7 +218,8 @@ export interface MoveInput {
   readonly after?: string
 }
 
-export type CloseMove = 'next' | 'backlog'
+/** What the close does with an unfinished card: on to the new cycle, back to the backlog, or canceled (crit. 5.7). */
+export type CloseMove = 'next' | 'backlog' | 'cancel'
 
 export interface CloseInput {
   /** Must be the board's `openCycle`, or the close is a `409` (criterion 17). */
@@ -264,11 +285,15 @@ export interface Tasks {
   readonly patch: (id: string, patch: unknown) => Promise<Result<Task>>
   readonly move: (id: string, to: unknown) => Promise<Result<Task>>
   readonly accept: (id: string, to: unknown) => Promise<Result<Task>>
+  /** `{ until: 'YYYY-MM-DD' | null }`: snoozes the card until that day, or wakes it (design D6). */
+  readonly snooze: (id: string, input: unknown) => Promise<Result<Task>>
   readonly remove: (id: string) => Promise<Result<{ readonly id: string }>>
   readonly linkSession: (id: string, link: unknown) => Promise<Result<Task>>
   readonly closeCycles: (input: unknown) => Promise<Result<readonly ClosedCycle[]>>
   readonly cycles: () => readonly CycleSummary[]
   readonly cycle: (id: string) => ClosedCycle | undefined
+  /** The completed cards per day and the streak: only counts (crit. 5.3). */
+  readonly activity: () => Activity
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

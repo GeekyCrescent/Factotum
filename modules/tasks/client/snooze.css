@@ -1,0 +1,103 @@
+/*
+ * The snooze sheet (`snooze-sheet.tsx`, design D6): two days to tap, then a date field. Tokens by
+ * name only; the sinking card is WAAPI (`motion.ts:sink`), timed there.
+ */
+
+.t-snooze {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.t-snooze-choice {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.t-snooze-pick {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.t-snooze-pick label {
+  grid-column: 1 / -1;
+}
+
+.t-snooze-range {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.t-snooze-pick input[aria-invalid='true'] {
+  border-color: var(--err);
+}
+
+.t-snooze-pick input {
+  min-height: var(--hit);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-10);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+/* «N snoozed» in the bar (`header.tsx`) and its list (`snoozed-sheet.tsx`, crit. 4.2). */
+.t-snoozed-chip {
+  white-space: nowrap;
+}
+
+.t-snoozed {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-4);
+  list-style: none;
+}
+
+.t-snoozed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.t-snoozed-open {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: var(--hit);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  font-size: var(--text-small);
+}
+
+.t-snoozed-title {
+  overflow: hidden;
+  font-size: var(--text-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An Unsnooze that failed, said on its row: the board's notice is behind the scrim. */
+.t-snoozed-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--err);
+  font-size: var(--text-small);
+}
+
+/* «Back» on a card whose day of return has come (crit. 4.3): a word in --ask, no fill, no border (D3). */
+.t-back {
+  color: var(--ask);
+  font-weight: 600;
+}

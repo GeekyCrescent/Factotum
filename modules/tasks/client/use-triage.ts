@@ -8,13 +8,19 @@
  * A DECISION — accept to Todo or Backlog, or discard — posts, reads the list again, puts the focus on
  * the card that took the decided one's place (its own button, never straight onto a decision: a second
  * Enter must not accept a card nobody looked at), and says what it did.
+ *
+ * WITH `animate` (crit. 1.8), an accept flies: the card turns towards its destination while the accept
+ * is sent, hidden from the list until `GET /triage` no longer has it. A discard never flies. The list
+ * the caller passes is the one it paints (with the card in flight left out), so the index of the
+ * decided card, and the focus after it, are the painted ones.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import type { Api } from './contract.ts'
+import { triageCardIn, type AcceptMotion } from './fly-targets.ts'
 import { messageOf } from './model.ts'
-import { anyReading } from './triage-model.ts'
+import { anyReading, decisionOf, type Decision } from './triage-model.ts'
 
 /** As the inbox: often enough to see a card land, rare enough to cost nothing. */
 export const POLL_MS = 2_000
@@ -39,16 +45,20 @@ export function useTriage(api: Api, enabled = true, version?: number) {
   const [error, setError] = useState<string | undefined>(undefined)
   const reads = useRef({ started: 0, applied: 0 })
 
-  const reload = useCallback(async (): Promise<void> => {
+  /** Resolves with whether the read went through (or a newer one did). Never rejects. */
+  const reload = useCallback(async (): Promise<boolean> => {
     const mine = ++reads.current.started
     try {
       const next = await api.get<TriageList>('triage')
-      if (mine < reads.current.applied) return
+      // A newer read was applied already: the list is at least as new as this one.
+      if (mine < reads.current.applied) return true
       reads.current.applied = mine
       setList(next)
       setError(undefined)
+      return true
     } catch (cause) {
       if (mine >= reads.current.applied) setError(messageOf(cause))
+      return false
     }
   }, [api])
 
@@ -84,7 +94,7 @@ export function useTriage(api: Api, enabled = true, version?: number) {
   return { list, error, reload, clearError }
 }
 
-export type Decision = 'todo' | 'backlog' | 'discard'
+export type { Decision }
 
 const DONE_LINE: Readonly<Record<Decision, string>> = {
   todo: 'Moved to Todo.',
@@ -107,6 +117,7 @@ export function useDecide(
   act: (path: string, body?: unknown) => Promise<boolean>,
   tasks: readonly Task[] | undefined,
   fallback?: { readonly current: HTMLElement | null },
+  animate?: AcceptMotion,
 ) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   // The guard reads THIS, not the render's `busy`: two taps before the next render must not post twice.
@@ -120,8 +131,9 @@ export function useDecide(
     if (inFlight.current.has(id)) return
     inFlight.current.add(id)
     setBusy((was) => new Set(was).add(id))
-    const path = `tasks/${encodeURIComponent(id)}/${what === 'discard' ? 'remove' : 'accept'}`
-    const sent = await act(path, what === 'discard' ? undefined : { to: what })
+    const { path, body } = decisionOf(id, what)
+    const card = listRef.current === null ? null : triageCardIn(listRef.current, id)
+    const sent = what !== 'discard' && animate !== undefined && card !== null ? await animate(id, what, card, path, body) : await act(path, body)
     inFlight.current.delete(id)
     setBusy((was) => {
       const next = new Set(was)

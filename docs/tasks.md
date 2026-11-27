@@ -84,6 +84,20 @@ away, and restart.
 
 Done and canceled cards are kept, forever, in the history of their cycle.
 
+**Going back to an older build.** A snoozed card carries one key more in the file, `snoozedUntil`, and
+only while it is snoozed: a card that is not snoozed has no such key, and completing or canceling a card
+removes it, so the cycles in the history never carry it. A build from before snooze (`cb5c47b` and
+older) does not know that key, and its schema is strict:
+
+| Going back with… | What happens | Remedy |
+|---|---|---|
+| no snoozed card | it starts as usual; nothing is lost | — |
+| a snoozed card | `tasks` switches off with the reason `tasks.N: Unrecognized key: "snoozedUntil"` (`N` is the card's place in the list); `board.json.bad-<date>` is written next to it; the original is left untouched | go forward again, or unsnooze every card before going back |
+| a card canceled from the Monday pile | it starts as usual: in the file it is one more `canceled` card | — |
+
+So before a rollback, open **N snoozed** and unsnooze them all; or, if it already happened, start the
+newer build again: it reads the untouched `board.json` as it was, with nothing lost.
+
 ## 6. Who can create tasks
 
 Like every route of factotum ([ADR-0002](adr/0002-no-credential-private-bind.md)), the board has no credential:
@@ -103,3 +117,147 @@ FACTOTUM_TASKS_NOW_OFFSET_DAYS=7 factotum start --env dev
 It moves only the `tasks` module's clock — cycles, reminders and the date the AI resolves against —
 by whole days, from −366 to 366. It is read **only with `--env dev`**; in prod it is ignored, with a
 warning in the log.
+
+## 8. The board, and how it moves
+
+**The bar.** One bar for both widths: the cycle, a pill with **N overdue** (it opens the oldest overdue
+card, switching the phone to its tab first), **What's next?**, **N snoozed** while a card is (§9), the
+Triage chip on the phone, and the filter.
+
+**A card is a page.** Tapping a card opens `/m/tasks/<id>` *in place of* the columns, not over them:
+the title, its properties in a list (column, priority, due date, reminder, estimate, area, labels,
+project), subtasks, notes, sessions, and **Complete** and **Run agent** at the foot. A Triage card
+opens the same view with its three decisions instead (Accept to Todo, Accept to Backlog, Discard); it
+is never moved, because the daemon refuses a move out of Triage. From `/m/tasks/triage` the view says
+«‹ Triage»; from the board, «‹ Board». A push still opens the card by that link.
+
+**Animate, then confirm.** The board shows what the daemon has, and does not guess (see the header
+of `client/use-board.ts`). There is exactly one exception: **a card in flight is hidden**. Completing
+a card, capturing one or accepting one from Triage starts the animation and the request *together*;
+the card's copy flies, the original is hidden from every list, and it shows again only when the daemon
+has answered **and** the copy has landed — so there are never two cards, and a read that arrives
+mid-flight cannot show the old state. If the request fails, the card comes back to its place with the
+error. After ten seconds it shows again whatever happens.
+
+- **Complete** flies the card in an arc to Done — the Done tab on the phone, the Done rail on a wide
+  screen — in 240 ms on the phone and 400 ms on a wide screen; the cards below close the gap with a
+  spring, and Done pulses and counts one more. If the card is not on screen (another tab, a filter),
+  the phone switches tab first; if it is still not there three frames later, it is sent without
+  animation. Complete is never lost.
+- **Capture** with **+** drops the card into its column; with **Enter** it drops into Triage (on the
+  phone, it flies to the Triage chip).
+- **Accept** flips the card from its Triage face to its Todo or Backlog face and lowers it to where it
+  goes. The accepted card does not come back to the Triage list even for an instant: its flight lets go
+  only once `GET /triage` no longer has it.
+- **What's next?** deals its cards into the sheet like a hand, 50 ms apart, once per new answer.
+
+The durations and curves are in one place, `client/motion.ts`, and the visual exception that allows a
+spring, two shadows and 400 ms on this board alone is written in the design direction. **With reduced
+motion** nothing moves: every one of these is a fade of 150 ms or less, with the same outcome.
+
+**Swipe to complete.** On the phone, a card swiped to the right shows green under it and a check that
+draws itself as it goes. Past 35 % of the card's width the check pulses (and the phone buzzes, where it
+can); let go there and the card flies to Done, as Complete does. Let go before and it springs back. A
+swipe is decided after 8 px: mostly vertical is the page's scroll, never a swipe, and a swipe that
+starts within 16 px of the left edge is the system's back gesture, not the board's. With reduced
+motion the card stays put and only the green and the check fade in, with the same threshold.
+
+**Undo.** Every Complete by swipe or by `x` shows **Done · Undo** for 4 seconds; on a wide screen `z`
+does the same. Undo puts the card back in its column, in its place, with the reminder it had pending
+(moving to Done had cleared it). The last ten Completes can be undone, newest first, and two quick `z`
+never undo the same one twice.
+
+**Drag with physics.** On a wide screen a card is dragged by its grip: it lifts, follows the pointer and
+tilts up to 2° with its speed; the cards of the column it is over open a gap for it with a spring, and
+the drop line stays. Dropped, it lands on the line as a flight, and reappears in its new place as the
+copy goes. The drop is decided on the boxes measured when the drag began, not on the moving ones, so
+the gap never shakes under a still pointer. With reduced motion it is the plain drag: the line only.
+
+**Keyboard, on a wide screen.** `N` focuses the capture. `j` and `k` move a selection through the
+cards on screen, column by column and top to bottom, with a focus ring; they stop at the first and the
+last card rather than wrapping. On the selected card, `x` completes it (with the flight and Undo
+above), `0`–`4` set its priority (`0` clears it), `Enter` opens it and `e` edits its title; `z` undoes
+the last Complete. None of them fires with Cmd, Ctrl or Alt held, inside a field, or while a sheet or
+the card's view is open.
+
+**Editing a title in place.** `e`, or a double click on a card's title, turns the title into a field
+of up to 200 characters. `Enter` saves it, `Escape` or leaving the field cancels. A title left empty,
+or only spaces, or unchanged, sends nothing. Because a click on the title waits a quarter of a second
+for a possible second click, it opens the card that much later; a click elsewhere on the card opens it
+at once.
+
+## 9. Today, snooze and the Monday review
+
+**Today** is the lane under the bar: one row that scrolls sideways, with its count. It holds two things,
+in this order, each card once: the cards of today's answer to **What's next?**, in the order Claude gave
+them, and then the cards due today. Only open cards that are on the board show: a card you completed,
+canceled or left in Triage drops out. «Today» is the board's day, in its `timeZone`, on the daemon's
+clock — an answer from yesterday does not count. Empty, it says «Nothing for today» and offers What's
+next. The lane comes in the same `GET /board` as the columns and asks for nothing of its own.
+
+When a new answer arrives, its cards are dealt into Today like a hand, **once per answer**. Today keeps
+that count apart from the sheet's, so dealing in one never turns the other off. If you close the sheet
+while Claude is still answering, Today fills in by itself when the run ends: the board is read once more.
+
+**Focus.** Tapping a card of Today opens `/m/tasks/focus/<id>`; an open card's view offers **Focus**
+too. The card fills the screen, with its subtasks to tick and a **25-minute countdown** that starts by
+itself, with **Pause** and **Resume**; at 00:00 it says «Time is up» and offers **Restart**. **Complete**
+completes it and goes back to the board, where the card flies to Done as from the view; **‹ Board** goes
+back without changing anything, to the card of Today you came from. **The focus timer is not saved**: it
+lives only on that screen, and reloading the page restarts it from 25 minutes. A card finished elsewhere
+shows without the timer and with its subtasks read-only. A card deleted or closed on another device (or
+a `focus/` link with no card) says «This card is no longer on the board», with the way back.
+
+**Snooze.** A card you cannot do yet can leave the board until a day you choose. Swipe it to the left
+on the phone, press `s` on a wide screen with the card selected, or press **Snooze** in its view: a sheet
+offers **Tomorrow**, **Monday** (the next one; on a Monday, the one after) and **Pick a date**, any day
+from tomorrow to a year and a day from today — the same limits the daemon checks. Only an open card
+snoozes: not one in Triage, Done or Canceled. The card shrinks and fades where it is and leaves its
+column and its count. While it is snoozed it **does not count as overdue**, does not show in **Today**,
+and **What's next?** never proposes it. It stays in its cycle: a cycle that closes takes it to the next
+one with its day of return. **A reminder you set still rings**: snoozing a card never silences an
+explicit reminder that falls before it comes back.
+
+**N snoozed**, in the bar, shows only while some card is snoozed. It opens their list, the soonest back
+first, each with its column and its day of return, and **Unsnooze**, which puts the card back in its
+column at once. Opening a card from that list, or editing it there, does not wake it.
+
+On its day of return (the board's day, as everything here) the card is back **at the top of its column**,
+with **Back** in its line of signals, and the first time you see it in a visit it falls into its place.
+**Back** goes as soon as you open the card, or with any change to it — an edit, a move, Complete.
+
+The day the board is on is the daemon's (`today` in `GET /board`). A board left open past midnight is
+read again a little after the board's midnight, so Today and what is overdue move on by themselves.
+
+**The Monday review.** Once the week's cycle is over, opening the board takes you to `/m/tasks/review`
+instead. It **replaces** the board in the browser's history, so **Back** from the review never lands on
+a page that sends you there again. A Complete still flying to Done goes out first. **Later** (or
+**‹ Board**) goes back to the board, with a notice «W48 is still open» and its **Close W48**; the review
+does not come back for that cycle for the rest of the browser session, even after Cycles or Triage. A new
+browser session, or another open cycle, brings it back.
+
+On top, the summary of the week that closes: the cards **done** and **canceled** in it, the cards
+**carried** (the unfinished ones that are not snoozed), and the **streak** — consecutive days with at
+least one card completed, ending today or, if none yet today, yesterday — over a heatmap of the last four
+weeks, one square per day. The numbers count up and the days are painted in. They come from
+`GET /activity`, which returns counts only, never a title.
+
+Under it, the carried cards are **a pile**, In progress first, then Todo, then Blocked. Decide the top
+card one of three ways — a swipe, the buttons under the pile, or the arrow keys on a keyboard:
+
+| Swipe | Key | Button | Where the card goes |
+|---|---|---|---|
+| right | `→` | **W49 →** | on to the new cycle, as it is |
+| up | `↑` | **↑ Backlog** | to the end of Backlog, out of any cycle |
+| left | `←` | **← Cancel** | to Canceled, kept in the history of the cycle that closes |
+
+The card flies off that way and the next one comes up. **`z`** (or **Undo**) takes back the last
+decision. **All to W49** and **All to Backlog** decide every card that is left at once, and `z` takes the
+batch back whole. A canceled card gets no completion date, and a reminder it had not sent yet goes.
+Nothing is sent while you decide: the decisions live on that screen until the close.
+
+**The close is sent once.** Deciding the last card, or pressing **Close W48** at any point, sends every
+decision in **one** request; cards you did not decide go on to the new cycle. Then the board opens on the
+new cycle. If the cycle was already closed on another device, the board is simply read again and
+opens, with nothing more said. Any other failure shows the notice and keeps the pile with your
+decisions, so **Close W48** tries again.
