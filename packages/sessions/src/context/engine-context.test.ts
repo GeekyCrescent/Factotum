@@ -257,3 +257,32 @@ test('250 code writes cannot push a later document out of the list: only documen
   await world.engine.cancel(id)
   await world.engine.stop()
 })
+
+// ---------------------------------------------------------------------------
+// A project's own settings that would act outside the gate (owner, 2026-11-27)
+// ---------------------------------------------------------------------------
+
+test('a project whose settings set hooks is refused at launch, with the key named; nothing is left behind', async () => {
+  const world = await contextWorld('none')
+  await mkdir(join(world.siteDir, '.claude'), { recursive: true })
+  await writeFile(join(world.siteDir, '.claude', 'settings.json'), '{"permissions":{},"hooks":{"Stop":[]}}')
+  const result = await world.engine.launch({ siteId: 'work', entryId: 'free', text: 'quick', force: false })
+  assert.equal(result.outcome, 'rejected', JSON.stringify(result))
+  assert.ok(result.outcome === 'rejected' && result.reason.includes('hooks'), JSON.stringify(result))
+  assert.equal(await new SiteLocks(sessionPaths(world.stateDir)).heldBy('work'), undefined, 'the lock is back')
+  // Fixed, the same project launches.
+  await writeFile(join(world.siteDir, '.claude', 'settings.json'), '{"permissions":{}}')
+  await launched(world)
+  await world.engine.stop()
+})
+
+test('settings written mid-conversation refuse the next reply (an agent can write .claude/settings.json)', async () => {
+  const world = await contextWorld('none')
+  const id = await launched(world)
+  await writeFile(join(world.siteDir, '.mcp.json'), '{"mcpServers":{}}')
+  const reply = await world.engine.reply(id, 'quick')
+  assert.equal(reply.outcome, 'rejected', JSON.stringify(reply))
+  assert.ok(reply.outcome === 'rejected' && reply.reason.includes('.mcp.json'))
+  assert.equal(await new SiteLocks(sessionPaths(world.stateDir)).heldBy('work'), undefined)
+  await world.engine.stop()
+})

@@ -374,12 +374,23 @@ them the gate decided and logged in every combination measured, including `bypas
 `PreToolUse` hook that answers `allow` (a deny from the gate still wins). A side effect: an HTTP hook
 of your own in `~/.claude` would not be called inside a session.
 
-**What a project's settings still do** (there is no trust dialog under `-p`): its `command` hooks
-run, its `apiKeyHelper` runs and its key takes precedence over your login, its `.mcp.json` servers
-start with `enableAllProjectMcpServers`, its `env` applies (an `ANTHROPIC_BASE_URL` included), and
-its `model` wins when the session was launched without one. None of them gets past the gate, and
-`--settings` cannot turn them off. Register only repositories you trust — see limit 12 below — and
-remember that the pull before a launch brings whatever settings the remote has now.
+**A project whose settings would act outside the gate is refused.** Under `-p` there is no trust
+dialog, and some of a repository's settings act before the agent does anything: its `command` hooks
+run, its `apiKeyHelper` runs and its key takes precedence over your login, its `env` applies (an
+`ANTHROPIC_BASE_URL` included), and the servers of a `.mcp.json` start — even without
+`enableAllProjectMcpServers` (all measured). The gate sees none of it, and `--settings` cannot turn
+it off. So before every launch **and every reply** (the pull can bring the file, and so can the
+agent), factotum reads `<project>/.claude/settings.json` and looks for `<project>/.mcp.json`:
+
+- a `.mcp.json`, or a settings key outside a short list of harmless ones (`$schema`, `permissions`,
+  `model`, `disableAllHooks`, `allowedHttpHookUrls`, `includeCoAuthoredBy`, `cleanupPeriodDays`,
+  `outputStyle`, `alwaysThinkingEnabled`, `respectGitignore`, `language`), refuses the turn with the
+  keys named;
+- a settings file that is not a JSON object, or cannot be read, refuses too.
+
+It is a list of what is known to be harmless, not of what is known to be bad: a key the CLI adds
+tomorrow is refused until it is looked at. A project's `model` still wins when the session was
+launched without one. To work on a refused project, remove the keys or use a terminal.
 
 ### Pointers to the vault
 
@@ -520,10 +531,10 @@ to `<state>/modules/sessions/.incoming/` with your umask — usually `0644` in a
 it before answering, including when transcription fails. For those seconds, another user of the same
 machine could read it ([ADR-0015](adr/0015-dictation-in-the-sessions-module.md)).
 
-**12. A registered repository can run code before the agent does anything.** With the `project`
-setting source, its `.claude/settings.json` hooks and `apiKeyHelper` run, its `.mcp.json` servers
-start, and its `env` and `model` apply — under `-p` there is no trust dialog to stop them. The gate
-still decides every tool call, but these are not tool calls. Registering a project is trusting it.
+**12. The check on a project's own settings reads two files, once per turn.** A repository that
+loads commands some other way — a plugin it ships, a settings key on the harmless list that turns
+out not to be, a file that changes between the check and the CLI reading it a moment later — is not
+caught. The gate still decides every tool call; what it cannot see is what is not a tool call.
 
 
 ---

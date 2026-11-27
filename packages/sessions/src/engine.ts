@@ -14,6 +14,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
+import { checkProjectSettings } from './context/project-settings.ts'
 import { createHubContext } from './context/session-context.ts'
 import { decideStop, isDocumentPath, listedDocuments, parseStopPayload } from './context/stop-check.ts'
 import { createTurnWrites } from './context/turn-writes.ts'
@@ -180,6 +181,23 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   })
   // What each session wrote in its current turn, for the Stop check (spec 2026-11-27, D5). In memory.
   const turnWrites = createTurnWrites()
+
+  /**
+   * A project whose own settings would act outside the gate — hooks, an apiKeyHelper, env, a .mcp.json —
+   * is refused (owner's decision, 2026-11-27; `context/project-settings.ts`). Checked on EVERY turn: the
+   * pull before a launch can bring the file, and so can the agent itself, writing inside its project.
+   */
+  const projectSettingsFs = {
+    readFile: (path: string) => readFile(path, 'utf8'),
+    exists: (path: string) => lstat(path).then(
+      () => true,
+      (error: unknown) => (error as { code?: unknown } | null)?.code !== 'ENOENT',
+    ),
+  }
+  async function projectRefusal(site: Site): Promise<string | undefined> {
+    const verdict = await checkProjectSettings(site.path, projectSettingsFs)
+    return verdict.kind === 'refused' ? verdict.reason : undefined
+  }
 
   /**
    * How a launch or a reply in this project asks for its lock (spec 2026-10-03, D4). A THUNK, read
@@ -649,6 +667,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         notes = checked.notes
       }
 
+      const refusal = await projectRefusal(site)
+      if (refusal !== undefined) return { outcome: 'rejected', reason: refusal }
       const files = await writeSessionFiles(sessionId, site, false)
       // A fresh id is never a deleted one; said rather than asserted with a cast.
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
@@ -749,6 +769,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A DELETE THAT RAN SINCE THE CHECKS ABOVE: the tombstone refuses the directory and the
       // missing meta refuses the patch. Either way this is `rejected`, and the `finally` gives the
       // lock back — nothing is made again (criterion 33).
+      const refusal = await projectRefusal(site)
+      if (refusal !== undefined) return { outcome: 'rejected', reason: refusal }
       const files = await writeSessionFiles(id, site, true)
       if (files === undefined) return { outcome: 'rejected', reason: DELETED }
       finalized.delete(id)
