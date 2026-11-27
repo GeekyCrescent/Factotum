@@ -9,7 +9,7 @@
  */
 
 import { useState } from 'preact/hooks'
-import { dayOf } from './model.ts'
+import { dayOf, shortDay } from './model.ts'
 import { Sheet } from './sheet.tsx'
 import { pickable, snoozeOptions } from './snooze-model.ts'
 
@@ -19,6 +19,7 @@ export function SnoozeSheet({
   busy = false,
   onPick,
   onClose,
+  focusBack,
 }: {
   /** The card's title, as the sheet's crumb. */
   readonly title: string
@@ -27,15 +28,20 @@ export function SnoozeSheet({
   readonly busy?: boolean
   readonly onPick: (until: string) => void
   readonly onClose: () => void
+  /** Where the focus goes on close when the card it came from is gone (`sheet.tsx`). */
+  readonly focusBack?: () => HTMLElement | null | false
 }) {
   const options = snoozeOptions(today)
   const [date, setDate] = useState('')
+  // Said before a wrong date is typed, not after: the field's own range, in words.
+  const range = `Tomorrow to ${shortDay(options.max)} ${options.max.slice(0, 4)}`
+  const wrong = date !== '' && !pickable(date, options)
   const choices = [
     { label: 'Tomorrow', until: options.tomorrow },
     { label: 'Monday', until: options.monday },
   ]
   return (
-    <Sheet id="t-snooze-title" title={`Snooze «${title}»`} crumb onClose={onClose}>
+    <Sheet id="t-snooze-title" title={`Snooze «${title}»`} crumb onClose={onClose} {...(focusBack === undefined ? {} : { focusBack })}>
       <div class="t-snooze">
         {choices.map((choice) => (
           <button key={choice.label} type="button" class="btn t-snooze-choice" disabled={busy} onClick={() => onPick(choice.until)}>
@@ -57,11 +63,16 @@ export function SnoozeSheet({
             min={options.min}
             max={options.max}
             value={date}
+            aria-describedby="t-snooze-range"
+            aria-invalid={wrong}
             onInput={(event) => setDate((event.currentTarget as HTMLInputElement).value)}
           />
           <button type="submit" class="btn primary" disabled={busy || !pickable(date, options)}>
             Snooze
           </button>
+          <p id="t-snooze-range" class="t-snooze-range">
+            {wrong ? `Not a day it takes. ${range}.` : range}
+          </p>
         </form>
       </div>
     </Sheet>

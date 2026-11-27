@@ -51,6 +51,16 @@ test('crit. 4.5: a card in Triage, Done or Canceled cannot be snoozed: conflict'
   }
 })
 
+test('crit. 4.5: null on an open card without the key is a no-op: the same board, nothing changed', () => {
+  const cards = [todo('a', 'V'), todo('b', 'W', { status: 'in_progress' })]
+  const b = board(cards)
+  for (const card of cards) {
+    const changed = ok(snoozeTask(b, card.id, null, ctx()))
+    assert.equal(changed.board, b, card.id)
+    assert.equal(changed.task, card, card.id)
+  }
+})
+
 test('crit. 4.5: today, a day already gone and today + 367 are invalid, on the field until', () => {
   const b = board([todo('a', 'V')])
   for (const until of [TODAY, '2026-10-01', TOO_FAR]) {

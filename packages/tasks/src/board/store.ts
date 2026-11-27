@@ -144,7 +144,8 @@ export async function openBoardStore(input: OpenInput): Promise<Opened> {
         input.log.error(`a change to the board failed before writing: ${error instanceof Error ? error.message : 'unknown'}`)
         return { ok: false, error: { code: 'module-error', reason: 'the change could not be applied' } }
       }
-      if (!result.ok) return result
+      // The same board (a no-op, such as waking a card that is not asleep): nothing to write.
+      if (!result.ok || result.value.board === board) return result
       try {
         await writeAtomically(file, result.value.board)
       } catch (error) {

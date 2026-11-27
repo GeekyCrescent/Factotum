@@ -80,7 +80,7 @@ export function BoardHeader({
         </button>
       )}
       {snoozed > 0 ? (
-        <button type="button" class="btn sm quiet t-snoozed-chip" onClick={onSnoozed}>
+        <button type="button" class="btn sm quiet t-snoozed-chip" aria-haspopup="dialog" onClick={onSnoozed}>
           <span class="num">{snoozed}</span> snoozed
         </button>
       ) : null}

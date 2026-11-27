@@ -4,16 +4,16 @@
  * back to Backlog. By default nothing is lost: every card goes on. «All to Backlog» flips every row at
  * once, and flips them back.
  *
- * Done and canceled cards are not listed: they stay in the history of the closed cycle.
+ * Done and canceled cards are not listed: they stay in the history of the closed cycle. Nor are the
+ * snoozed ones (crit. 4.7): with no instruction, they go on, with their day of return.
  */
 
 import { useState } from 'preact/hooks'
-import type { BoardView, Task } from '../types.ts'
+import type { BoardView } from '../types.ts'
 import { StatusGlyph } from './glyphs.tsx'
 import { closeMoves, isOverdue, rangeLabel, shortDay } from './model.ts'
 import { Sheet } from './sheet.tsx'
-
-const UNFINISHED: readonly Task['status'][] = ['in_progress', 'todo', 'blocked']
+import { closeUnfinished } from './snooze-model.ts'
 
 export function CloseCycle({
   view,
@@ -32,8 +32,9 @@ export function CloseCycle({
   const [back, setBack] = useState<ReadonlySet<string>>(new Set())
   const [sending, setSending] = useState(false)
   const inCycle = view.tasks.filter((task) => task.cycle === view.openCycle)
-  // In progress first: what was being worked on is the first thing to decide about.
-  const unfinished = UNFINISHED.flatMap((status) => inCycle.filter((task) => task.status === status))
+  // In progress first: what was being worked on is the first thing to decide about. A snoozed card is
+  // not listed: the daemon carries it on with its day of return (crit. 4.7).
+  const unfinished = closeUnfinished(view.tasks, view.openCycle, today)
   const done = inCycle.filter((task) => task.status === 'done').length
   const canceled = inCycle.filter((task) => task.status === 'canceled').length
   const from = view.openCycle.slice(5)

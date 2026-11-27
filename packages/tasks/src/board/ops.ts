@@ -291,7 +291,10 @@ export function moveTask(board: Board, id: string, to: MoveInput, ctx: OpContext
 export function snoozeTask(board: Board, id: string, until: string | null, ctx: OpContext): Result<Changed> {
   const card = board.tasks.find((t) => t.id === id)
   if (card === undefined) return notFound(id)
+  // Triage, Done and Canceled answer 409 to any snooze, waking included (crit. 4.5).
   if (NOT_SNOOZABLE.includes(card.status)) return fail({ code: 'conflict', reason: `a card in ${card.status} cannot be snoozed` })
+  // Waking an open card that is not asleep changes nothing: the same board, so the store writes nothing.
+  if (until === null && card.snoozedUntil === undefined) return { ok: true, value: { board, task: card } }
   const at = ctx.now.toISOString()
   if (until === null) {
     const next: Task = { ...awake(card), updatedAt: at }
@@ -362,7 +365,8 @@ export function closeCycles(board: Board, input: CloseInput, ctx: OpContext): Re
     .filter((t) => t.status !== 'done' && t.status !== 'canceled')
     .map((t) => (UNFINISHED.includes(t.status) && !goesBack(t) ? { ...t, cycle: current, updatedAt: at } : t))
   for (const card of unfinished.filter(goesBack)) {
-    const back: Task = { ...card, status: 'backlog', cycle: null, updatedAt: at }
+    // A move like any other: the key goes (crit. 4.7 keeps it only for the cards that go on).
+    const back: Task = { ...awake(card), status: 'backlog', cycle: null, updatedAt: at }
     tasks = place(tasks, back, endOf(tasks, 'backlog', card.id))
   }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { backToDrop, isBack, isSnoozed, MAX_SNOOZE_DAYS, pickable, plusDays, snoozedOf, snoozeOptions, visible, wakesOnOpen } from './snooze-model.ts'
+import { backToDrop, closeUnfinished, focusAfterWake, isBack, keepBack, isSnoozed, MAX_SNOOZE_DAYS, pickable, plusDays, snoozedOf, snoozeOptions, visible, wakesOnOpen } from './snooze-model.ts'
 
 const TODAY = '2026-11-27' // a Friday
 
@@ -98,4 +98,35 @@ test('crit. 4.3: a card that is back drops in the first time it is drawn in this
   assert.deepEqual(backToDrop(tasks, TODAY, new Set()), ['c', 'd'])
   assert.deepEqual(backToDrop(tasks, TODAY, new Set(['c'])), ['d'], 'one already dropped in')
   assert.deepEqual(backToDrop([awake, later], TODAY, new Set()), [])
+})
+
+test('crit. 4.3: a card that is no longer back leaves `seen`, so coming back again in the visit drops it again', () => {
+  const seen = new Set(['c', 'd'])
+  const woken: Card = { id: 'c' }
+  assert.deepEqual([...keepBack([woken, backBefore], TODAY, seen)], ['d'], 'c was woken: it can fall in again')
+  assert.equal(keepBack([backToday, backBefore], TODAY, seen), seen, 'nothing left: the same set, no new render')
+  assert.deepEqual(backToDrop([backToday], TODAY, keepBack([woken], TODAY, seen)), ['c'])
+})
+
+test('crit. 4.7: the close lists the unfinished cards of its cycle, In progress first, and no snoozed card', () => {
+  const W = '2026-W47'
+  const card = (id: string, status: string, over: Partial<{ cycle: string | null; snoozedUntil: string }> = {}) => ({ id, status, cycle: W, ...over })
+  const tasks = [
+    card('t', 'todo'),
+    card('asleep', 'todo', { snoozedUntil: '2026-11-28' }),
+    card('p', 'in_progress'),
+    card('b', 'blocked'),
+    card('back', 'blocked', { snoozedUntil: TODAY }),
+    card('d', 'done'),
+    card('old', 'todo', { cycle: '2026-W46' }),
+    card('bl', 'backlog', { cycle: null }),
+  ]
+  assert.deepEqual(closeUnfinished(tasks, W, TODAY).map((t) => t.id), ['p', 't', 'b', 'back'], 'a card that is back is listed')
+})
+
+test('crit. 4.2: after an Unsnooze the focus goes to the next row, or the one before at the end; none left, the title', () => {
+  assert.equal(focusAfterWake(['a', 'b', 'c'], 'b', ['a', 'c']), 'c')
+  assert.equal(focusAfterWake(['a', 'b', 'c'], 'c', ['a', 'b']), 'b', 'the last row: the one before it')
+  assert.equal(focusAfterWake(['a'], 'a', []), undefined)
+  assert.equal(focusAfterWake(['a', 'b'], 'a', ['a', 'b']), undefined, 'still there: nothing to move')
 })

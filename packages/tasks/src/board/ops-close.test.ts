@@ -56,3 +56,11 @@ test('crit. 4.7 and 4.8: the closed cycle archives no snoozed card, and the awak
   assert.equal(archived.some((t) => 'snoozedUntil' in t), false)
   assert.equal('snoozedUntil' in find(after.tasks, 'awake'), false)
 })
+
+test('crit. 4.7: a snoozed card the close sends to Backlog loses the key, like any other move; the rest keep it', () => {
+  const { board: after } = ok(closeCycles(cycleBoard(), { from: OPEN, moves: { asleep: 'backlog' } }, ctx()))
+  const back = find(after.tasks, 'asleep')
+  assert.equal(back.status, 'backlog')
+  assert.equal('snoozedUntil' in back, false)
+  assert.equal(find(after.tasks, 'blocked-asleep').snoozedUntil, RETURN)
+})

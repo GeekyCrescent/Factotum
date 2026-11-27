@@ -27,6 +27,16 @@
   grid-column: 1 / -1;
 }
 
+.t-snooze-range {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.t-snooze-pick input[aria-invalid='true'] {
+  border-color: var(--err);
+}
+
 .t-snooze-pick input {
   min-height: var(--hit);
   padding: var(--space-2) var(--space-3);
@@ -52,6 +62,7 @@
 
 .t-snoozed-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -75,6 +86,14 @@
   font-size: var(--text-body);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* An Unsnooze that failed, said on its row: the board's notice is behind the scrim. */
+.t-snoozed-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--err);
+  font-size: var(--text-small);
 }
 
 /* «Back» on a card whose day of return has come (crit. 4.3): a word in --ask, no fill, no border (D3). */

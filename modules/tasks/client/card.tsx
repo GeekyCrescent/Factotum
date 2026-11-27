@@ -127,7 +127,7 @@ export const Card = memo(function Card({
       )}
       <span class="t-card-meta">
         {/* Back from a snooze (crit. 4.3): it falls in once (`use-back-drop.ts`), and opening it clears the mark. */}
-        {isBack(task, today) ? <span class="t-back">Back</span> : null}
+        {isBack(task, today) ? <span class="t-back">Back<span class="sr-only"> from snooze</span></span> : null}
         <PriorityGlyph priority={task.priority} labelled />
         {task.due === null ? null : (
           <span class={dueClass}>

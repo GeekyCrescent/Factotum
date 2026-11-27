@@ -14,16 +14,17 @@
  * the card flies to Done from there (`after`). A capture lands from the field (`land-capture.ts`, 1.7);
  * a card accepted from the Triage column turns towards its column (1.8).
  * SNOOZED CARDS (D6) are taken out FIRST (`visible`): columns, their counts, overdue and the order of
- * `j`/`k` never see them, and Today leaves them out itself. The sheet is `use-snooze.ts`'s (crit. 4.1);
- * «N snoozed» in the bar opens their list (`snoozed-sheet.tsx`), and a card back falls in once (`use-back-drop.ts`).
+ * `j`/`k` never see them, and Today leaves them out itself — once per read (`board-snooze.tsx`, which also
+ * draws the snooze sheet and the «N snoozed» list). A card back falls in once (`use-back-drop.ts`).
  *
  * «CLOSE W42» opens by itself while a close is pending (criterion 15). «Later» hides it for this visit
  * only, and leaves a notice: it comes back next time the board opens (criterion 17).
  */
 
-import { useCallback, useRef, useState } from 'preact/hooks'
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks'
 import type { Task } from '../types.ts'
 import { BoardLoading, StillOpen } from './board-notices.tsx'
+import { SnoozeSheets, useBoardSnooze } from './board-snooze.tsx'
 import { ColumnList } from './card.tsx'
 import { QuickCapture, useCaptureKey, type Target } from './capture.tsx'
 import { CloseCycle } from './close-cycle.tsx'
@@ -42,7 +43,6 @@ import {
   filterCount,
   labelOf,
   matches,
-  overdueOf,
   weekLine,
   weekOf,
   type Column,
@@ -58,12 +58,8 @@ import { useBoard, useWide, type SendResult } from './use-board.ts'
 import { useMotionBoard } from './use-motion-board.ts'
 import { useNext } from './use-next.ts'
 import { useDesk } from './use-desk.ts'
-import { snoozedOf, visible } from './snooze-model.ts'
-import { SnoozeSheet } from './snooze-sheet.tsx'
-import { SnoozedSheet } from './snoozed-sheet.tsx'
 import { useBackDrop } from './use-back-drop.ts'
 import { useSendAll } from './use-send-all.ts'
-import { useSnooze } from './use-snooze.ts'
 import { Toast } from '../../shared/toast/toast.tsx'
 import { decidedLine, useDecide, useTriage } from './use-triage.ts'
 
@@ -113,8 +109,6 @@ export function Board({
   const [filter, setFilterState] = useState<Filter>(readFilter)
   const [closeLater, setCloseLater] = useState(false)
   const [filtering, setFiltering] = useState(false)
-  const [listing, setListing] = useState(false)
-  const closeListing = useCallback(() => setListing(false), [])
   const [opened, setOpened] = useState<ReadonlySet<Pinned>>(new Set())
   const [target, setTarget] = useState<Target>('todo')
   // A column's «+» points the capture at that column: until the field is left, Enter adds there by hand.
@@ -131,10 +125,11 @@ export function Board({
   }
 
   const view = board.view
-  const shown = view === undefined ? [] : visible(view.tasks, view.today).filter((task) => matches(task, filter))
-  const columns = columnsOf(shown)
+  const snoozing = useBoardSnooze(view, motion.fly, board.act)
+  const shown = useMemo(() => snoozing.awake.filter((task) => matches(task, filter)), [snoozing.awake, filter])
+  const columns = useMemo(() => columnsOf(shown), [shown])
   const today = view?.today ?? ''
-  useBackDrop(view?.tasks, today)
+  useBackDrop(view?.tasks, today, [columns, tab, openTask, focusing])
 
   const open = useCallback((id: string) => navigate(encodeURIComponent(id)), [navigate])
   const idOf = (sent: SendResult<Task>): string | undefined => (sent.ok ? sent.value.id : undefined)
@@ -151,8 +146,8 @@ export function Board({
     captureInput.current?.focus()
   }
 
-  const snooze = useSnooze(motion.fly, board.act)
-  const { dragging, start, keys } = useDesk({ enabled: onBoard && !asking && snooze.task === undefined, root, shown, columns, open, act: board.act, motion, snooze: snooze.begin })
+  const enabled = onBoard && !asking && !snoozing.isOpen
+  const { dragging, start, keys } = useDesk({ enabled, root, shown, columns, open, act: board.act, motion, snooze: snoozing.snooze.begin })
 
   if (view === undefined) {
     const retry = (): void => {
@@ -163,8 +158,6 @@ export function Board({
   }
 
   const closing = view.needsClose && !closeLater && !asking
-  const late = overdueOf(visible(view.tasks, today), today)
-  const snoozed = snoozedOf(view.tasks, today)
   const week = weekLine(weekOf(view.tasks, view.openCycle, view.openRange, today))
   // On the phone the card's tab comes first, as the overdue strip did: going back shows it.
   const openLate = (task: Task): void => {
@@ -213,10 +206,10 @@ export function Board({
         view={view}
         wide={wide}
         week={week}
-        late={late}
+        late={snoozing.late}
         onLate={openLate}
-        snoozed={snoozed.length}
-        onSnoozed={() => setListing(true)}
+        snoozed={snoozing.snoozed.length}
+        onSnoozed={snoozing.openList}
         // On a wide screen Triage is the board's first column: the chip is the phone's way in.
         showTriage={view.triage > 0 && !triageColumn}
         filters={filterCount(filter)}
@@ -282,7 +275,7 @@ export function Board({
           isHidden={motion.isHidden}
           land={land}
           complete={motion.complete}
-          snooze={snooze.begin}
+          snooze={snoozing.snooze.begin}
         />
       )}
       <Toast seq={motion.undoing.toast?.seq} message={`Done: ${motion.undoing.toast?.title ?? ''}`} action="Undo" onAction={keys.undoFromToast} onHide={motion.undoing.hide} />
@@ -290,8 +283,7 @@ export function Board({
       {filtering && !wide ? (
         <FilterSheet view={view} filter={filter} setFilter={setFilter} shown={shown.length} onClose={() => setFiltering(false)} />
       ) : null}
-      {snooze.task === undefined ? null : <SnoozeSheet title={snooze.task.title} today={today} onPick={snooze.pick} onClose={snooze.close} />}
-      {listing ? <SnoozedSheet tasks={snoozed} act={board.act} open={open} onClose={closeListing} /> : null}
+      <SnoozeSheets state={snoozing} today={today} act={board.act} open={open} root={root} />
       {asking ? <NextSheet next={next} view={view} today={today} open={open} onClose={() => navigate('')} /> : null}
       {closing ? <CloseCycle view={view} today={today} act={board.act} error={board.error} onLater={() => setCloseLater(true)} /> : null}
     </div>

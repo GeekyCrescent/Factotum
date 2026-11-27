@@ -76,3 +76,26 @@ export function wakesOnOpen(task: Snoozable | undefined, today: string, sent: bo
 export function backToDrop<T extends Snoozable & { readonly id: string }>(tasks: readonly T[], today: string, seen: ReadonlySet<string>): readonly string[] {
   return tasks.filter((task) => isBack(task, today) && !seen.has(task.id)).map((task) => task.id)
 }
+
+/** `seen` without the cards that are no longer back (woken, moved): one that comes back again falls in again. The same set when nothing left. */
+export function keepBack<T extends Snoozable & { readonly id: string }>(tasks: readonly T[], today: string, seen: ReadonlySet<string>): ReadonlySet<string> {
+  const back = new Set(tasks.filter((task) => isBack(task, today)).map((task) => task.id))
+  const kept = [...seen].filter((id) => back.has(id))
+  return kept.length === seen.size ? seen : new Set(kept)
+}
+
+const UNFINISHED = ['in_progress', 'todo', 'blocked'] as const
+
+/** «Close W42» lists the unfinished cards of its cycle, In progress first, and never a snoozed one: it goes on by itself, with its day (crit. 4.7). */
+export function closeUnfinished<T extends Snoozable & { readonly status: string; readonly cycle: string | null }>(tasks: readonly T[], cycle: string, today: string): readonly T[] {
+  const inCycle = visible(tasks, today).filter((task) => task.cycle === cycle)
+  return UNFINISHED.flatMap((status) => inCycle.filter((task) => task.status === status))
+}
+
+/** After an Unsnooze takes `woken` off the list: the row to focus — the next one, or the one before at the end; none, the title (crit. 4.2). */
+export function focusAfterWake(before: readonly string[], woken: string, now: readonly string[]): string | undefined {
+  if (now.includes(woken)) return undefined
+  const at = before.indexOf(woken)
+  const after = before.slice(at + 1).find((id) => now.includes(id))
+  return after ?? [...before.slice(0, Math.max(at, 0))].reverse().find((id) => now.includes(id))
+}
