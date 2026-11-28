@@ -69,7 +69,25 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
 
     @Synchronized
     fun setSynced(atMs: Long, skewMs: Long) {
-        prefs.edit().putLong(LAST_SYNC, atMs).putLong(SKEW, skewMs).putBoolean(NOT_PAIRED, false).commit()
+        prefs.edit().putLong(LAST_SYNC, atMs).putLong(SKEW, skewMs).putBoolean(NOT_PAIRED, false).putBoolean(OFFLINE, false).commit()
+    }
+
+    /** The last sync could not reach the board: the screen says so, with the hour it last could. */
+    @Synchronized
+    fun isOffline(): Boolean = prefs.getBoolean(OFFLINE, false)
+
+    @Synchronized
+    fun setOffline() {
+        prefs.edit().putBoolean(OFFLINE, true).commit()
+    }
+
+    /** The runtime dialog for notifications is asked once; after that, only its settings page. */
+    @Synchronized
+    fun notificationsAsked(): Boolean = prefs.getBoolean(NOTIFICATIONS_ASKED, false)
+
+    @Synchronized
+    fun setNotificationsAsked() {
+        prefs.edit().putBoolean(NOTIFICATIONS_ASKED, true).commit()
     }
 
     /** The daemon answered `409 not-paired`: the app says so and does not retry until paired again (D7). */
@@ -91,6 +109,8 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         private const val LAST_SYNC = "lastSyncMs"
         private const val SKEW = "skewMs"
         private const val NOT_PAIRED = "notPaired"
+        private const val OFFLINE = "offline"
+        private const val NOTIFICATIONS_ASKED = "notificationsAsked"
 
         @Volatile private var instance: AlarmStore? = null
 
