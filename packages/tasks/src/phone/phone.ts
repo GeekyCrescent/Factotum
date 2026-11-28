@@ -13,7 +13,7 @@ import type { Logger, Notifier } from '@factotum/core'
 import type { OpContext } from '../board/ops.ts'
 import type { BoardStore } from '../board/store.ts'
 import type { Shaped } from '../shape.ts'
-import { decideAck, decideAction, decideAlarms, decideCheck, decidePair, parseAck, parseAction, parseCheck, parsePair, requirePaired, type Decided, type PhoneRefusal } from './routes-model.ts'
+import { decideAck, decideAction, decideAlarms, decideCheck, decidePair, parseAck, parseAction, parseCheck, parsePair, requirePaired, type AckInput, type Decided, type PhoneRefusal } from './routes-model.ts'
 import { pruneFile, type Outcome, type PhoneFile, type PhoneStore } from './store.ts'
 import type { Phone, PhoneError, PhoneResult, PhoneView } from './types.ts'
 
@@ -127,7 +127,15 @@ export function createPhone(deps: PhoneDeps): Phone {
     pair,
     action,
     alarms: (deviceId) => decided((file) => decideAlarms(deps.board.current(), file, deviceId ?? '', deps.now())),
-    ack: shapedCall(parseAck, (file, input) => decideAck(deps.board.current(), file, input, deps.now())),
+    ack: async (raw) => {
+      const answer = await shapedCall(parseAck, (file, input: AckInput) => decideAck(deps.board.current(), file, input, deps.now()))(raw)
+      // Counts, and the keys that will go as a push: what the phone was told, never a title (crit. 34).
+      if (answer.ok) {
+        const { accepted, late, unknown } = answer.value
+        deps.log.info(`ack: ${accepted.length} accepted, ${late.length} late, ${unknown.length} unknown${late.length > 0 ? ` (late: ${late.join(', ')})` : ''}`)
+      }
+      return answer
+    },
     check: shapedCall(parseCheck, (file, input) => decideCheck(deps.board.current(), file, input, deps.now())),
     unpair: async () => {
       const written = await deps.store.change((file) => (file.phone === null && Object.keys(file.acks).length === 0 ? file : { ...file, phone: null, acks: {} }))

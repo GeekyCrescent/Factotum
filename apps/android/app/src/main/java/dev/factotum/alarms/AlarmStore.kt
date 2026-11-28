@@ -81,6 +81,19 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(OFFLINE, true).commit()
     }
 
+    /** What the last sync came to, and when it was tried: read off the screen when something is wrong. */
+    @Synchronized
+    fun lastOutcome(): Pair<Long, String>? {
+        val at = prefs.getLong(LAST_ATTEMPT, 0L)
+        val what = prefs.getString(LAST_OUTCOME, null) ?: return null
+        return at to what
+    }
+
+    @Synchronized
+    fun setLastOutcome(what: String) {
+        prefs.edit().putLong(LAST_ATTEMPT, System.currentTimeMillis()).putString(LAST_OUTCOME, what).commit()
+    }
+
     /** The runtime dialog for notifications is asked once; after that, only its settings page. */
     @Synchronized
     fun notificationsAsked(): Boolean = prefs.getBoolean(NOTIFICATIONS_ASKED, false)
@@ -110,6 +123,8 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         private const val SKEW = "skewMs"
         private const val NOT_PAIRED = "notPaired"
         private const val OFFLINE = "offline"
+        private const val LAST_ATTEMPT = "lastAttemptMs"
+        private const val LAST_OUTCOME = "lastOutcome"
         private const val NOTIFICATIONS_ASKED = "notificationsAsked"
 
         @Volatile private var instance: AlarmStore? = null

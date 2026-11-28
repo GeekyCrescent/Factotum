@@ -23,9 +23,25 @@ object Sync {
     /** A past alarm stays in the store this long, so an action pressed late still finds it. */
     private const val KEEP_PAST_MS = 24 * 60 * 60 * 1000L
 
+    /**
+     * Never throws. Anything unexpected — not only the network — is a FAILED with its class in the log,
+     * and the outcome is kept for the screen: a sync that dies silently is a phone that stops syncing.
+     */
     @Synchronized
     fun run(ctx: Context): SyncOutcome {
         val store = AlarmStore.of(ctx)
+        val outcome = try {
+            attempt(ctx, store)
+        } catch (e: Throwable) {
+            Log.e(TAG, "sync failed unexpectedly (${e.javaClass.simpleName})")
+            store.setLastOutcome("failed: ${e.javaClass.simpleName}")
+            return SyncOutcome.FAILED
+        }
+        store.setLastOutcome(outcome.name.lowercase().replace('_', ' '))
+        return outcome
+    }
+
+    private fun attempt(ctx: Context, store: AlarmStore): SyncOutcome {
         val url = store.url() ?: return SyncOutcome.NOT_CONFIGURED
         if (store.isNotPaired()) return SyncOutcome.NOT_PAIRED
         val api = Api(url, store.deviceId())

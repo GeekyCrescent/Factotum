@@ -63,10 +63,14 @@ class MainActivity : Activity() {
         if (syncing) return
         syncing = true
         io.execute {
-            Sync.run(this)
-            runOnUiThread {
-                syncing = false
-                if (!isDestroyed) render()
+            try {
+                Sync.run(this)
+            } finally {
+                // Always: a flag left set would skip every sync after it, in silence.
+                runOnUiThread {
+                    syncing = false
+                    if (!isDestroyed) render()
+                }
             }
         }
     }
@@ -95,7 +99,13 @@ class MainActivity : Activity() {
         if (paired) {
             val offline = store.isOffline()
             val label = if (offline) "Offline" else if (store.lastSyncMs() > 0) "Synced ${Clock.hhmm(store.lastSyncMs())}" else "Syncing…"
-            row.addView(pill(label, if (offline) R.color.ask else R.color.ok))
+            // A tap on the pill syncs now: the owner never has to close the app to see a change.
+            row.addView(pill(label, if (offline) R.color.ask else R.color.ok).apply {
+                isClickable = true
+                contentDescription = "$label. Tap to sync now"
+                setOnClickListener { sync() }
+                Ui.pressable(this)
+            })
         }
         return row.withMargin(bottom = 8f)
     }
@@ -201,6 +211,11 @@ class MainActivity : Activity() {
         block.addView(Ui.text(this, 12f, Ui.mono(this), R.color.text_3, 20f).apply {
             text = "${Build.MODEL} · Android ${Build.VERSION.RELEASE} · v${packageManager.getPackageInfo(packageName, 0).versionName}"
         })
+        store.lastOutcome()?.let { (at, what) ->
+            block.addView(Ui.text(this, 12f, Ui.mono(this), R.color.text_3, 20f).apply {
+                text = "Last sync ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(at))} · $what"
+            })
+        }
         val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         links.addView(link("Permissions") { startActivity(Intent(this, SetupActivity::class.java)) })
         links.addView(link("Change board") { store.setNotPaired(); render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = Ui.dp(this@MainActivity, 24f) })
