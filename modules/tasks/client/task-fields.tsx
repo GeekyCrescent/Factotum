@@ -10,6 +10,7 @@
 import type { BoardView, Task } from '../types.ts'
 import type { CaptureProject } from './agent-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
+import { ALARM_ON, canMarkAlarm } from './alarm-model.ts'
 import { isOverdue, lateBy, type Draft } from './model.ts'
 import { ProjectField } from './project-field.tsx'
 import { Prop } from './prop.tsx'
@@ -101,6 +102,23 @@ function Field({ name, ctx }: { readonly name: FieldKey; readonly ctx: FieldCont
       return <RemindField label={spec.label} value={value} due={draft.due} readOnly={readOnly} onChange={(next) => edit(name, next)} />
     case 'project':
       return <ProjectField label={spec.label} value={value} readOnly={readOnly} view={ctx.view} hostProjects={ctx.hostProjects} onChange={(next) => edit(name, next)} />
+    case 'toggle':
+      // Without a reminder, or on a finished card, there is nothing for an alarm to ring at.
+      if (!canMarkAlarm(draft.remind, ctx.task.status)) return null
+      return (
+        <Prop label={spec.label}>
+          <label class="t-toggle">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={value === ALARM_ON}
+              disabled={readOnly}
+              onChange={(event) => edit(name, (event.target as HTMLInputElement).checked ? ALARM_ON : '')}
+            />
+            <span>{control.hint}</span>
+          </label>
+        </Prop>
+      )
   }
 }
 

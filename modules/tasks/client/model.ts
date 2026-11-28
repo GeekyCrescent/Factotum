@@ -8,6 +8,8 @@
 
 import type { CloseMove, CycleId, CycleRange, ProjectRef, Status, Task } from '../types.ts'
 import { dayNumber, weekdayOf } from './day-model.ts'
+import { ALARM_ON } from './alarm-model.ts'
+import { localInputOf, reminderFrom } from './reminder-model.ts'
 
 export type Column = Exclude<Status, 'triage'>
 
@@ -213,29 +215,6 @@ export function labelsFrom(text: string): readonly string[] {
   return [...new Set(text.split(',').map((label) => label.trim()).filter((label) => label !== ''))]
 }
 
-const pad = (n: number): string => String(Math.abs(n)).padStart(2, '0')
-
-/**
- * A `datetime-local` value as ISO with THIS DEVICE's offset, or `null` for an empty or broken one.
- * The board stores the instant; the offset only keeps it readable.
- */
-export function reminderFrom(local: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
-  const date = new Date(local)
-  if (Number.isNaN(date.getTime())) return null
-  const offset = -date.getTimezoneOffset()
-  const sign = offset >= 0 ? '+' : '-'
-  return `${local}:00${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`
-}
-
-/** The other way: what a `datetime-local` input shows for a stored reminder, on this device. */
-export function localInputOf(iso: string | null): string {
-  if (iso === null) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
 // --- Where a drag lands (design D11) --------------------------------------------------------
 
 export interface ColumnBox {
@@ -307,6 +286,8 @@ export interface Draft {
   readonly due: string
   /** A `datetime-local` value, `''` for none. */
   readonly remind: string
+  /** `'on'` or `''`: a string like every field here, so `edit` keeps one signature (alarmas D9). */
+  readonly alarm: string
 }
 
 export function draftOf(task: Task): Draft {
@@ -320,6 +301,7 @@ export function draftOf(task: Task): Draft {
     estimate: task.estimate === null ? '' : String(task.estimate),
     due: task.due ?? '',
     remind: localInputOf(task.remindAt),
+    alarm: task.alarm === true ? ALARM_ON : '',
   }
 }
 
@@ -347,7 +329,11 @@ export function patchOf(task: Task, draft: Draft): Readonly<Record<string, unkno
   if (estimate !== task.estimate) patch['estimate'] = estimate
   const due = draft.due === '' ? null : draft.due
   if (due !== task.due) patch['due'] = due
-  if (draft.remind !== localInputOf(task.remindAt)) patch['remindAt'] = reminderFrom(draft.remind)
+  const remindAt = draft.remind !== localInputOf(task.remindAt) ? reminderFrom(draft.remind) : task.remindAt
+  if (draft.remind !== localInputOf(task.remindAt)) patch['remindAt'] = remindAt
+  // Never `alarm: true` with no reminder: the board answers that with a 400 (alarmas D1).
+  const alarm = draft.alarm === ALARM_ON && remindAt !== null
+  if (alarm !== (task.alarm === true)) patch['alarm'] = alarm
   return patch
 }
 
