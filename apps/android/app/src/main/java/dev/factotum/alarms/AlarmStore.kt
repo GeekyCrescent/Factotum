@@ -1,0 +1,101 @@
+package dev.factotum.alarms
+
+import android.content.Context
+import android.content.SharedPreferences
+import java.util.UUID
+
+/**
+ * The phone's state (design D6): the board's address, the `deviceId`, the alarms it holds, the snooze
+ * in course and the queue of actions. `SharedPreferences` with JSON through `StoreCodec`.
+ *
+ * It keeps only the title and the hour of future alarms (requirements §5): an alarm acted on or past
+ * is dropped. Every write is a `commit`, synchronised: the receiver, the worker and the screen write
+ * from different threads, and an alarm must not be lost between two of them.
+ */
+class AlarmStore private constructor(private val prefs: SharedPreferences) {
+    @Synchronized
+    fun url(): String? = prefs.getString(URL, null)
+
+    @Synchronized
+    fun setUrl(url: String) {
+        prefs.edit().putString(URL, url).putBoolean(NOT_PAIRED, false).commit()
+    }
+
+    /** A UUID made once, at the first read. Not a secret (design D2). */
+    @Synchronized
+    fun deviceId(): String = prefs.getString(DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString(DEVICE_ID, it).commit()
+    }
+
+    @Synchronized
+    fun alarms(): List<LocalAlarm> = StoreCodec.decodeAlarms(prefs.getString(ALARMS, null))
+
+    @Synchronized
+    fun setAlarms(alarms: List<LocalAlarm>) {
+        prefs.edit().putString(ALARMS, StoreCodec.encodeAlarms(alarms)).commit()
+    }
+
+    @Synchronized
+    fun removeAlarm(key: String) = setAlarms(alarms().filter { it.key != key })
+
+    @Synchronized
+    fun snooze(): Snooze? = StoreCodec.decodeSnooze(prefs.getString(SNOOZE, null))
+
+    @Synchronized
+    fun setSnooze(snooze: Snooze?) {
+        val edit = prefs.edit()
+        if (snooze == null) edit.remove(SNOOZE) else edit.putString(SNOOZE, StoreCodec.encodeSnooze(snooze))
+        edit.commit()
+    }
+
+    @Synchronized
+    fun queue(): List<QueuedAction> = StoreCodec.decodeQueue(prefs.getString(QUEUE, null))
+
+    @Synchronized
+    fun enqueue(action: QueuedAction) {
+        prefs.edit().putString(QUEUE, StoreCodec.encodeQueue(StoreCodec.enqueue(queue(), action))).commit()
+    }
+
+    @Synchronized
+    fun dequeue(action: QueuedAction) {
+        prefs.edit().putString(QUEUE, StoreCodec.encodeQueue(queue() - action)).commit()
+    }
+
+    @Synchronized
+    fun lastSyncMs(): Long = prefs.getLong(LAST_SYNC, 0L)
+
+    @Synchronized
+    fun skewMs(): Long = prefs.getLong(SKEW, 0L)
+
+    @Synchronized
+    fun setSynced(atMs: Long, skewMs: Long) {
+        prefs.edit().putLong(LAST_SYNC, atMs).putLong(SKEW, skewMs).putBoolean(NOT_PAIRED, false).commit()
+    }
+
+    /** The daemon answered `409 not-paired`: the app says so and does not retry until paired again (D7). */
+    @Synchronized
+    fun isNotPaired(): Boolean = prefs.getBoolean(NOT_PAIRED, false)
+
+    @Synchronized
+    fun setNotPaired() {
+        prefs.edit().putBoolean(NOT_PAIRED, true).commit()
+    }
+
+    companion object {
+        private const val FILE = "alarms"
+        private const val URL = "url"
+        private const val DEVICE_ID = "deviceId"
+        private const val ALARMS = "alarms"
+        private const val SNOOZE = "snooze"
+        private const val QUEUE = "queue"
+        private const val LAST_SYNC = "lastSyncMs"
+        private const val SKEW = "skewMs"
+        private const val NOT_PAIRED = "notPaired"
+
+        @Volatile private var instance: AlarmStore? = null
+
+        fun of(context: Context): AlarmStore = instance ?: synchronized(this) {
+            instance ?: AlarmStore(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)).also { instance = it }
+        }
+    }
+}
