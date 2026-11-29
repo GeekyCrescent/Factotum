@@ -2,17 +2,25 @@
  * The board's bar, one for both widths (design D3): the ☰, the cycle and how the week goes, the
  * «N overdue» pill at the end of the cycle's line — under the title on the phone, so the title is
  * never cut, as in the mockup; beside it on a wide screen (it replaces the overdue strip, crit. 1.3) —
- * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2), the Triage chip and —
- * on the phone — the filter.
+ * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2), «Alarms phone» (a chip
+ * on a wide screen, an icon with a dot on the phone, where the chip did not fit; maqueta G1, crit. 29),
+ * the Triage chip and — on the phone — the filter.
  *
  * The Triage chip carries `data-triage-chip`: it is where a capture lands on the phone (D1). On a
  * wide screen with Triage as the board's first column, the chip is not drawn.
  */
 
 import type { BoardView, Task } from '../types.ts'
+import type { phoneChipOf } from './alarm-model.ts'
 import { TopBar } from './bar.tsx'
 import { Icon } from './icon.tsx'
 import { cycleTitle } from './model.ts'
+
+/** The state is in the name too, not only in the colour or the dot. */
+function phoneLabel(phone: ReturnType<typeof phoneChipOf>): string {
+  if (phone.tone === 'none') return 'Alarms phone, none paired'
+  return phone.toFix > 0 ? `Alarms phone, ${phone.toFix} to fix` : 'Alarms phone, all set'
+}
 
 export function BoardHeader({
   view,
@@ -22,6 +30,8 @@ export function BoardHeader({
   onLate,
   snoozed,
   onSnoozed,
+  phone,
+  onPhone,
   showTriage,
   filters,
   onFilter,
@@ -38,6 +48,9 @@ export function BoardHeader({
   /** How many cards are snoozed: the chip shows only above 0. */
   readonly snoozed: number
   readonly onSnoozed: () => void
+  /** The paired phone's chip; `undefined` while `GET /phone` has not answered (or has no route). */
+  readonly phone: ReturnType<typeof phoneChipOf> | undefined
+  readonly onPhone: () => void
   readonly showTriage: boolean
   /** How many filters are on: the phone's funnel shows a dot. */
   readonly filters: number
@@ -87,6 +100,23 @@ export function BoardHeader({
           <span class="num">{snoozed}</span> snoozed
         </button>
       ) : null}
+      {phone === undefined ? null : wide ? (
+        <button type="button" class="btn sm quiet t-phone-chip" data-tone={phone.tone} aria-haspopup="dialog" aria-label={phoneLabel(phone)} onClick={onPhone}>
+          <span class="t-phone-led" aria-hidden="true" />
+          Alarms phone{phone.toFix > 0 ? ` · ${phone.toFix} to fix` : ''}
+        </button>
+      ) : (
+        <button
+          type="button"
+          class="icon-btn t-phone-icon"
+          aria-haspopup="dialog"
+          aria-label={phoneLabel(phone)}
+          onClick={onPhone}
+        >
+          <Icon name="device-mobile" size={20} />
+          {phone.toFix > 0 ? <span class="t-phone-dot" aria-hidden="true" /> : null}
+        </button>
+      )}
       {showTriage ? (
         <button type="button" class="t-triage" data-triage-chip onClick={() => navigate('triage')}>
           <Icon name="tray" size={wide ? 16 : 20} />
