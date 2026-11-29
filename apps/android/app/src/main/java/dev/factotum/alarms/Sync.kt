@@ -47,6 +47,7 @@ object Sync {
         val api = Api(url, store.deviceId())
 
         sendQueue(store, api)
+        sendToken(ctx, store)
 
         val http = try {
             api.alarms()
@@ -84,6 +85,24 @@ object Sync {
         return SyncOutcome.SYNCED
     }
 
+    /**
+     * Until the board has the token, pair again with it. `onNewToken` is not enough: a token made before
+     * this version (the A1 spike shared the package) never fires it again.
+     */
+    private fun sendToken(ctx: Context, store: AlarmStore) {
+        if (store.isFcmTokenSent() || PushService.token(ctx) == null) return
+        val url = store.url() ?: return
+        val status = try {
+            pair(ctx, url).status
+        } catch (e: IOException) {
+            store.setFcmProblem("token not sent: ${e.javaClass.simpleName}")
+            Log.w(TAG, "sync: the token could not be sent (${e.javaClass.simpleName})")
+            return
+        }
+        if (status != 200) store.setFcmProblem("token not sent: the board answered $status")
+        Log.i(TAG, "sync: token sent with a pair ($status)")
+    }
+
     /** Step 1: one by one; a network failure leaves the rest for the next sync (crit. 14). */
     private fun sendQueue(store: AlarmStore, api: Api) {
         for (action in store.queue()) {
@@ -113,6 +132,9 @@ object Sync {
     fun pair(ctx: Context, url: String): Api.Http {
         val store = AlarmStore.of(ctx)
         val name = "${Build.MANUFACTURER} ${Build.MODEL}"
-        return Api(url, store.deviceId()).pair(name, PushService.token(ctx), Permissions.current(ctx))
+        val token = PushService.token(ctx)
+        val http = Api(url, store.deviceId()).pair(name, token, Permissions.current(ctx))
+        if (http.status == 200 && token != null && token == store.fcmToken()) store.setFcmTokenSent()
+        return http
     }
 }

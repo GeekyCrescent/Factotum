@@ -216,6 +216,9 @@ class MainActivity : Activity() {
                 text = "Last sync ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(at))} · $what"
             })
         }
+        block.addView(Ui.text(this, 12f, Ui.mono(this), R.color.text_3, 20f).apply {
+            text = if (store.isFcmTokenSent()) "FCM · on the board" else "FCM · ${store.fcmProblem() ?: "not sent yet"}"
+        })
         val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         links.addView(link("Permissions") { startActivity(Intent(this, SetupActivity::class.java)) })
         links.addView(link("Change board") { store.setNotPaired(); render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = Ui.dp(this@MainActivity, 24f) })

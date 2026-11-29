@@ -49,7 +49,10 @@ class PushService : FirebaseMessagingService() {
             return try {
                 Tasks.await(FirebaseMessaging.getInstance().token, TOKEN_WAIT_S, TimeUnit.SECONDS).also { store.setFcmToken(it) }
             } catch (e: Exception) {
-                Log.w(TAG, "fcm: no token (${e.javaClass.simpleName}); the pull covers it")
+                // Firebase's messages are codes (SERVICE_NOT_AVAILABLE…), never a token.
+                val cause = e.cause ?: e
+                store.setFcmProblem("no token: ${cause.javaClass.simpleName} ${cause.message ?: ""}".trim())
+                Log.w(TAG, "fcm: no token (${cause.javaClass.simpleName}); the pull covers it")
                 null
             }
         }

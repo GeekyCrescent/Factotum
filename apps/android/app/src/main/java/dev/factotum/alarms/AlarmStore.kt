@@ -31,9 +31,28 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
     @Synchronized
     fun fcmToken(): String? = prefs.getString(FCM_TOKEN, null)
 
+    /** A new token is not on the board yet: `Sync` pairs again until it is. */
     @Synchronized
     fun setFcmToken(token: String) {
-        prefs.edit().putString(FCM_TOKEN, token).commit()
+        prefs.edit().putString(FCM_TOKEN, token).putBoolean(FCM_TOKEN_SENT, false).commit()
+    }
+
+    /** The board has this install's token: a `pair` carrying it answered 200. */
+    @Synchronized
+    fun isFcmTokenSent(): Boolean = prefs.getBoolean(FCM_TOKEN_SENT, false)
+
+    @Synchronized
+    fun setFcmTokenSent() {
+        prefs.edit().putBoolean(FCM_TOKEN_SENT, true).remove(FCM_PROBLEM).commit()
+    }
+
+    /** Why the board has no token yet, for the screen: an error's class and code, never the token. */
+    @Synchronized
+    fun fcmProblem(): String? = prefs.getString(FCM_PROBLEM, null)
+
+    @Synchronized
+    fun setFcmProblem(what: String) {
+        prefs.edit().putString(FCM_PROBLEM, what.take(MAX_PROBLEM_CHARS)).commit()
     }
 
     @Synchronized
@@ -136,6 +155,9 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         private const val LAST_OUTCOME = "lastOutcome"
         private const val NOTIFICATIONS_ASKED = "notificationsAsked"
         private const val FCM_TOKEN = "fcmToken"
+        private const val FCM_TOKEN_SENT = "fcmTokenSent"
+        private const val FCM_PROBLEM = "fcmProblem"
+        private const val MAX_PROBLEM_CHARS = 80
 
         @Volatile private var instance: AlarmStore? = null
 
