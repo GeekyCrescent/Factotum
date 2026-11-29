@@ -115,7 +115,7 @@ test('crit. 7c: an ack whose at is not its key\'s is dropped', () => {
 test('D3: an outcome stays while its key resolves, archived too, and goes when it does not', () => {
   const archived = alarm({ status: 'done' })
   const b = board([], { cycles: [{ id: '2026-W41', closedAt: AT, done: [archived], canceled: [], carried: [] }] })
-  const file = { ...EMPTY_PHONE_FILE, outcomes: { [KEY]: 'completed' as const, [alarmKey('gone', AT)]: 'pushed' as const } }
+  const file = { ...EMPTY_PHONE_FILE, outcomes: { [KEY]: 'completed' as const, [alarmKey('gone', AT)]: 'dismissed' as const } }
   assert.deepEqual(pruneFile(file, b).outcomes, { [KEY]: 'completed' })
 })
 

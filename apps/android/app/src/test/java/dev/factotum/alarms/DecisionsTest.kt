@@ -57,6 +57,23 @@ class DecisionsTest {
     }
 
     @Test
+    fun `an alarm under MAX_SKEW_MS from its hour that left the list is kept - the daemon's clock may be ahead (crit 24)`() {
+        // The daemon cut the list with its own clock, seconds ahead of the phone's: the alarm is gone
+        // from it, though it is still future here. It is confirmed, so the board will not push it.
+        val near = local("near", 30_000L)
+        val plan = Decisions.plan(listOf(near), emptyList(), now, canExact = true)
+        assertEquals(emptyList<String>(), plan.unschedule)
+        assertEquals(listOf(near.key), plan.holds.map { it.key })
+        assertEquals(emptyList<LocalAlarm>(), plan.toAck)
+    }
+
+    @Test
+    fun `just past MAX_SKEW_MS an alarm that left the list is unscheduled`() {
+        val plan = Decisions.plan(listOf(local("far", Decisions.MAX_SKEW_MS + 1)), emptyList(), now, canExact = true)
+        assertEquals(listOf("far@${now + Decisions.MAX_SKEW_MS + 1}"), plan.unschedule)
+    }
+
+    @Test
     fun `a past alarm in the remote list is never scheduled`() {
         val plan = Decisions.plan(emptyList(), listOf(remote("late", -min)), now, canExact = true)
         assertEquals(emptyList<LocalAlarm>(), plan.schedule)

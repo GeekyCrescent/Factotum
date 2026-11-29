@@ -101,6 +101,8 @@ export interface BoardView {
   readonly today: string
   /** The last answer of What's next: the board and Today in one read (crit. 3.3). */
   readonly next: NextResult | null
+  /** By card id, the state of each alarm on the cards above (spec 2026-11-28-alarmas, D4). Absent with none. */
+  readonly alarmStates?: Readonly<Record<string, AlarmState>>
 }
 
 export interface CycleSummary {
@@ -221,6 +223,9 @@ export interface PhoneView {
   readonly permissions: PhonePermissionsView
   readonly fcm: 'ok' | 'stale' | 'off'
 }
+
+/** Where one alarm stands, for the card's sheet (design D4; crit. 28). */
+export type AlarmState = 'no-phone' | 'pending' | 'will-push' | 'on-phone' | 'dismissed' | 'pushed' | 'not-answered'
 
 export interface AlarmView {
   readonly key: string

@@ -10,7 +10,8 @@
  *    unconfirm (blocker 2 of the v1 audit);
  * 2. unconfirmed, standing, `now < at − ACK_LEAD_MS` → `accepted`, and kept;
  * 3. unconfirmed, standing, no margin → `late`. ONLY AN UNCONFIRMED KEY CAN BE `late`, so the phone
- *    only unschedules what the board is about to push;
+ *    only unschedules what the board is about to push. AND ONLY IF THE BOARD CAN PUSH: with no device
+ *    subscribed (`canPush` false) it is `accepted` and kept, or it would neither ring nor go (crit. 24);
  * 4. anything else → `unknown`.
  *
  * THE ACTION ORDER makes a repeat idempotent even when the first time already changed the card
@@ -126,7 +127,13 @@ export interface AckBody {
   readonly unknown: readonly string[]
 }
 
-export function decideAck(board: Board, file: PhoneFile, input: AckInput, now: Date): Decided<{ readonly body: AckBody; readonly file: PhoneFile }> {
+export function decideAck(
+  board: Board,
+  file: PhoneFile,
+  input: AckInput,
+  now: Date,
+  canPush = true,
+): Decided<{ readonly body: AckBody; readonly file: PhoneFile }> {
   const paired = requirePaired(file, input.deviceId)
   if (!paired.ok) return paired
   const pruned = pruneFile(file, board)
@@ -141,7 +148,7 @@ export function decideAck(board: Board, file: PhoneFile, input: AckInput, now: D
     }
     const standing = standsStill(board, item.key) && resolveAlarm(board, item.key)?.at === item.at
     if (!standing) unknown.push(item.key)
-    else if (now.getTime() < Date.parse(item.at) - ACK_LEAD_MS) {
+    else if (!canPush || now.getTime() < Date.parse(item.at) - ACK_LEAD_MS) {
       acks[item.key] = { at: item.at, receivedAt: now.toISOString() }
       accepted.push(item.key)
     } else late.push(item.key)

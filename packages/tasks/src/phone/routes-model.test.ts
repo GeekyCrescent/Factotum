@@ -124,6 +124,21 @@ test('crit. 7b: re-confirming after the hour, before the card is answered, still
   assert.deepEqual(after.body.accepted, [alarmKey('a', iso(10 * MIN))])
 })
 
+test('crit. 24: with no device to push to, an ack never answers late; the key without margin is kept as confirmed', () => {
+  const b = board([alarm('near', ACK_LEAD_MS - 1), alarm('far', 10 * MIN)])
+  const input: AckInput = {
+    deviceId: DEVICE,
+    scheduled: [
+      { key: alarmKey('near', iso(ACK_LEAD_MS - 1)), at: iso(ACK_LEAD_MS - 1) },
+      { key: alarmKey('far', iso(10 * MIN)), at: iso(10 * MIN) },
+    ],
+    permissions: PERMS,
+  }
+  const decided = value(decideAck(b, pairedFile(), input, NOW, false))
+  assert.deepEqual(decided.body, { accepted: [alarmKey('near', iso(ACK_LEAD_MS - 1)), alarmKey('far', iso(10 * MIN))], late: [], unknown: [] })
+  assert.equal(decided.file.acks[alarmKey('near', iso(ACK_LEAD_MS - 1))]?.at, iso(ACK_LEAD_MS - 1))
+})
+
 test('crit. 7: an ack stores the permissions it carries', () => {
   const decided = value(decideAck(board(), pairedFile(), { deviceId: DEVICE, scheduled: [], permissions: { ...PERMS, exactAlarm: false } }, NOW))
   assert.equal(decided.file.phone?.permissions.exactAlarm, false)

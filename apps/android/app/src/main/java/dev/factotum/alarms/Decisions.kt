@@ -12,7 +12,7 @@ data class LocalAlarm(val key: String, val taskId: String, val title: String, va
 data class Plan(
     /** New keys to schedule with `setAlarmClock`. */
     val schedule: List<LocalAlarm>,
-    /** Keys to cancel: future alarms the board no longer has. */
+    /** Keys to cancel: future alarms the board no longer has, more than MAX_SKEW_MS from their hour. */
     val unschedule: List<String>,
     /** Every future alarm the phone holds after the plan, with today's titles. */
     val holds: List<LocalAlarm>,
@@ -48,12 +48,15 @@ object Decisions {
         val localFuture = local.filter { it.atMs > nowMs }
         val localKeys = localFuture.map { it.key }.toSet()
 
-        val unschedule = localFuture.filter { it.key !in remoteKeys }.map { it.key }
+        // Gone from the list, but under MAX_SKEW_MS from its hour: the daemon cut the list with its own
+        // clock, which may be ahead. Kept, never confirmed again: `check` decides when it rings (design D7).
+        val (gone, nearGone) = localFuture.filter { it.key !in remoteKeys }.partition { it.atMs > nowMs + MAX_SKEW_MS }
+        val unschedule = gone.map { it.key }
         val holds = future.map { LocalAlarm(it.key, it.taskId, it.title, it.at, it.atMs) }
-        if (!canExact) return Plan(schedule = emptyList(), unschedule = unschedule, holds = holds.filter { it.key in localKeys }, toAck = emptyList())
+        if (!canExact) return Plan(schedule = emptyList(), unschedule = unschedule, holds = holds.filter { it.key in localKeys } + nearGone, toAck = emptyList())
 
         val schedule = holds.filter { it.key !in localKeys }
-        return Plan(schedule = schedule, unschedule = unschedule, holds = holds, toAck = holds)
+        return Plan(schedule = schedule, unschedule = unschedule, holds = holds + nearGone, toAck = holds)
     }
 
     /** Keys the board will push instead: unschedule them, or they ring twice (crit. 24). */

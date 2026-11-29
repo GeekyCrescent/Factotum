@@ -128,7 +128,7 @@ export function createPhone(deps: PhoneDeps): Phone {
     action,
     alarms: (deviceId) => decided((file) => decideAlarms(deps.board.current(), file, deviceId ?? '', deps.now())),
     ack: async (raw) => {
-      const answer = await shapedCall(parseAck, (file, input: AckInput) => decideAck(deps.board.current(), file, input, deps.now()))(raw)
+      const answer = await shapedCall(parseAck, (file, input: AckInput) => decideAck(deps.board.current(), file, input, deps.now(), deps.notify.canReach()))(raw)
       // Counts, and the keys that will go as a push: what the phone was told, never a title (crit. 34).
       if (answer.ok) {
         const { accepted, late, unknown } = answer.value

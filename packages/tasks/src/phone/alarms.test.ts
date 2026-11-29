@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { board, NOW, task } from '../test-support.ts'
 import type { Task } from '../types.ts'
-import { ALARM_HORIZON_MS, alarmKey, alarmsAhead, fingerprint, MAX_ALARMS, MAX_ALARM_TITLE_CHARS, resolveAlarm, standsStill } from './alarms.ts'
+import { ALARM_HORIZON_MS, alarmKey, alarmsAhead, fingerprint, keyOf, MAX_ALARMS, MAX_ALARM_TITLE_CHARS, resolveAlarm, standsStill } from './alarms.ts'
 
 const MIN = 60_000
 const at = (ms: number): string => new Date(NOW.getTime() + ms).toISOString()
@@ -11,6 +11,13 @@ const alarm = (id: string, ms: number, over: Partial<Task> = {}): Task =>
 
 test('crit. 30: the key is <taskId>@<remindAt>', () => {
   assert.equal(alarmKey('t1', '2026-10-14T18:00:00+11:00'), 't1@2026-10-14T18:00:00+11:00')
+})
+
+test('crit. 30: keyOf gives the key of a card\'s alarm, the same alarmsAhead hands out; none without alarm or reminder', () => {
+  const card = alarm('a', 5 * MIN)
+  assert.equal(keyOf(card), alarmsAhead(board([card]), NOW)[0]?.key)
+  assert.equal(keyOf(task({ id: 'p', status: 'todo', remindAt: at(5 * MIN) })), undefined)
+  assert.equal(keyOf(task({ id: 'u', status: 'todo', alarm: true })), undefined)
 })
 
 test('crit. 6: only open alarms ahead, inside 14 days, nearest first', () => {

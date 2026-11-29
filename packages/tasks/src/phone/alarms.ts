@@ -3,7 +3,8 @@
  *
  * A KEY IS OPAQUE TO EVERYONE BUT THIS FILE. Today it is `<taskId>@<remindAt>`; an occurrence of a
  * recurring card (the calendar spec) will have another shape. `alarmsAhead` is the only place that
- * PRODUCES keys and `resolveAlarm` the only one that READS them (crit. 30): a `grep` for `@` splitting
+ * PRODUCES keys (with `keyOf`, the key of one card, for the tick and the sheet) and `resolveAlarm` the
+ * only one that READS them (crit. 30): a `grep` for `@` splitting
  * finds this file and nothing else.
  *
  * `standsStill` DOES NOT LOOK AT THE CLOCK. The ring check arrives at the alarm's hour or after it (a
@@ -35,6 +36,11 @@ export interface Resolved {
 
 export function alarmKey(taskId: string, at: string): string {
   return `${taskId}${SEPARATOR}${at}`
+}
+
+/** The key of a card's alarm, or none if it carries no alarm or no reminder. */
+export function keyOf(card: Task): string | undefined {
+  return card.alarm === true && card.remindAt !== null ? alarmKey(card.id, card.remindAt) : undefined
 }
 
 /** Future, inside the horizon, open, out of Triage, not yet answered; nearest first, at most 100. */

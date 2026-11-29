@@ -10,7 +10,7 @@
  */
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
-import type { Phone } from './phone/types.ts'
+import type { AlarmState, Phone } from './phone/types.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]
@@ -143,6 +143,8 @@ export interface BoardView {
   readonly today: string
   /** The last answer of What's next, as kept: one read paints the board and Today (crit. 3.3). */
   readonly next: NextResult | null
+  /** By card id, the state of each alarm on the cards above (spec 2026-11-28-alarmas, D4). Absent with none. */
+  readonly alarmStates?: Readonly<Record<string, AlarmState>>
 }
 
 export interface CycleSummary {

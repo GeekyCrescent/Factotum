@@ -25,7 +25,8 @@ export const PHONE_FILE = 'phone.json'
 export const MAX_OUTCOMES = 500
 export const MAX_PHONE_NAME_CHARS = 60
 
-export type Outcome = 'dismissed' | 'completed' | 'pushed' | 'not-answered'
+/** What the PHONE did. `pushed` and `not-answered` come from the board, never from here (design D4). */
+export type Outcome = 'dismissed' | 'completed'
 
 export interface PhonePermissions {
   readonly notifications: boolean
@@ -78,7 +79,7 @@ const phoneFileSchema = z.strictObject({
     })
     .nullable(),
   acks: z.record(key, z.strictObject({ at: iso, receivedAt: iso })),
-  outcomes: z.record(key, z.enum(['dismissed', 'completed', 'pushed', 'not-answered'])),
+  outcomes: z.record(key, z.enum(['dismissed', 'completed'])),
 })
 
 /** Confirmations of alarms still standing and unanswered; outcomes of keys that resolve, the newest 500. */

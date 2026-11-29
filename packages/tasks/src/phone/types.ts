@@ -20,6 +20,9 @@ export interface PhoneView {
   readonly fcm: 'ok' | 'stale' | 'off'
 }
 
+/** Where one alarm stands, for the card's sheet (design D4; crit. 28). */
+export type AlarmState = 'no-phone' | 'pending' | 'will-push' | 'on-phone' | 'dismissed' | 'pushed' | 'not-answered'
+
 export interface AlarmView {
   readonly key: string
   readonly taskId: string

@@ -24,6 +24,7 @@ import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputS
 import { activity } from './board/activity.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
+import { alarmStatesOf } from './phone/fallback.ts'
 import { createPhone } from './phone/phone.ts'
 import { openPhoneStore } from './phone/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
@@ -104,11 +105,17 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     }
 
   // D12, step 2: the reminders' tick is armed, and its first pass is NOT awaited (design D6).
-  const reminders = createReminders({ store, now: deps.now, timers: deps.timers, notify: deps.notify, log: deps.log })
+  const reminders = createReminders({ store, now: deps.now, timers: deps.timers, notify: deps.notify, log: deps.log, phone: phoneStore.current })
   reminders.start()
 
   const tasks: Tasks = {
-    board: (filter) => boardView(store.current(), deps.now(), timeZone, filter),
+    board: (filter) => {
+      const now = deps.now()
+      const view = boardView(store.current(), now, timeZone, filter)
+      // Computed here, from phone.json in memory: the client never reads it (design D4).
+      const alarmStates = alarmStatesOf(view.tasks, phoneStore.current(), now)
+      return alarmStates === undefined ? view : { ...view, alarmStates }
+    },
 
     get: (id) => {
       const board = store.current()
