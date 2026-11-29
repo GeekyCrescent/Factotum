@@ -184,6 +184,14 @@ FCM for Chrome) and from there to the phone.
   machine. See [ADR-0010](adr/0010-pending-attention-in-the-client.md) for the rules and for
   what that detection does not close.
 
+**The alarms phone's FCM message is the second thing** (`tasks.phone.fcm`, off unless configured;
+[ADR-0023](adr/0023-alarms-phone-app.md)). When the board changes what the paired phone must hold, the
+board host asks Google (`oauth2.googleapis.com`, then `fcm.googleapis.com`) to deliver a data message to
+the app: **`{ "kind": "sync" }` and nothing else** — no title, no time, no id. The app then pulls the
+alarms through the tailnet. Google learns that the board changed and when, and the phone's FCM token;
+not what changed. The service account's key stays on the board host, `0600`, outside the state folder,
+and never reaches a log. Without it the phone syncs every 15 minutes instead.
+
 ### Tailscale Funnel
 
 `tailscale funnel` publishes the same name **to the whole internet**. The origin policy
