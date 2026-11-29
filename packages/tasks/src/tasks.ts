@@ -25,6 +25,9 @@ import { activity } from './board/activity.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
 import { alarmStatesOf } from './phone/fallback.ts'
+import { createFcm, type Fcm } from './phone/fcm.ts'
+import { createNudge } from './phone/nudge.ts'
+import { loadFcmAccount, parsePhoneConfig } from './phone/phone-config.ts'
 import { createPhone } from './phone/phone.ts'
 import { openPhoneStore } from './phone/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
@@ -46,6 +49,15 @@ function cardOf(result: Result<Changed>): Result<Task> {
   return result.ok ? { ok: true, value: result.value.task } : result
 }
 
+/** `tasks.phone.fcm`, read without ever switching `tasks` off (design D5; crit. 27). */
+async function fcmOf(raw: unknown, deps: TasksDeps): Promise<Fcm | undefined> {
+  const config = parsePhoneConfig(raw)
+  if (config.warning !== undefined) deps.log.warn(config.warning)
+  if (config.fcmFile === undefined) return undefined
+  const account = await loadFcmAccount(config.fcmFile, deps.log)
+  return account === undefined ? undefined : createFcm(account, { fetch: globalThis.fetch, now: deps.now, log: deps.log })
+}
+
 export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
   const parsed = parseTasksConfig(deps.config)
   if (!parsed.ok) return { ok: false, reason: parsed.reason }
@@ -62,6 +74,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
   const store = opened.store
   // A damaged phone.json does not stop the board: it starts with no phone (design D3).
   const phoneStore = await openPhoneStore({ dir: deps.stateDir, now: deps.now(), log: deps.log })
+  const fcm = await fcmOf(parsed.config.phone, deps)
 
   const opContext = (): OpContext => {
     const now = deps.now()
@@ -107,6 +120,9 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
   // D12, step 2: the reminders' tick is armed, and its first pass is NOT awaited (design D6).
   const reminders = createReminders({ store, now: deps.now, timers: deps.timers, notify: deps.notify, log: deps.log, phone: phoneStore.current })
   reminders.start()
+  // The FCM watcher only with FCM on: without it there is nobody to tell (design D5).
+  const nudge = fcm === undefined ? undefined : createNudge({ board: store.current, phone: phoneStore, fcm, now: deps.now, timers: deps.timers, log: deps.log })
+  nudge?.start()
 
   const tasks: Tasks = {
     board: (filter) => {
@@ -162,11 +178,11 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     agent: createAgentTools({ store, opContext, log: deps.log }),
     where: () => ({ mode: 'board' }),
     fromPeer: createPeerIntake({ store, opContext, log: deps.log }, deps.peers),
-    phone: createPhone({ board: store, store: phoneStore, opContext, now: deps.now, notify: deps.notify, log: deps.log }),
+    phone: createPhone({ board: store, store: phoneStore, opContext, now: deps.now, notify: deps.notify, log: deps.log, fcmOn: () => fcm !== undefined }),
 
     stop: async () => {
       // The runs first: what they would have written is decided by the next start (criterion 23c).
-      await Promise.all([capturer.stop(), nexter.stop(), reminders.stop()])
+      await Promise.all([capturer.stop(), nexter.stop(), reminders.stop(), nudge?.stop()])
       await Promise.all([store.idle(), phoneStore.idle()])
     },
   }

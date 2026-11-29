@@ -42,6 +42,8 @@ export const tasksConfigSchema = z
     /** No default: A2 measured `haiku` with `low` dearer and slower than without (design D5). */
     effort: z.enum(['low', 'medium', 'high'], { error: 'effort is "low", "medium" or "high"' }).optional(),
     relayTo: z.string().regex(HOST_NAME_PATTERN, 'relayTo is a machine name, like omarchy').optional(),
+    /** The alarms phone (spec 2026-11-28-alarmas, D5). Read apart by `phone/phone-config.ts`: an error there switches FCM off, never `tasks`. */
+    phone: z.unknown().optional(),
   })
   .refine((value) => value.mode !== 'relay' || value.relayTo !== undefined, {
     message: 'relay mode needs relayTo: the name of the host that keeps the board',
