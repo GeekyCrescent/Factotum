@@ -27,6 +27,15 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         prefs.edit().putString(DEVICE_ID, it).commit()
     }
 
+    /** The FCM token of this install. Never in a log (crit. 34). */
+    @Synchronized
+    fun fcmToken(): String? = prefs.getString(FCM_TOKEN, null)
+
+    @Synchronized
+    fun setFcmToken(token: String) {
+        prefs.edit().putString(FCM_TOKEN, token).commit()
+    }
+
     @Synchronized
     fun alarms(): List<LocalAlarm> = StoreCodec.decodeAlarms(prefs.getString(ALARMS, null))
 
@@ -126,6 +135,7 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
         private const val LAST_ATTEMPT = "lastAttemptMs"
         private const val LAST_OUTCOME = "lastOutcome"
         private const val NOTIFICATIONS_ASKED = "notificationsAsked"
+        private const val FCM_TOKEN = "fcmToken"
 
         @Volatile private var instance: AlarmStore? = null
 

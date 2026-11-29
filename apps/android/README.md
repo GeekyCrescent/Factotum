@@ -11,6 +11,12 @@ It is not on Play and is installed by hand.
 
 Needs a JDK 17+ and the Android SDK (platform 36, build-tools 35+). No global Gradle: the wrapper is here.
 
+**`app/google-services.json` is required and is never committed** (it is in `.gitignore`). Create a
+Firebase project with an Android app whose package is `dev.factotum.alarms`, download its
+`google-services.json` and put it in `apps/android/app/`. Without it the build stops and says so. The
+daemon side needs a service account key of the same project (`tasks.phone.fcm`, see
+`config.template.json`).
+
 ```sh
 cd apps/android
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # once

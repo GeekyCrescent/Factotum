@@ -48,6 +48,14 @@
         </receiver>
 
         <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".RingService"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />

@@ -9,7 +9,7 @@ import java.io.IOException
 enum class SyncOutcome { SYNCED, OFFLINE, NOT_PAIRED, NOT_CONFIGURED, FAILED }
 
 /**
- * THE ONE PATH of design D7, called by the app's screen, the periodic worker, FCM (block F) and boot.
+ * THE ONE PATH of design D7, called by the app's screen, the periodic worker, FCM (`PushService`) and boot.
  *
  * 1. send the queued actions; 2. ask for the alarms; 3. plan; 4. schedule (never without exact
  * alarms, crit. 19); 5. confirm; 6. unschedule what came back late or unknown (crit. 24).
@@ -113,6 +113,6 @@ object Sync {
     fun pair(ctx: Context, url: String): Api.Http {
         val store = AlarmStore.of(ctx)
         val name = "${Build.MANUFACTURER} ${Build.MODEL}"
-        return Api(url, store.deviceId()).pair(name, null, Permissions.current(ctx))
+        return Api(url, store.deviceId()).pair(name, PushService.token(ctx), Permissions.current(ctx))
     }
 }
