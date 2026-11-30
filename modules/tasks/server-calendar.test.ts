@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
 import { tasksModule } from './server.ts'
-import type { AgentToolImpl, CalendarView, CreateTasks, Relay, Result, Tasks, TasksLink } from './types.ts'
+import type { AgentToolImpl, CalendarView, CreateTasks, Relay, Result, Task, Tasks, TasksLink } from './types.ts'
 
 const AGENT: AgentToolImpl = { tools: () => [], call: async () => ({ content: [] }) }
 const LINK: TasksLink = { family: AGENT, fill: () => undefined, clear: () => undefined }
@@ -64,13 +64,27 @@ async function started(create: CreateTasks): Promise<RouteTable> {
   return routes
 }
 
+const MOVED = { id: 'c1', due: '2026-10-23' } as Task
+
+/** What the board answers a reschedule (design D5): the cases of crit. 2.8. */
+function movedFor(id: string, raw: unknown): Result<Task> {
+  if (id === 'ghost') return { ok: false, error: { code: 'not-found', reason: 'there is no card ghost on the board' } }
+  if (id === 'done') return { ok: false, error: { code: 'conflict', reason: 'a card in done keeps its day' } }
+  if ((raw as { due?: unknown } | undefined)?.due !== '2026-10-23') return { ok: false, error: { code: 'invalid', field: 'due', reason: 'is more than 366 days from today' } }
+  return { ok: true, value: MOVED }
+}
+
 async function onBoard(calls: unknown[]): Promise<RouteTable> {
   const calendar: Tasks['calendar'] = (raw) => {
     calls.push(raw)
     return answerFor(raw)
   }
-  // Only what the module touches here: `calendar`, and `agent` and `stop` for start and stop.
-  const tasks = { calendar, agent: AGENT, stop: async () => undefined } as Partial<Tasks> as Tasks
+  const reschedule: Tasks['reschedule'] = async (id, raw) => {
+    calls.push([id, raw])
+    return movedFor(id, raw)
+  }
+  // Only what the module touches here: `calendar`, `reschedule`, and `agent` and `stop` for start and stop.
+  const tasks = { calendar, reschedule, agent: AGENT, stop: async () => undefined } as Partial<Tasks> as Tasks
   return started(async () => ({ ok: true, tasks }))
 }
 
@@ -113,4 +127,31 @@ test('crit. 1.10: on a relay host GET /calendar is the same 501 as every board r
   const answer = await get(routes, { month: '2026-10' })
   assert.equal(answer.status, 501)
   assert.deepEqual((answer.body as { error: unknown }).error, { code: 'relay', message: 'the board lives on omarchy', host: 'omarchy' })
+})
+
+function post(routes: RouteTable, id: string, body: unknown): Promise<ModuleResponse> {
+  const handler = routes['POST /tasks/:id/reschedule']
+  if (handler === undefined) throw new Error('no route POST /tasks/:id/reschedule')
+  const req: ModuleRequest = { method: 'POST', path: '/', params: { id }, query: {}, body }
+  return Promise.resolve(handler(req))
+}
+
+test('crit. 2.4, 2.8: POST /tasks/:id/reschedule passes the body as it came, and maps 200, 400, 404 and 409', async () => {
+  const calls: unknown[] = []
+  const routes = await onBoard(calls)
+  const moved = await post(routes, 'c1', { due: '2026-10-23' })
+  assert.equal(moved.status, 200)
+  assert.deepEqual(moved.body, MOVED)
+  assert.deepEqual(calls, [['c1', { due: '2026-10-23' }]])
+  const far = await post(routes, 'c1', { due: '2031-01-01' })
+  assert.equal(far.status, 400)
+  assert.equal((far.body as { error: { field: string } }).error.field, 'due')
+  assert.equal((await post(routes, 'ghost', { due: '2026-10-23' })).status, 404)
+  assert.equal((await post(routes, 'done', { due: '2026-10-23' })).status, 409)
+})
+
+test('crit. 1.10: on a relay host the reschedule is the same 501', async () => {
+  const relay: Relay = { where: () => ({ mode: 'relay', host: 'omarchy' }), agent: AGENT, stop: async () => undefined }
+  const routes = await started(async () => ({ ok: true, relay }))
+  assert.equal((await post(routes, 'c1', { due: '2026-10-23' })).status, 501)
 })

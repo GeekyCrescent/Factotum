@@ -311,6 +311,8 @@ export interface Tasks {
   readonly activity: () => Activity
   /** `GET /calendar`: the month's grid (spec 2026-11-28-calendario, D3). `raw` is `?month=`, shaped here. */
   readonly calendar: (raw: unknown) => Result<CalendarView>
+  /** `POST /tasks/:id/reschedule`: `{ due }`; a pending reminder moves the same days (calendario D5). */
+  readonly reschedule: (id: string, input: unknown) => Promise<Result<Task>>
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

@@ -62,7 +62,7 @@ const NOT_SNOOZABLE: readonly Status[] = ['triage', 'done', 'canceled']
 /** The furthest a snooze reaches, from today (crit. 4.5). */
 export const MAX_SNOOZE_DAYS = 366
 
-function fail<T>(error: TaskError): Result<T> {
+export function fail<T>(error: TaskError): Result<T> {
   return { ok: false, error }
 }
 
@@ -85,7 +85,7 @@ function columnOf(tasks: readonly Task[], status: Status, without: string): read
  * `tasks` with `card` placed at `index` of its column: one new key, or the whole column with new
  * keys when the gap is spent (`order.ts`).
  */
-function place(tasks: readonly Task[], card: Task, index: number): readonly Task[] {
+export function place(tasks: readonly Task[], card: Task, index: number): readonly Task[] {
   const column = columnOf(tasks, card.status, card.id)
   const keys = insertAt(
     column.map((t) => t.order),
@@ -103,7 +103,7 @@ function place(tasks: readonly Task[], card: Task, index: number): readonly Task
   return [...others, placed]
 }
 
-function endOf(tasks: readonly Task[], status: Status, without: string): number {
+export function endOf(tasks: readonly Task[], status: Status, without: string): number {
   return columnOf(tasks, status, without).length
 }
 
@@ -123,7 +123,7 @@ function awake(card: Task): Task {
   return rest
 }
 
-function withTask(board: Board, tasks: readonly Task[], id: string): Changed {
+export function withTask(board: Board, tasks: readonly Task[], id: string): Changed {
   const next: Board = { ...board, tasks }
   return { board: next, task: tasks.find((t) => t.id === id) as Task }
 }

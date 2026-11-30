@@ -102,6 +102,8 @@ function routeTable(holder: Holder): RouteTable {
     'POST /tasks/:id/move': withTasks(async (tasks, req) => answer(await tasks.move(id(req), req.body))),
     'POST /tasks/:id/accept': withTasks(async (tasks, req) => answer(await tasks.accept(id(req), req.body))),
     'POST /tasks/:id/snooze': withTasks(async (tasks, req) => answer(await tasks.snooze(id(req), req.body))),
+    // Another day, and its pending reminder with it (spec 2026-11-28-calendario, D5).
+    'POST /tasks/:id/reschedule': withTasks(async (tasks, req) => answer(await tasks.reschedule(id(req), req.body))),
     'POST /tasks/:id/remove': withTasks(async (tasks, req) => answer(await tasks.remove(id(req)))),
     'POST /tasks/:id/sessions': withTasks(async (tasks, req) => answer(await tasks.linkSession(id(req), req.body))),
 

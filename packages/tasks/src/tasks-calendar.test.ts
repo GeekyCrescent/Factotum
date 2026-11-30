@@ -51,3 +51,17 @@ test('the month reads the board as it is now: a card created shows on its day', 
     [['2026-10-20', 'card', made.value.id]],
   )
 })
+
+test('crit. 2.4: reschedule shapes the body, moves the card on the board, and refuses what it must', async (t) => {
+  const tasks = await started(t, () => NOW)
+  const made = await tasks.create({ title: 'Essay', status: 'todo', due: '2026-10-20', remindAt: '2026-10-20T08:00:00+11:00' })
+  assert.ok(made.ok)
+  const moved = await tasks.reschedule(made.value.id, { due: '2026-10-23' })
+  assert.ok(moved.ok)
+  assert.equal(moved.value.due, '2026-10-23')
+  assert.equal(moved.value.remindAt, '2026-10-23T08:00:00+11:00')
+  assert.equal(tasks.get(made.value.id)?.due, '2026-10-23')
+  assert.deepEqual(await tasks.reschedule(made.value.id, { due: 'soon' }), { ok: false, error: { code: 'invalid', field: 'due', reason: 'a due date is a real day, YYYY-MM-DD' } })
+  const ghost = await tasks.reschedule('ghost', { due: '2026-10-23' })
+  assert.equal(ghost.ok ? 'ok' : ghost.error.code, 'not-found')
+})

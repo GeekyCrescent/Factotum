@@ -198,3 +198,7 @@ export function parseMonth(raw: unknown): Shaped<string | undefined> {
   if (raw === undefined) return { ok: true, value: undefined }
   return typeof raw === 'string' && MONTH_PATTERN.test(raw) ? { ok: true, value: raw } : { ok: false, field: 'month', reason: 'a month is YYYY-MM' }
 }
+
+/** `POST /tasks/:id/reschedule` (design D5): the new day. How far from today needs the clock: the op checks it. */
+const rescheduleSchema = z.strictObject({ due })
+export const parseReschedule = (raw: unknown): Shaped<{ readonly due: string }> => shape(rescheduleSchema, raw)
