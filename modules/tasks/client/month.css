@@ -1,0 +1,281 @@
+/*
+ * The month (spec 2026-11-28-calendario, design D8): Grafito flat. Lines in `--line`, no shadow at rest,
+ * today's number in `--accent` with no fill, done by a check and a line through as well as by colour.
+ * Tokens by name only: no colour values here, and every transition names its properties.
+ */
+
+.t-month-nav {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.t-month-body {
+  padding: 0 var(--space-2) var(--space-4);
+}
+
+.t-month {
+  min-width: 0;
+}
+
+.t-month-head,
+.t-month-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.t-month-head span {
+  padding: var(--space-2) var(--space-1);
+  font-size: var(--text-caption);
+  color: var(--text-3);
+  text-align: center;
+}
+
+.t-month-days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.t-month-days > li {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.t-cell {
+  width: 100%;
+  height: 100%;
+  min-height: 52px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+
+.t-cell:hover {
+  background: var(--surface-2);
+}
+
+.t-cell:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.t-cell-day {
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+/* The month's own days sit on the surface; the days around it stay on the page, with dimmer text. */
+.t-month-days > .t-day-in {
+  background: var(--surface);
+}
+
+.t-cell-outside .t-cell-day,
+.t-cell-outside .t-cell-line {
+  color: var(--text-3);
+}
+
+.t-cell-today .t-cell-day {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.t-cell-selected {
+  background: var(--surface-2);
+}
+
+.t-cell-dots {
+  display: flex;
+  gap: var(--space-1);
+  min-height: 6px;
+}
+
+.t-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+/* Open: a filled dot. Done: a ring. Shape tells them apart, not only colour. */
+.t-dot-open {
+  background: var(--text-2);
+}
+
+.t-dot-done {
+  border: 1.5px solid var(--ok);
+}
+
+.t-cell-lines {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.t-cell-line {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+  line-height: 1.35;
+}
+
+.t-cell-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t-cell-time {
+  flex: none;
+  color: var(--text-3);
+}
+
+.t-cell-done .t-cell-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.t-cell-triage {
+  color: var(--ask);
+}
+
+.t-cell-more {
+  font-size: var(--text-caption);
+  color: var(--text-3);
+}
+
+/* --- The day's list: a sheet on the phone, a panel on a wide screen --------------- */
+
+.t-day-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.t-day-row {
+  width: 100%;
+  min-height: var(--hit);
+  padding: var(--space-2) 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.t-day-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.t-day-time {
+  flex: none;
+  width: 3.2em;
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.t-day-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.t-day-done .t-day-title {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.t-day-check {
+  flex: none;
+  color: var(--ok);
+}
+
+.t-day-tags {
+  flex: none;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.t-day-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1h);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.t-day-triage {
+  border-color: var(--ask-border);
+  background: var(--ask-bg);
+  color: var(--ask);
+}
+
+.t-day-empty {
+  padding: var(--space-3) 0;
+}
+
+.t-day-head {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+@media (min-width: 900px) {
+  .t-month-nav {
+    gap: var(--space-1);
+  }
+
+  .t-month-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: var(--space-4);
+    padding: 0 var(--space-4) var(--space-5);
+  }
+
+  .t-cell {
+    min-height: 112px;
+    align-items: stretch;
+  }
+
+  .t-day-panel {
+    min-width: 0;
+    padding-top: var(--space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-cell {
+    transition: none;
+  }
+}

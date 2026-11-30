@@ -185,14 +185,23 @@ function bigBoard(): Board {
   return board(live, { cycles: history })
 }
 
+/**
+ * CPU time of this process, not the wall clock: `pnpm test` runs every package's suite at once with
+ * coverage on, and the wall clock then measures the neighbours (95 ms measured that way, 3 ms alone).
+ */
+function cpuMs(run: () => void): number {
+  const started = process.cpuUsage()
+  run()
+  const spent = process.cpuUsage(started)
+  return (spent.user + spent.system) / 1000
+}
+
 test('crit. 1.9: 2 000 cards on the board and 5 000 in the history, the median of 20 runs under 50 ms', () => {
   const big = bigBoard()
   assert.equal(big.tasks.length + big.cycles.reduce((n, c) => n + c.done.length, 0), 7000)
-  const times = Array.from({ length: 20 }, () => {
-    const started = performance.now()
-    view(big)
-    return performance.now() - started
-  }).sort((a, b) => a - b)
+  // Warmed first: the first runs pay for compiling, not for the month.
+  for (let i = 0; i < 3; i++) view(big)
+  const times = Array.from({ length: 20 }, () => cpuMs(() => view(big))).sort((a, b) => a - b)
   const median = ((times[9] ?? 0) + (times[10] ?? 0)) / 2
   assert.ok(view(big).items.length > 0)
   assert.ok(median < 50, `median ${median.toFixed(2)} ms`)

@@ -41,6 +41,7 @@ export function TopBar({
 /**
  * A screen under the bar that is not the board: a title, and the way back. `heading: false` when the
  * screen has its own main heading (the task view's card title): the bar's line is then only where.
+ * `children`: the screen's own controls, between the title and the way back (the month's ‹ › Today).
  */
 export function PageBar({
   title,
@@ -49,6 +50,7 @@ export function PageBar({
   back,
   pendingTotal,
   onMenu,
+  children,
 }: {
   readonly title: string
   readonly heading?: boolean
@@ -57,10 +59,12 @@ export function PageBar({
   readonly back: { readonly label: string; readonly go: () => void }
   readonly pendingTotal: number
   readonly onMenu: () => void
+  readonly children?: ComponentChildren
 }) {
   return (
     <TopBar pendingTotal={pendingTotal} onMenu={onMenu}>
       <div class="title">{heading ? <h1 {...(headingId === undefined ? {} : { id: headingId })}>{title}</h1> : <p class="t-bar-crumb">{title}</p>}</div>
+      {children}
       {/* `data-page-back`: where an accepted Triage card turns to on the phone (crit. 1.8). */}
       <button type="button" class="btn sm quiet t-bar-back" data-page-back onClick={back.go}>
         <Icon name="caret-left" size={16} />

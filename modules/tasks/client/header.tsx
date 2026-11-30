@@ -4,7 +4,8 @@
  * never cut, as in the mockup; beside it on a wide screen (it replaces the overdue strip, crit. 1.3) —
  * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2), «Alarms phone» (a chip
  * on a wide screen, an icon with a dot on the phone, where the chip did not fit; maqueta G1, crit. 29),
- * the Triage chip and — on the phone — the filter.
+ * the Triage chip and — on the phone — the filter. The calendar opens the month in both widths
+ * (spec 2026-11-28-calendario, decision 1), an icon with its name in `aria-label`.
  *
  * The Triage chip carries `data-triage-chip`: it is where a capture lands on the phone (D1). On a
  * wide screen with Triage as the board's first column, the chip is not drawn.
@@ -95,6 +96,9 @@ export function BoardHeader({
           <Icon name="lightbulb" size={20} />
         </button>
       )}
+      <button type="button" class="icon-btn" aria-label="Month" onClick={() => navigate('month')}>
+        <Icon name="calendar-blank" size={20} />
+      </button>
       {snoozed > 0 ? (
         <button type="button" class="btn sm quiet t-snoozed-chip" aria-haspopup="dialog" onClick={onSnoozed}>
           <span class="num">{snoozed}</span> snoozed
