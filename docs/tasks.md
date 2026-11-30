@@ -45,7 +45,8 @@ edit it first, or discard it.
 - **What's next?** proposes up to seven cards for today, each with why, and only cards that are on the
   board. It runs when you press it, never on its own.
 - **Agents.** A session you run in factotum can call the tool `create_task`: the card lands in Triage
-  with the session and its project. **At most ten per session.**
+  with the session and its project, and with the steps it named as subtasks, not done. **At most thirty
+  per session.**
 - **Run agent.** A card with a project can launch a session on it, with the card as the prompt (editable).
   The card moves to In progress and remembers the session. When the session ends, the card stays where it
   is.
@@ -148,6 +149,8 @@ clear, and nothing reaches the board without you accepting it.
 only with it), and its card lands **in Triage like any other**. The tool tells the agent to set an alarm
 only when you explicitly ask for one («wake me up», «I cannot miss this»), never on its own; and the
 alarm does not ring until you accept the card (§4). A plain reminder is a push at its hour, Triage or not.
+It can also give the card **subtasks** — the steps, in order, up to 30 of 200 characters, as you could —
+and they start not done: only you tick them off.
 
 **The alarms phone** (`/modules/tasks/phone/…`) has no credential either. Anyone on the tailnet could
 pair a phone of theirs — replacing yours — and confirm alarms it will never ring, so that the fallback
