@@ -16,9 +16,39 @@ import { useState } from 'preact/hooks'
 import type { CalendarCard, CalendarItem } from '../types.ts'
 import { Icon } from './icon.tsx'
 import { dayOf } from './model.ts'
-import { dayList, openPathOf, type RenderedItem } from './month-model.ts'
+import { dayList, isCardItem, itemKey, openPathOf, type CardItem, type OccurrenceItem, type SeriesItem } from './month-model.ts'
 import { canMove } from './reschedule-model.ts'
 import { unreadAfter, type AddResult } from './use-month.ts'
+
+/** A series' day: a future one opens its sheet (crit. 4.2); a missed one is said, with no action (crit. 4.3). */
+function SeriesRow({ item, timed, onOccurrence }: { readonly item: SeriesItem; readonly timed: boolean; readonly onOccurrence: (item: OccurrenceItem) => void }) {
+  const time = 'time' in item ? item.time : undefined
+  if (item.kind === 'missed') {
+    return (
+      <li class="t-day-missed">
+        <span class="t-day-row">
+          {timed ? <span class="t-day-time num" /> : null}
+          <span class="t-day-title">{item.series.title}</span>
+          <span class="t-day-tags">
+            <span class="t-day-tag">missed</span>
+          </span>
+        </span>
+      </li>
+    )
+  }
+  return (
+    <li>
+      <button type="button" class="t-day-row" aria-haspopup="dialog" onClick={() => onOccurrence(item)}>
+        {timed ? <span class="t-day-time num">{time ?? ''}</span> : null}
+        <Icon name="repeat" size={16} class="t-day-repeat" />
+        <span class="t-day-title">{item.series.title}</span>
+        <span class="t-day-tags">
+          <span class="t-day-tag">Repeats</span>
+        </span>
+      </button>
+    </li>
+  )
+}
 
 function Row({
   item,
@@ -27,7 +57,7 @@ function Row({
   navigate,
   onMove,
 }: {
-  readonly item: RenderedItem
+  readonly item: CardItem
   readonly month: string
   /** Some row of the day has an hour: every row keeps the column, so the titles line up. */
   readonly timed: boolean
@@ -115,6 +145,7 @@ export function DayList({
   month,
   navigate,
   onMove,
+  onOccurrence,
   onAdd,
   error,
 }: {
@@ -123,6 +154,8 @@ export function DayList({
   readonly month: string
   readonly navigate: (rest: string) => void
   readonly onMove: (card: CalendarCard) => void
+  /** A future occurrence tapped: its sheet (crit. 4.2). */
+  readonly onOccurrence: (item: OccurrenceItem) => void
   readonly onAdd: (text: string) => Promise<AddResult>
   /** The screen's error, said under the field when an add from it fails. */
   readonly error: string | undefined
@@ -136,7 +169,11 @@ export function DayList({
       ) : (
         <ul class="t-day-list">
           {list.map((item) => (
-            <Row key={`${item.kind}:${item.card.id}`} item={item} month={month} timed={timed} navigate={navigate} onMove={onMove} />
+            isCardItem(item) ? (
+              <Row key={itemKey(item)} item={item} month={month} timed={timed} navigate={navigate} onMove={onMove} />
+            ) : (
+              <SeriesRow key={itemKey(item)} item={item} timed={timed} onOccurrence={onOccurrence} />
+            )
           ))}
         </ul>
       )}

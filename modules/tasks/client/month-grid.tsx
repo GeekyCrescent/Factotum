@@ -7,14 +7,15 @@
  * the grid reads without seeing it.
  *
  * WIDE: up to `CELL_TITLES` titles and «+N»; a Triage line carries the `tray`, a done one a line
- * through. PHONE (390 px): the number and a dot per kind — a filled dot for open, a ring for done:
- * shape, not only colour.
+ * through, an occurrence (a card or a future day) the `repeat` glyph, and a missed day says «missed»,
+ * dimmed. PHONE (390 px): the number and a dot per kind — filled for open, a square for a future
+ * occurrence, a ring for done: shape, not only colour.
  */
 
 import { Icon } from './icon.tsx'
 import type { MonthDrag } from './month-drag.ts'
 import { canDrag } from './month-drag-model.ts'
-import { CELL_TITLES, dayTitle, dotsOf, visibleIn, type Cell, type RenderedItem } from './month-model.ts'
+import { CELL_TITLES, dayTitle, dotsOf, isCardItem, itemKey, visibleIn, type Cell, type RenderedItem, type SeriesItem } from './month-model.ts'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -24,8 +25,29 @@ function labelOf(cell: Cell): string {
   return `${dayTitle(cell.date)}, ${things}${cell.isToday ? ', today' : ''}`
 }
 
+/** A series' day on a wide cell: a future one with the repeat glyph (and its hour), a missed one dimmed and said. */
+function SeriesLine({ item }: { readonly item: SeriesItem }) {
+  const time = 'time' in item ? item.time : undefined
+  if (item.kind === 'missed') {
+    return (
+      <span class="t-cell-line t-cell-missed">
+        <span class="t-cell-title">{item.series.title}</span>
+        <span class="t-cell-tag">missed</span>
+      </span>
+    )
+  }
+  return (
+    <span class="t-cell-line t-cell-occurrence">
+      {time === undefined ? null : <span class="t-cell-time num">{time}</span>}
+      <Icon name="repeat" size={11} />
+      <span class="t-cell-title">{item.series.title}</span>
+    </span>
+  )
+}
+
 /** A wide cell's line. One that `canDrag` takes the pointer: it can be carried to another day (crit. 2.5). */
 function Line({ item, drag }: { readonly item: RenderedItem; readonly drag: MonthDrag | undefined }) {
+  if (!isCardItem(item)) return <SeriesLine item={item} />
   const done = item.kind === 'done'
   const time = 'time' in item ? item.time : undefined
   const movable = drag !== undefined && canDrag(item)
@@ -42,6 +64,7 @@ function Line({ item, drag }: { readonly item: RenderedItem; readonly drag: Mont
     >
       {time === undefined ? null : <span class="t-cell-time num">{time}</span>}
       {item.card.status === 'triage' ? <Icon name="tray" size={11} /> : null}
+      {item.card.series !== undefined ? <Icon name="repeat" size={11} /> : null}
       {item.card.alarm && !done ? <Icon name="bell" size={11} /> : null}
       <span class="t-cell-title">{item.card.title}</span>
     </span>
@@ -95,7 +118,7 @@ export function MonthGrid({
                 {wide ? (
                   <span class="t-cell-lines">
                     {shown.map((item) => (
-                      <Line key={`${item.kind}:${item.card.id}`} item={item} drag={drag} />
+                      <Line key={itemKey(item)} item={item} drag={drag} />
                     ))}
                     {more > 0 ? <span class="t-cell-more num">+{more}</span> : null}
                   </span>

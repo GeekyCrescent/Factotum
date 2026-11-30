@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import type { CalendarView } from '../types.ts'
+import type { CalendarView, Task } from '../types.ts'
 import type { Api } from './contract.ts'
 import type { Held } from './month-drag-model.ts'
 import { messageOf } from './model.ts'
@@ -34,6 +34,10 @@ export interface MonthState {
   readonly move: (id: string, due: string, hold?: boolean) => Promise<boolean>
   /** `POST /capture { text, due }`: a card in Triage on that day (crit. 2.1), then the month again. */
   readonly add: (text: string, due: string) => Promise<AddResult>
+  /** `POST` a change, then the month again. Never rejects. */
+  readonly post: (path: string, body: unknown) => Promise<boolean>
+  /** `POST /series/:id/materialize`: the card of that day, made or already there. Never rejects. */
+  readonly materialize: (seriesId: string, date: string) => Promise<Task | undefined>
   /** The one card held on another day, or nothing. While there is one, no other drag starts (`month.tsx`). */
   readonly held: Held | undefined
 }
@@ -95,9 +99,10 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
    * `read`: whether the month was read after it.
    */
   const send = useCallback(
-    async (path: string, body: unknown, done: string): Promise<{ readonly posted: boolean; readonly read: boolean }> => {
+    async <T = unknown>(path: string, body: unknown, done: string): Promise<{ readonly posted: true; readonly read: boolean; readonly value: T } | { readonly posted: false; readonly read: false }> => {
+      let value: T
       try {
-        await api.post(path, body)
+        value = await api.post<T>(path, body)
       } catch (cause) {
         setSendError(messageOf(cause))
         return { posted: false, read: false }
@@ -106,7 +111,7 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
       const read = await latest.current()
       // A read's failure, said with what did go through: the next good read clears it.
       if (!read) setReadError(unreadAfter(done))
-      return { posted: true, read }
+      return { posted: true, read, value }
     },
     [api],
   )
@@ -127,6 +132,15 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
     [send],
   )
 
+  /** Any other change from the month (a Complete, a series edited or stopped): posted, then the month again. */
+  const post = useCallback(async (path: string, body: unknown): Promise<boolean> => (await send(path, body, 'Done')).posted, [send])
+
+  /** A future day of a series made a card (crit. 3.11, 4.2): the card, or nothing with the notice set. */
+  const materialize = useCallback(async (seriesId: string, date: string): Promise<Task | undefined> => {
+    const made = await send<Task>(`series/${encodeURIComponent(seriesId)}/materialize`, { date }, 'Made')
+    return made.posted ? made.value : undefined
+  }, [send])
+
   const add = useCallback(async (text: string, due: string): Promise<AddResult> => {
     const { posted, read } = await send('capture', { text, due }, 'Added')
     return !posted ? 'failed' : read ? 'added' : 'unread'
@@ -139,5 +153,5 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
     setReadError(undefined)
     setSendError(undefined)
   }, [])
-  return { view, error: sendError ?? readError, clearError, reload, move, add, held }
+  return { view, error: sendError ?? readError, clearError, reload, move, add, post, materialize, held }
 }

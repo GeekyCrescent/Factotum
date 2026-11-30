@@ -89,3 +89,53 @@
   justify-content: flex-start;
   text-align: left;
 }
+
+/* --- A series' days in the month (crit. 4.2, 4.3): `--text-3`, the repeat glyph, «missed» --------- */
+
+.t-cell-occurrence {
+  color: var(--text-3);
+}
+
+.t-cell-missed {
+  color: var(--text-3);
+}
+
+.t-cell-missed .t-cell-title {
+  opacity: 0.7;
+}
+
+.t-cell-tag {
+  flex: none;
+  font-size: var(--text-caption);
+  font-style: italic;
+}
+
+/* The phone's third dot: a square, so it reads apart from the open (filled) and done (ring) ones. */
+.t-dot-occurrence {
+  border-radius: 1px;
+  border: 1.5px solid var(--text-3);
+}
+
+.t-day-repeat {
+  flex: none;
+  color: var(--text-3);
+}
+
+.t-day-missed .t-day-row {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.t-occurrence-when,
+.t-occurrence-series {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  margin: 0 0 var(--space-2);
+}
+
+.t-occurrence-actions {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

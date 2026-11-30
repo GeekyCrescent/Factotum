@@ -13,20 +13,23 @@
  * MOVING (phase 2): «Move to day…» on a row opens `DayMoveSheet`; on a wide screen a card's line is also
  * dragged to another day (`month-drag.ts`), held there while the move is on its way. «Add to <day>»
  * makes a capture on the day. Every change reads the month again.
+ *
+ * REPEATING CARDS (phase 4): a future occurrence opens its sheet (`month-series.tsx`); a missed day is
+ * only said. Both come from the daemon, as every day here does.
  */
 
 import { useRef, useState } from 'preact/hooks'
-import type { CalendarCard } from '../types.ts'
 import { PageBar } from './bar.tsx'
 import type { ViewProps } from './contract.ts'
-import { DayMoveSheet } from './day-move-sheet.tsx'
+import { DayMoveSheet, type MovableCard } from './day-move-sheet.tsx'
 import { Icon } from './icon.tsx'
 import { DayList } from './month-day.tsx'
 import { useMonthDrag } from './month-drag.ts'
 import { withHeld } from './month-drag-model.ts'
 import { moveTargets } from './reschedule-model.ts'
 import { MonthGrid } from './month-grid.tsx'
-import { cellsOf, dayTitle, monthTitle, shiftMonth, shortMonthTitle } from './month-model.ts'
+import { cellsOf, dayTitle, monthTitle, shiftMonth, shortMonthTitle, type OccurrenceItem } from './month-model.ts'
+import { OccurrenceFlow } from './month-series.tsx'
 import { ErrorNotice } from './notice.tsx'
 import { Sheet } from './sheet.tsx'
 import { useWide } from './use-board.ts'
@@ -34,10 +37,11 @@ import { useMonth } from './use-month.ts'
 
 export function Month({ props, month }: { readonly props: ViewProps; readonly month: string | undefined }) {
   const { api, navigate, openDrawer, pendingTotal } = props
-  const { view, error, clearError, reload, move, add, held } = useMonth(api, month)
+  const { view, error, clearError, reload, move, add, post, materialize, held } = useMonth(api, month)
   const wide = useWide()
   const [picked, setPicked] = useState<string | undefined>(undefined)
-  const [moving, setMoving] = useState<CalendarCard | undefined>(undefined)
+  const [moving, setMoving] = useState<MovableCard | undefined>(undefined)
+  const [occurrence, setOccurrence] = useState<OccurrenceItem | undefined>(undefined)
   const body = useRef<HTMLDivElement>(null)
   // The URL's month wins: a second quick › counts from it, not from the month still on screen.
   const shown = month ?? view?.month
@@ -102,7 +106,7 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
                 <h2 id="t-day-panel-title" class="t-day-head" tabIndex={-1}>
                   {dayTitle(day)}
                 </h2>
-                <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onAdd={(text) => add(text, day)} error={error} />
+                <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onOccurrence={setOccurrence} onAdd={(text) => add(text, day)} error={error} />
               </aside>
             ) : null}
           </div>
@@ -111,9 +115,23 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
       {/* Beside the bar, not inside the screen: the sheet makes inert what is beside it, ‹ › included. */}
       {!wide && day !== undefined && view !== undefined ? (
         <Sheet id="t-day-sheet-title" title={dayTitle(day)} onClose={() => setPicked(undefined)}>
-          <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onAdd={(text) => add(text, day)} error={error} />
+          <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onOccurrence={setOccurrence} onAdd={(text) => add(text, day)} error={error} />
         </Sheet>
       ) : null}
+      {occurrence === undefined || view === undefined ? null : (
+        <OccurrenceFlow
+          item={occurrence}
+          month={view.month}
+          today={view.today}
+          api={api}
+          error={error}
+          post={post}
+          materialize={materialize}
+          navigate={navigate}
+          onMoveCard={setMoving}
+          onClose={() => setOccurrence(undefined)}
+        />
+      )}
       {moving === undefined || view === undefined ? null : (
         <DayMoveSheet
           card={moving}
