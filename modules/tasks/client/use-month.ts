@@ -33,7 +33,7 @@ export interface MonthState {
    */
   readonly move: (id: string, due: string, hold?: boolean) => Promise<boolean>
   /** `POST /capture { text, due }`: a card in Triage on that day (crit. 2.1), then the month again. */
-  readonly add: (text: string, due: string) => Promise<boolean>
+  readonly add: (text: string, due: string) => Promise<AddResult>
   /** The one card held on another day, or nothing. While there is one, no other drag starts (`month.tsx`). */
   readonly held: Held | undefined
 }
@@ -43,6 +43,9 @@ export function pathOf(month: string | undefined): string {
 }
 
 /** What the notice says when the change went through and only the read after it did not. */
+/** How an «Add to <day>» went: in and shown, in but the month not read again, or not in at all. */
+export type AddResult = 'added' | 'unread' | 'failed'
+
 export function unreadAfter(done: string): string {
   return `${done}, but the month could not be read again. Try again to see it.`
 }
@@ -101,7 +104,8 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
       }
       setSendError(undefined)
       const read = await latest.current()
-      if (!read) setSendError(unreadAfter(done))
+      // A read's failure, said with what did go through: the next good read clears it.
+      if (!read) setReadError(unreadAfter(done))
       return { posted: true, read }
     },
     [api],
@@ -123,7 +127,13 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
     [send],
   )
 
-  const add = useCallback(async (text: string, due: string) => (await send('capture', { text, due }, 'Added')).posted, [send])
+  const add = useCallback(async (text: string, due: string): Promise<AddResult> => {
+    const { posted, read } = await send('capture', { text, due }, 'Added')
+    return !posted ? 'failed' : read ? 'added' : 'unread'
+  }, [send])
+
+  // A change refused in one month is not news in the next.
+  useEffect(() => setSendError(undefined), [month])
 
   const clearError = useCallback(() => {
     setReadError(undefined)

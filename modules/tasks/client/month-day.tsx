@@ -18,6 +18,7 @@ import { Icon } from './icon.tsx'
 import { dayOf } from './model.ts'
 import { dayList, openPathOf, type RenderedItem } from './month-model.ts'
 import { canMove } from './reschedule-model.ts'
+import { unreadAfter, type AddResult } from './use-month.ts'
 
 function Row({
   item,
@@ -68,23 +69,26 @@ function Row({
 }
 
 /**
- * «Add to Wed 3»: a capture on that day. Enter sends; the text stays if it fails, and why is said here
- * (`role="alert"`): on the phone the screen's notice is behind the sheet. `readOnly`, not `disabled`,
+ * «Add to Wed 3»: a capture on that day. Enter sends. If it fails the text stays; if it went in and only
+ * the read after it failed, the text goes (so it is not added twice). Either way it is said HERE, with
+ * `role="alert"`: on the phone the screen's notice is behind the sheet. `readOnly`, not `disabled`,
  * while it sends, so the focus stays in the field for the next one.
  */
-function AddToDay({ date, onAdd, error }: { readonly date: string; readonly onAdd: (text: string) => Promise<boolean>; readonly error: string | undefined }) {
+function AddToDay({ date, onAdd, error }: { readonly date: string; readonly onAdd: (text: string) => Promise<AddResult>; readonly error: string | undefined }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [outcome, setOutcome] = useState<AddResult | undefined>(undefined)
   const submit = async (event: Event): Promise<void> => {
     event.preventDefault()
     const value = text.trim()
     if (value === '' || busy) return
     setBusy(true)
-    setFailed(false)
+    setOutcome(undefined)
     try {
-      if (await onAdd(value)) setText('')
-      else setFailed(true)
+      const result = await onAdd(value)
+      // In, even if not shown yet: the text goes, so it is not added twice.
+      if (result !== 'failed') setText('')
+      setOutcome(result)
     } finally {
       setBusy(false)
     }
@@ -96,9 +100,9 @@ function AddToDay({ date, onAdd, error }: { readonly date: string; readonly onAd
         <Icon name="plus" size={14} />
         <input type="text" class="t-day-add-input" placeholder={label} aria-label={label} value={text} readOnly={busy} maxLength={1000} onInput={(event) => setText((event.target as HTMLInputElement).value)} />
       </form>
-      {failed ? (
+      {outcome === 'failed' || outcome === 'unread' ? (
         <p class="t-move-error" role="alert">
-          {error ?? 'It was not added.'}
+          {outcome === 'unread' ? unreadAfter('Added') : (error ?? 'It was not added.')}
         </p>
       ) : null}
     </>
@@ -119,7 +123,7 @@ export function DayList({
   readonly month: string
   readonly navigate: (rest: string) => void
   readonly onMove: (card: CalendarCard) => void
-  readonly onAdd: (text: string) => Promise<boolean>
+  readonly onAdd: (text: string) => Promise<AddResult>
   /** The screen's error, said under the field when an add from it fails. */
   readonly error: string | undefined
 }) {

@@ -120,7 +120,8 @@ export function useMonthDrag(grid: RefObject<HTMLElement>, enabled: boolean, onD
         .catch(() => undefined)
         .finally(() => {
           lifted.copy.remove()
-          setDragging(undefined)
+          // Only this drag's dim: another may have started while this copy landed.
+          setDragging((was) => (was === now.id ? undefined : was))
         })
     }
     if (to !== undefined) drop.current(now.id, to)
@@ -181,7 +182,8 @@ export function useMonthDrag(grid: RefObject<HTMLElement>, enabled: boolean, onD
       event.preventDefault()
       end(false, false)
     }
-    const onBlur = (): void => end(false, false)
+    // Back from another window the release was never seen here: nothing waits for it.
+    const onBlur = (): void => end(false, true)
     const onScroll = (): void => {
       if (live.current?.started === true) live.current.boxes = measure(grid.current)
     }
@@ -210,6 +212,8 @@ export function useMonthDrag(grid: RefObject<HTMLElement>, enabled: boolean, onD
   const start = useCallback(
     (event: PointerEvent, id: string, from: string): void => {
       if (!enabled || live.current !== undefined || event.button !== 0 || event.pointerType === 'touch') return
+      // A new press: whatever release an old cancel waited for is not coming.
+      swallowOnUp.current = false
       const line = event.currentTarget as HTMLElement
       try {
         line.setPointerCapture(event.pointerId)

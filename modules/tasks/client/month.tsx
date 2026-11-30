@@ -34,7 +34,7 @@ import { useMonth } from './use-month.ts'
 
 export function Month({ props, month }: { readonly props: ViewProps; readonly month: string | undefined }) {
   const { api, navigate, openDrawer, pendingTotal } = props
-  const { view, error, reload, move, add, held } = useMonth(api, month)
+  const { view, error, clearError, reload, move, add, held } = useMonth(api, month)
   const wide = useWide()
   const [picked, setPicked] = useState<string | undefined>(undefined)
   const [moving, setMoving] = useState<CalendarCard | undefined>(undefined)
@@ -81,7 +81,16 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
       <div class="t-screen t-month-screen">
         {error === undefined ? null : (
           <div class="t-pad-x">
-            <ErrorNotice message={error} action={{ label: 'Try again', run: () => void reload() }} />
+            <ErrorNotice
+              message={error}
+              action={{
+                label: 'Try again',
+                run: () => {
+                  clearError()
+                  void reload()
+                },
+              }}
+            />
           </div>
         )}
         {view === undefined ? null : (
