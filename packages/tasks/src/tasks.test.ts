@@ -280,3 +280,41 @@ test('the facade arms the reminders: one interval, and a due reminder goes out b
   assert.deepEqual(sent, ['/m/tasks/r'])
   assert.notEqual(tasks.get('r')?.remindedAt, null)
 })
+
+// --- alarms through the facade (spec 2026-11-28-alarmas, E2–E3) --------------------------------
+
+const PHONE_DEVICE = '6f1c3e0a-1b2c-4d5e-8f90-123456789abc'
+const PHONE_PERMS = { notifications: true, exactAlarm: true, fullScreen: true }
+
+test('E3: GET /board carries alarmStates for the cards with an alarm, and none without; pairing and confirming moves it', async (t) => {
+  const at = new Date(NOW.getTime() + 30 * 60_000).toISOString()
+  const seed = JSON.stringify(board([task({ id: 'a', status: 'todo', cycle: '2026-W42', remindAt: at, alarm: true }), task({ id: 'p', status: 'todo', cycle: '2026-W42' })]))
+  const { tasks } = await harness(t, { timeZone: ZONE }, seed)
+  assert.deepEqual(tasks.board().alarmStates, { a: 'no-phone' })
+  assert.equal((await tasks.phone.pair({ deviceId: PHONE_DEVICE, name: 'Pixel 8', permissions: PHONE_PERMS })).ok, true)
+  assert.deepEqual(tasks.board().alarmStates, { a: 'pending' })
+  assert.equal((await tasks.phone.ack({ deviceId: PHONE_DEVICE, scheduled: [{ key: `a@${at}`, at }], permissions: PHONE_PERMS })).ok, true)
+  assert.deepEqual(tasks.board().alarmStates, { a: 'on-phone' })
+})
+
+test('E3: a board with no alarm carries no alarmStates key', async (t) => {
+  const { tasks } = await harness(t)
+  assert.equal('alarmStates' in tasks.board(), false)
+})
+
+test('E2: the facade hands the tick phone.json from memory: a confirmed due alarm is not pushed', async (t) => {
+  const at = new Date(NOW.getTime() + 30 * 60_000).toISOString()
+  // A plain reminder due at the same tick: once it is sent, the tick has run.
+  const plain = task({ id: 'r', status: 'todo', cycle: '2026-W42', remindAt: new Date(NOW.getTime() + 30 * 60_000).toISOString() })
+  const seed = JSON.stringify(board([task({ id: 'a', status: 'todo', cycle: '2026-W42', remindAt: at, alarm: true }), plain]))
+  const sent: string[] = []
+  const timers = manualTimers()
+  const h = await harness(t, { timeZone: ZONE }, seed, { timers: timers.timers, notify: { canReach: () => true, send: async (m) => void sent.push(m.path) } })
+  await h.tasks.phone.pair({ deviceId: PHONE_DEVICE, name: 'Pixel 8', permissions: PHONE_PERMS })
+  await h.tasks.phone.ack({ deviceId: PHONE_DEVICE, scheduled: [{ key: `a@${at}`, at }], permissions: PHONE_PERMS })
+  h.clock.now = new Date(NOW.getTime() + 31 * 60_000)
+  timers.fire(60_000)
+  await eventually(() => sent.includes('/m/tasks/r'), 'the tick ran')
+  assert.deepEqual(sent.filter((p) => p === '/m/tasks/a'), [])
+  assert.equal(h.tasks.get('a')?.remindedAt, null)
+})

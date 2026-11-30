@@ -167,3 +167,20 @@
 .t-remind-shortcuts .btn {
   min-height: 36px;
 }
+
+/* The alarm switch (spec 2026-11-28-alarmas, D9): a native checkbox as a switch, its meaning beside it. */
+.t-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.t-toggle input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+  margin: 0;
+}

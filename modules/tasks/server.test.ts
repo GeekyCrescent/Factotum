@@ -78,6 +78,15 @@ function fakeTasks(calls: Calls, over: Partial<Tasks> = {}): Tasks {
     nextStatus: () => ({ running: false, last: { at: 'n', items: [{ id: 'c1', why: 'due' }], note: '' }, error: null }),
     agent: AGENT,
     where: () => ({ mode: 'board' }),
+    phone: {
+      pair: async () => ({ ok: true, value: { paired: true } }),
+      alarms: async () => ({ ok: true, value: { now: 'n', alarms: [] } }),
+      ack: async () => ({ ok: true, value: { accepted: [], late: [], unknown: [] } }),
+      check: async () => ({ ok: true, value: { ring: true } }),
+      action: async () => ({ ok: true, value: { ok: true } }),
+      unpair: async () => ({ ok: true, value: { paired: false } }),
+      view: () => null,
+    },
     fromPeer: async (raw) => {
       calls.log.push(`fromPeer ${JSON.stringify(raw)}`)
       return { content: [{ type: 'text', text: 'added' }] }

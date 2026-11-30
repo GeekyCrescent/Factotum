@@ -38,5 +38,6 @@ export type {
   TasksLink,
   WhereView,
 } from './types.ts'
+export type { AlarmState, AlarmView, Phone, PhoneError, PhoneResult, PhoneView } from './phone/types.ts'
 export { createTasks } from './tasks.ts'
 export { createTasksLink } from './link.ts'

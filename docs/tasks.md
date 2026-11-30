@@ -72,6 +72,29 @@ the app closed; tapping it opens the card. A reminder is sent once. If the daemo
 it is sent when it comes back **within 24 hours**; later than that the card shows it as missed. While no
 device is subscribed to notifications, reminders wait.
 
+### Alarms
+
+A reminder can be marked **Alarm** on its card: it then rings on your Android phone like the Clock app —
+it wakes the phone, takes the screen and rings until you press **Dismiss**, **Complete**, **5 min** or
+**10 min**. Snoozing stays on the phone; Dismiss and Complete reach the board (sent later if the phone had
+no network). Once synced, an alarm **rings with no network**. The app is in `apps/android/` (its README
+says how to build and install it) and talks to the board host's address. See
+[ADR-0023](adr/0023-alarms-phone-app.md).
+
+- **The phone confirms** each alarm it scheduled. A confirmation counts if it reached the board **two
+  minutes before** the hour.
+- **Not confirmed in time** — no phone, a phone without network, the exact-alarm permission off, or an
+  alarm set less than two minutes ahead —, the usual push goes at the hour instead, once.
+- **Confirmed**, no push goes. If nobody dismisses or completes it in 24 hours, the card says «Not
+  answered». The board cannot tell whether the phone really rang: an app uninstalled or a phone that is
+  dead looks the same until then.
+- **A change on the board** (moving the hour, unmarking, completing, deleting) reaches the phone within
+  seconds through FCM, or at the next sync (every 15 minutes) without it; and the phone asks the board
+  once more when an alarm is about to ring, so a stale one stays silent if it can reach the board. With
+  neither, the old alarm rings.
+- The card's sheet says where each alarm stands; **Alarms phone**, in the board's bar, shows the paired
+  phone, the permissions it is missing, and **Unpair**.
+
 ## 5. The file, and that there is no backup
 
 The board is one file: `~/.factotum/<env>/modules/tasks/board.json` on the board host, readable only by
@@ -94,6 +117,10 @@ older) does not know that key, and its schema is strict:
 | no snoozed card | it starts as usual; nothing is lost | — |
 | a snoozed card | `tasks` switches off with the reason `tasks.N: Unrecognized key: "snoozedUntil"` (`N` is the card's place in the list); `board.json.bad-<date>` is written next to it; the original is left untouched | go forward again, or unsnooze every card before going back |
 | a card canceled from the Monday pile | it starts as usual: in the file it is one more `canceled` card | — |
+| a card marked **Alarm** (`alarm: true`; build `30bcec7` and older) | `tasks` switches off with `tasks.N: Unrecognized key: "alarm"`; `board.json.bad-<date>` is written; the original is left untouched | go forward again, or unmark every alarm before going back. Completing, canceling or removing the reminder also removes the key |
+
+The phone's state is a file of its own, `phone.json`, next to the board: the paired phone, its
+confirmations and what it did with each alarm. An older build ignores it. Deleting it is unpairing.
 
 So before a rollback, open **N snoozed** and unsnooze them all; or, if it already happened, start the
 newer build again: it reads the untouched `board.json` as it was, with nothing lost.
@@ -105,6 +132,12 @@ anyone on your tailnet can reach it. In particular **`POST /modules/tasks/agent-
 relay host forwards to — takes the session id from its body: **anyone on the tailnet can create cards in
 your Triage, and go past the cap of ten by inventing session ids.** The worst it does is a Triage to
 clear, and nothing reaches the board without you accepting it.
+
+**The alarms phone** (`/modules/tasks/phone/…`) has no credential either. Anyone on the tailnet could
+pair a phone of theirs — replacing yours — and confirm alarms it will never ring, so that the fallback
+push does not go. It is **announced** to your devices when it happens, and **Alarms phone** shows which
+phone is paired. It is no more than the board's own routes already allow: the same person can delete the
+card or move its hour ([ADR-0023](adr/0023-alarms-phone-app.md)).
 
 ## 7. For development: moving the clock
 

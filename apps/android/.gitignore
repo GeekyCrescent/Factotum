@@ -1,0 +1,9 @@
+# Firebase config of the owner's project: never in the repo (requirements §5).
+google-services.json
+local.properties
+build/
+.gradle/
+.kotlin/
+*.keystore
+*.jks
+*.apk

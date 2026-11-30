@@ -10,11 +10,15 @@
 import type { BoardView, Task } from '../types.ts'
 import type { CaptureProject } from './agent-model.ts'
 import { PriorityGlyph } from './glyphs.tsx'
+import { ALARM_ON, alarmLineOf, canMarkAlarm } from './alarm-model.ts'
 import { isOverdue, lateBy, type Draft } from './model.ts'
 import { ProjectField } from './project-field.tsx'
 import { Prop } from './prop.tsx'
 import { reminderShortcuts } from './reminder-model.ts'
 import { FIELDS, fieldsAt, type FieldKey, type Place } from './task-fields-model.ts'
+
+/** One card is open at a time, so one id names its alarm's state line. */
+const ALARM_STATE_ID = 't-alarm-state'
 
 export interface FieldContext {
   readonly task: Task
@@ -101,6 +105,35 @@ function Field({ name, ctx }: { readonly name: FieldKey; readonly ctx: FieldCont
       return <RemindField label={spec.label} value={value} due={draft.due} readOnly={readOnly} onChange={(next) => edit(name, next)} />
     case 'project':
       return <ProjectField label={spec.label} value={value} readOnly={readOnly} view={ctx.view} hostProjects={ctx.hostProjects} onChange={(next) => edit(name, next)} />
+    case 'toggle': {
+      // Without a reminder, or on a finished card, there is nothing for an alarm to ring at.
+      if (!canMarkAlarm(draft.remind, ctx.task.status)) return null
+      // The state of the SAVED alarm (crit. 28): none while the switch was just turned on and not yet sent.
+      const state = ctx.task.alarm === true && value === ALARM_ON ? ctx.view.alarmStates?.[ctx.task.id] : undefined
+      const line = state === undefined ? undefined : alarmLineOf(state)
+      return (
+        <Prop label={spec.label}>
+          <span class="t-alarm">
+            <label class="t-toggle">
+              <input
+                type="checkbox"
+                role="switch"
+                {...(line === undefined ? {} : { 'aria-describedby': ALARM_STATE_ID })}
+                checked={value === ALARM_ON}
+                disabled={readOnly}
+                onChange={(event) => edit(name, (event.target as HTMLInputElement).checked ? ALARM_ON : '')}
+              />
+              <span>{control.hint}</span>
+            </label>
+            {line === undefined ? null : (
+              <span id={ALARM_STATE_ID} class="t-alarm-state" data-tone={line.tone}>
+                {line.text}
+              </span>
+            )}
+          </span>
+        </Prop>
+      )
+    }
   }
 }
 

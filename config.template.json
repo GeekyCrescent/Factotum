@@ -61,6 +61,10 @@
     "tasks: the kanban board. It lives on ONE host, the one that is always on (mode board); on the",
     "other host use mode relay with relayTo, the board host's machine name. There is NO backup of",
     "the board. Read docs/tasks.md before turning it on.",
+    "tasks.phone.fcm (optional, board host only): serviceAccountFile is an ABSOLUTE path to the JSON key",
+    "of a Firebase service account allowed to send FCM, in a 0600 file. With it, the alarms phone",
+    "(apps/android) hears of a change in seconds; without it, every 15 minutes. A bad block switches",
+    "FCM off, never the board. Remove the phone block if you have no alarms phone.",
     "",
     "mockups: a client's request to a deployed URL by stages, on ONE host (the one with the vault",
     "and vercel). docsSiteId is the sessions project that contains vault.projectsDir; workRoot is",
@@ -141,7 +145,12 @@
       "enabled": false,
       "mode": "board",
       "timeZone": "Australia/Sydney",
-      "model": "sonnet"
+      "model": "sonnet",
+      "phone": {
+        "fcm": {
+          "serviceAccountFile": "/home/you/.factotum/secrets/fcm-service-account.json"
+        }
+      }
     },
     "mockups": {
       "enabled": false,

@@ -69,6 +69,8 @@ export interface Task {
   readonly completedAt: string | null
   /** `YYYY-MM-DD`, the day it comes back. ABSENT when not snoozed: never `null` (crit. 4.8). */
   readonly snoozedUntil?: string
+  /** `true`: it rings as an alarm on the paired phone. ABSENT otherwise, never `false` (alarmas D1). */
+  readonly alarm?: true
 }
 
 export interface ClosedCycle {
@@ -99,6 +101,8 @@ export interface BoardView {
   readonly today: string
   /** The last answer of What's next: the board and Today in one read (crit. 3.3). */
   readonly next: NextResult | null
+  /** By card id, the state of each alarm on the cards above (spec 2026-11-28-alarmas, D4). Absent with none. */
+  readonly alarmStates?: Readonly<Record<string, AlarmState>>
 }
 
 export interface CycleSummary {
@@ -198,7 +202,54 @@ export interface Tasks {
   readonly where: () => WhereView
   /** `POST /agent-tasks`: a `create_task` the relay of the other host forwarded (design D8). */
   readonly fromPeer: (raw: unknown) => Promise<AgentToolResult>
+  /** The alarms phone (spec 2026-11-28-alarmas, D3). */
+  readonly phone: Phone
   readonly stop: () => Promise<void>
+}
+
+// --- the alarms phone (spec 2026-11-28-alarmas, D3): a COPY of `packages/tasks/src/phone/types.ts` ---
+
+export interface PhonePermissionsView {
+  readonly notifications: boolean
+  readonly exactAlarm: boolean
+  readonly fullScreen: boolean
+}
+
+/** `GET /phone`: no token, no deviceId, no origin (design D9). */
+export interface PhoneView {
+  readonly name: string
+  readonly pairedAt: string
+  readonly lastSeenAt: string
+  readonly permissions: PhonePermissionsView
+  readonly fcm: 'ok' | 'stale' | 'off'
+}
+
+/** Where one alarm stands, for the card's sheet (design D4; crit. 28). */
+export type AlarmState = 'no-phone' | 'pending' | 'will-push' | 'on-phone' | 'dismissed' | 'pushed' | 'not-answered'
+
+export interface AlarmView {
+  readonly key: string
+  readonly taskId: string
+  readonly title: string
+  readonly at: string
+}
+
+export type PhoneError =
+  | { readonly code: 'invalid'; readonly field: string; readonly reason: string }
+  | { readonly code: 'not-paired'; readonly reason: string }
+  | { readonly code: 'stale'; readonly reason: string }
+  | { readonly code: 'module-error'; readonly reason: string }
+
+export type PhoneResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: PhoneError }
+
+export interface Phone {
+  readonly pair: (raw: unknown) => Promise<PhoneResult<{ readonly paired: true }>>
+  readonly alarms: (deviceId: string | undefined) => Promise<PhoneResult<{ readonly now: string; readonly alarms: readonly AlarmView[] }>>
+  readonly ack: (raw: unknown) => Promise<PhoneResult<{ readonly accepted: readonly string[]; readonly late: readonly string[]; readonly unknown: readonly string[] }>>
+  readonly check: (raw: unknown) => Promise<PhoneResult<{ readonly ring: boolean }>>
+  readonly action: (raw: unknown) => Promise<PhoneResult<{ readonly ok: true }>>
+  readonly unpair: () => Promise<PhoneResult<{ readonly paired: false }>>
+  readonly view: () => PhoneView | null
 }
 
 /** `GET /where` (crit. 29b): this host keeps the board, or relays to the one that does. */

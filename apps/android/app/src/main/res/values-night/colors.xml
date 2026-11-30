@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Grafito, dark. -->
+<resources>
+    <color name="bg">#0D0E11</color>
+    <color name="surface">#131518</color>
+    <color name="surface_2">#1C1E22</color>
+    <color name="line">#26282D</color>
+    <color name="text">#EFF0F2</color>
+    <color name="text_2">#AEB1B8</color>
+    <color name="text_3">#8F929A</color>
+    <color name="accent">#4767D3</color>
+    <color name="accent_text">#90AEFE</color>
+    <color name="on_accent">#FCFCFC</color>
+    <color name="ok">#6CD092</color>
+    <color name="on_ok">#0D0E11</color>
+    <color name="ask">#F3BD5C</color>
+    <color name="ask_tint">#29231A</color>
+    <color name="ask_line">#574629</color>
+</resources>

@@ -79,6 +79,8 @@ const editable = {
   estimate: estimate.nullable().optional(),
   due: due.nullable().optional(),
   remindAt: remindAt.nullable().optional(),
+  // `false` removes it. Whether the card can take one needs the card: the op checks it (design D1).
+  alarm: z.boolean().optional(),
   subtasks: subtasks.optional(),
 }
 
@@ -108,7 +110,8 @@ function present<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T
 }
 
-function shape<T>(schema: z.ZodType, raw: unknown): Shaped<T> {
+/** Also the phone's routes (`phone/routes-model.ts`): one place that turns a zod issue into `{ field, reason }`. */
+export function shape<T>(schema: z.ZodType, raw: unknown): Shaped<T> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return { ok: false, field: 'body', reason: 'the body must be a JSON object' }
   }

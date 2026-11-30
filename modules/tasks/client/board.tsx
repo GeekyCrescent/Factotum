@@ -38,6 +38,9 @@ import { FilterMenus, FilterSheet, readFilter, writeFilter } from './filters.tsx
 import { acceptFlight, columnHead } from './fly-targets.ts'
 import { landCapture, type Landing } from './land-capture.ts'
 import { BoardHeader } from './header.tsx'
+import { phoneChipOf } from './alarm-model.ts'
+import { PairedPhoneSheet } from './paired-phone-sheet.tsx'
+import { usePhone } from './use-phone.ts'
 import {
   columnsOf,
   filterCount,
@@ -85,6 +88,9 @@ export function Board({
   // The microphone: the sessions module's dictation on the host serving the app (criterion 25).
   const dictation = peerModule('sessions', undefined)
   const board = useBoard(api)
+  // Read with the board, and again each time it is: «last synced» follows (crit. 29).
+  const phone = usePhone(api, board.view)
+  const [phoneOpen, setPhoneOpen] = useState(false)
   // What's next lives here, not in its sheet: a run goes on after the sheet closes, and when it ends
   // the board is read again once (design D7). Mounting it reads nothing; the sheet's `begin` does.
   const next = useNext(api, () => void board.reload())
@@ -219,6 +225,8 @@ export function Board({
         onLate={openLate}
         snoozed={snoozing.snoozed.length}
         onSnoozed={snoozing.openList}
+        phone={phone.phone === undefined ? undefined : phoneChipOf(phone.phone)}
+        onPhone={() => setPhoneOpen(true)}
         // On a wide screen Triage is the board's first column: the chip is the phone's way in.
         showTriage={view.triage > 0 && !triageColumn}
         filters={filterCount(filter)}
@@ -227,6 +235,20 @@ export function Board({
         pendingTotal={pendingTotal}
         onMenu={openDrawer}
       />
+      {phoneOpen && phone.phone !== undefined ? (
+        <PairedPhoneSheet
+          phone={phone.phone}
+          boardHost={props.host}
+          onUnpair={async () => {
+            const ok = await phone.unpair()
+            // Every alarm's state changed with it (on the phone → it goes as a push): read the board again.
+            if (ok) void board.reload()
+            return ok
+          }}
+          onClose={() => setPhoneOpen(false)}
+          focusBack={() => root.current?.closest('.t-screen')?.querySelector<HTMLElement>('.t-phone-chip, .t-phone-icon') ?? null}
+        />
+      ) : null}
       <TodayLane view={view} focus={fromToday.open} ask={() => navigate('next')} active={!asking} />
 
       {view.needsClose && review.deferred ? <StillOpen open={view.openCycle} current={view.currentCycle} onClose={() => navigate('review')} /> : null}

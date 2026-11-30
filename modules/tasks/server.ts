@@ -14,6 +14,7 @@
 
 import type { FactotumModule, ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
 import { tasksConfigSchema } from './config.ts'
+import { phoneRoutes } from './phone-routes.ts'
 import { CYCLE_ID_PATTERN, type CreateTasks, type Relay, type Result, type TaskError, type Tasks, type TasksLink } from './types.ts'
 
 /** Never cached: titles and notes must not stay on the device's disk (as `sessions` and `inbox`). */
@@ -140,6 +141,9 @@ function routeTable(holder: Holder): RouteTable {
       const cycle = tasks.cycle(id(req))
       return cycle === undefined ? failure({ code: 'not-found', reason: 'that cycle is not in the history' }) : ok(cycle)
     }),
+
+    // The alarms phone (spec 2026-11-28-alarmas): through the same `withTasks`, so 501 and 503 stay here.
+    ...phoneRoutes(withTasks),
   }
 }
 

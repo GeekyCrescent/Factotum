@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { captureLog, ctx, NOW, ZONE } from '../test-support.ts'
 import type { Result } from '../types.ts'
-import { createTask, moveTask, snoozeTask } from './ops.ts'
+import { createTask, moveTask, patchTask, snoozeTask } from './ops.ts'
 import { BOARD_FILE, openBoardStore, type BoardStore } from './store.ts'
 
 // --- the schema of cb5c47b, frozen ------------------------------------------------------------
@@ -90,6 +90,26 @@ function frozenParse(raw: unknown): { readonly ok: true } | { readonly ok: false
   return { ok: false, reason: `${path}: ${issue?.message ?? 'invalid'}` }
 }
 
+// --- the schema of 30bcec7, the build before alarms (spec 2026-11-28-alarmas, crit. 3) ---------
+// The frozen copy above, plus the one key 30bcec7 added. Built from the FROZEN copy, never from
+// `schema.ts`, for the reason in the header. `extend` keeps a strict object strict.
+
+const taskSchema30bcec7 = taskSchema.extend({ snoozedUntil: z.string().refine(frozenIsCalendarDate).exactOptional() })
+const board30bcec7 = frozenBoardSchema.extend({
+  tasks: z.array(taskSchema30bcec7),
+  cycles: z.array(
+    z.strictObject({ id: cycleId, closedAt: iso, done: z.array(taskSchema30bcec7), canceled: z.array(taskSchema30bcec7), carried: z.array(id) }),
+  ),
+})
+
+function frozenParse30bcec7(raw: unknown): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const parsed = board30bcec7.safeParse(raw)
+  if (parsed.success) return { ok: true }
+  const issue = parsed.error.issues[0]
+  const path = issue === undefined || issue.path.length === 0 ? '(root)' : issue.path.map(String).join('.')
+  return { ok: false, reason: `${path}: ${issue?.message ?? 'invalid'}` }
+}
+
 // --- a board written by this build ------------------------------------------------------------
 
 function ok<T>(result: Result<T>): T {
@@ -131,6 +151,32 @@ test('crit. 4.8: with a snoozed card, the schema of cb5c47b refuses the board, n
   const parsed = frozenParse(await disk())
   assert.equal(parsed.ok, false)
   assert.equal(parsed.ok ? '' : parsed.reason, 'tasks.1: Unrecognized key: "snoozedUntil"')
+})
+
+const REMIND = '2026-10-14T18:00:00+11:00'
+
+test('alarms crit. 3: a board whose alarms were all unmarked or finished is read by the schema of 30bcec7', async (t) => {
+  const { store, disk } = await written(t)
+  const unmarked = await cardIn(store, 'unmarked')
+  const finished = await cardIn(store, 'finished')
+  for (const id of [unmarked, finished]) ok(await store.change((b) => patchTask(b, id, { remindAt: REMIND, alarm: true }, ctx())))
+  ok(await store.change((b) => patchTask(b, unmarked, { alarm: false }, ctx())))
+  ok(await store.change((b) => moveTask(b, finished, { status: 'done' }, ctx())))
+  const raw = (await disk()) as { tasks: Record<string, unknown>[] }
+  assert.deepEqual(
+    raw.tasks.map((card) => 'alarm' in card),
+    [false, false],
+  )
+  assert.deepEqual(frozenParse30bcec7(raw), { ok: true })
+})
+
+test('alarms crit. 3: with an alarm, the schema of 30bcec7 refuses the board, naming the key', async (t) => {
+  const { store, disk } = await written(t)
+  await cardIn(store, 'plain')
+  const id = await cardIn(store, 'pill')
+  ok(await store.change((b) => patchTask(b, id, { remindAt: REMIND, alarm: true }, ctx())))
+  const parsed = frozenParse30bcec7(await disk())
+  assert.equal(parsed.ok ? '' : parsed.reason, 'tasks.1: Unrecognized key: "alarm"')
 })
 
 test('crit. 4.8: a card done or canceled after a snooze carries no key, and cb5c47b reads the board', async (t) => {

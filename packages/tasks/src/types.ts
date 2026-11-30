@@ -10,6 +10,7 @@
  */
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
+import type { AlarmState, Phone } from './phone/types.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]
@@ -81,6 +82,11 @@ export interface Task {
    * and the build before reads it (crit. 4.8).
    */
   readonly snoozedUntil?: string
+  /**
+   * `true`: the reminder rings as an alarm on the paired phone (spec 2026-11-28-alarmas, D1). ABSENT
+   * otherwise — never `false` — and only while there is a reminder and the card is not finished.
+   */
+  readonly alarm?: true
 }
 
 /** A closed cycle keeps COPIES of what was done and canceled in it; nothing is ever pruned (S9). */
@@ -137,6 +143,8 @@ export interface BoardView {
   readonly today: string
   /** The last answer of What's next, as kept: one read paints the board and Today (crit. 3.3). */
   readonly next: NextResult | null
+  /** By card id, the state of each alarm on the cards above (spec 2026-11-28-alarmas, D4). Absent with none. */
+  readonly alarmStates?: Readonly<Record<string, AlarmState>>
 }
 
 export interface CycleSummary {
@@ -187,6 +195,8 @@ export interface NewTask {
   readonly estimate?: Estimate | null
   readonly due?: string | null
   readonly remindAt?: string | null
+  /** Only with `remindAt` (design D1). */
+  readonly alarm?: boolean
   readonly subtasks?: readonly SubtaskInput[]
 }
 
@@ -208,6 +218,8 @@ export interface TaskPatch {
   readonly estimate?: Estimate | null
   readonly due?: string | null
   readonly remindAt?: string | null
+  /** `true` marks the reminder as an alarm, `false` unmarks it (design D1). */
+  readonly alarm?: boolean
   readonly subtasks?: readonly SubtaskInput[]
 }
 
@@ -304,6 +316,8 @@ export interface Tasks {
   readonly where: () => WhereView
   /** `POST /agent-tasks`: a `create_task` the relay of the other host forwarded (design D8; S11). */
   readonly fromPeer: (raw: unknown) => Promise<AgentToolResult>
+  /** The alarms phone (spec 2026-11-28-alarmas, D3): its routes, one member each. */
+  readonly phone: Phone
   readonly stop: () => Promise<void>
 }
 

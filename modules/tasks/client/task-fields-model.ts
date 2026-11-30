@@ -28,6 +28,8 @@ export type Control =
   | { readonly kind: 'datetime' }
   /** A select of the hosts' projects, or a name and a host by hand when none answered. */
   | { readonly kind: 'project' }
+  /** On or off, with what it means beside it. The alarm (spec 2026-11-28-alarmas, D9). */
+  | { readonly kind: 'toggle'; readonly hint: string }
 
 export interface FieldSpec {
   readonly label: string
@@ -59,6 +61,8 @@ export const FIELDS = {
   },
   due: { label: 'Due', control: { kind: 'date' }, place: 'props', order: 1 },
   remind: { label: 'Reminder', control: { kind: 'datetime' }, place: 'props', order: 2 },
+  // Under the reminder it depends on; hidden while it cannot be set (`canMarkAlarm`).
+  alarm: { label: 'Alarm', control: { kind: 'toggle', hint: 'Rings on the phone' }, place: 'props', order: 2.5 },
 } as const satisfies Record<keyof Draft, FieldSpec>
 
 export type FieldKey = keyof typeof FIELDS

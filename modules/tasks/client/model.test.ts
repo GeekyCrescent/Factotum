@@ -24,15 +24,14 @@ import {
   dropAt,
   isOverdue,
   labelsFrom,
-  localInputOf,
   matches,
   neighbours,
   parseFilter,
   progressOf,
   projectKey,
-  reminderFrom,
   serializeFilter,
 } from './model.ts'
+import { localInputOf, reminderFrom } from './reminder-model.ts'
 
 function card(id: string, over: Partial<Task> = {}): Task {
   return {
@@ -318,4 +317,27 @@ test('the board: an empty working column is a rail, Done and Canceled show only 
 test('how many filters are on', () => {
   assert.equal(filterCount({}), 0)
   assert.equal(filterCount({ area: '8780', project: '/factotum' }), 2)
+})
+
+// --- the alarm (spec 2026-11-28-alarmas, D9; crit. 2) ------------------------------------------
+
+test('crit. 2: draftOf reads the alarm, and an untouched draft patches nothing', () => {
+  const task = card('a', { remindAt: reminderFrom('2026-10-16T09:00'), alarm: true })
+  assert.equal(draftOf(task).alarm, 'on')
+  assert.equal(draftOf(card('b')).alarm, '')
+  assert.deepEqual(patchOf(task, draftOf(task)), {})
+})
+
+test('crit. 2: marking and unmarking send alarm, only when it changed', () => {
+  const plain = card('a', { remindAt: reminderFrom('2026-10-16T09:00') })
+  assert.deepEqual(patchOf(plain, { ...draftOf(plain), alarm: 'on' }), { alarm: true })
+  const marked = card('b', { remindAt: reminderFrom('2026-10-16T09:00'), alarm: true })
+  assert.deepEqual(patchOf(marked, { ...draftOf(marked), alarm: '' }), { alarm: false })
+})
+
+test('crit. 2: clearing the reminder clears the alarm in the same patch, never alarm true with no reminder', () => {
+  const marked = card('a', { remindAt: reminderFrom('2026-10-16T09:00'), alarm: true })
+  assert.deepEqual(patchOf(marked, { ...draftOf(marked), remind: '' }), { remindAt: null, alarm: false })
+  const plain = card('b')
+  assert.deepEqual(patchOf(plain, { ...draftOf(plain), alarm: 'on' }), {})
 })

@@ -61,6 +61,8 @@ const taskSchema = z.strictObject({
   // `.exactOptional()`, not `.optional()`: absent or a day, never `undefined` — which is what lets
   // `parseBoard` hand `parsed.data` over as a `Board` under `exactOptionalPropertyTypes` (design D6).
   snoozedUntil: z.string().refine(isCalendarDate).exactOptional(),
+  // The same modifier, for the same reason: `true` or absent, never `false` (spec 2026-11-28-alarmas, D1).
+  alarm: z.literal(true).exactOptional(),
 })
 
 export const boardSchema = z.strictObject({
