@@ -102,8 +102,11 @@ export function TaskView(props: Props) {
           const toMonth = props.onSeries
           api
             .get(`series/${encodeURIComponent(id)}`)
-            .then(() => current && toMonth())
-            .catch(() => current && setFetched(null))
+            .then(
+              () => current && toMonth(),
+              // Only a 404 means «nothing by that id»; anything else is said as the error it is.
+              (failure: unknown) => current && (statusOf(failure) === 404 ? setFetched(null) : setFetchError(messageOf(failure))),
+            )
         }
       })
     return () => {

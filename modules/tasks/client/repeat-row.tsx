@@ -10,10 +10,9 @@
  *   only the words.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { Series, Task } from '../types.ts'
 import type { Api } from './contract.ts'
-import { Prop } from './prop.tsx'
 import { repeatsLine } from './repeat-model.ts'
 import { RepeatSheet, type RepeatSave } from './repeat-sheet.tsx'
 import { canMove } from './reschedule-model.ts'
@@ -39,16 +38,36 @@ export function RepeatRow({
   const [series, setSeries] = useState<Series | null | undefined>(undefined)
   const [open, setOpen] = useState(false)
 
-  const read = useCallback(async (): Promise<void> => {
-    if (seriesId === undefined) return
-    try {
-      setSeries(await api.get<Series>(`series/${encodeURIComponent(seriesId)}`))
-    } catch {
-      // Its series is gone or cannot be read now: the row says so, and the card is still the card.
-      setSeries(null)
+  /** Reads its series. `keep`: on a failure keep what was shown (a re-read after a save that worked). */
+  const read = useCallback(
+    async (alive: () => boolean, keep: boolean): Promise<void> => {
+      if (seriesId === undefined) return
+      try {
+        const next = await api.get<Series>(`series/${encodeURIComponent(seriesId)}`)
+        if (alive()) setSeries(next)
+      } catch {
+        // Its series is gone or cannot be read now: the row says so, and the card is still the card.
+        if (alive() && !keep) setSeries(null)
+      }
+    },
+    [api, seriesId],
+  )
+  useEffect(() => {
+    let alive = true
+    // Another card's series must not show while this one's is read.
+    setSeries(undefined)
+    void read(() => alive, false)
+    return () => {
+      alive = false
     }
-  }, [api, seriesId])
-  useEffect(() => void read(), [read])
+  }, [read])
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    [],
+  )
 
   // Not an occurrence, and not a card that can start repeating: nothing to say.
   if (seriesId === undefined && (readOnly || !canMove(task.status) || task.status === 'triage')) return null
@@ -56,20 +75,25 @@ export function RepeatRow({
   const editable = !readOnly && (seriesId === undefined || (series !== undefined && series !== null))
 
   const save = async (body: RepeatSave): Promise<boolean> => {
-    const done = series === undefined || series === null ? await act(`tasks/${encodeURIComponent(task.id)}/repeat`, body) : await act(`series/${encodeURIComponent(series.id)}`, body)
-    if (done) await read()
+    // A card that does not repeat starts a series; an occurrence edits its own, never a second one.
+    if (seriesId !== undefined && (series === undefined || series === null)) return false
+    const done = series ? await act(`series/${encodeURIComponent(series.id)}`, body) : await act(`tasks/${encodeURIComponent(task.id)}/repeat`, body)
+    if (done) await read(() => mounted.current, true)
     return done
   }
   const stop = async (): Promise<boolean> => {
     if (series === undefined || series === null) return false
     const done = await act(`series/${encodeURIComponent(series.id)}/stop`, {})
-    if (done) await read()
+    if (done) await read(() => mounted.current, true)
     return done
   }
 
   return (
     <>
-      <Prop label="Repeat">
+      {/* A row, not a <label>: the button's name is its own words, not «Repeat» glued to them. */}
+      <div class="t-prop">
+        <span class="t-prop-k">Repeat</span>
+        <span class="t-prop-v">
         {editable ? (
           <button type="button" class="btn sm quiet t-repeat-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
             {words}
@@ -77,7 +101,8 @@ export function RepeatRow({
         ) : (
           <span class="dim-2">{words}</span>
         )}
-      </Prop>
+        </span>
+      </div>
       {open ? (
         <RepeatSheet
           series={series ?? undefined}

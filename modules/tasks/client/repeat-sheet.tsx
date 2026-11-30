@@ -7,11 +7,18 @@
  * and touches no card, crit. 3.9), with `templateFrom` when «Use this card…» is on. That option shows
  * only when the sheet was opened from an occurrence's view — never from the month's «Edit series».
  *
- * The form is `repeat-model.ts`: what cannot be saved names its field here, before a round trip. A
- * refusal of the daemon is said in the sheet too (`role="alert"`): the page's notice is behind it.
+ * The form is `repeat-model.ts`: what cannot be saved names its field here, before a round trip — the
+ * field is marked (`aria-invalid`, described by the message) and takes the focus. A refusal of the
+ * daemon is said in the sheet too (`role="alert"`): the page's notice is behind it.
+ *
+ * WHILE A SAVE OR A STOP IS ON ITS WAY THE SHEET DOES NOT CLOSE (review of phase 4): an answer that
+ * came after it was closed would otherwise close or act on whatever was opened since.
+ *
+ * The alarm is the owner's choice, kept while the hour is edited; it only counts with an hour
+ * (`effective`), so clearing a segment of the time does not lose it.
  */
 
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import type { Series, Weekday } from '../types.ts'
 import { formOf, PATTERNS, repeatOf, WEEKDAYS, type RepeatBody, type RepeatForm } from './repeat-model.ts'
 import { Sheet } from './sheet.tsx'
@@ -19,6 +26,13 @@ import { Sheet } from './sheet.tsx'
 export interface RepeatSave extends RepeatBody {
   /** The occurrence whose fields become the template. */
   readonly templateFrom?: string
+}
+
+const ERROR_ID = 't-repeat-error'
+
+/** The form as it counts: an alarm only with an hour. */
+function effective(form: RepeatForm): RepeatForm {
+  return { ...form, alarm: form.alarm && form.time !== '' }
 }
 
 export function RepeatSheet({
@@ -29,6 +43,7 @@ export function RepeatSheet({
   onSave,
   onStop,
   onClose,
+  focusBack,
 }: {
   /** The series being edited; none for a card about to repeat. */
   readonly series: Series | undefined
@@ -40,15 +55,20 @@ export function RepeatSheet({
   readonly onSave: (save: RepeatSave) => Promise<boolean>
   readonly onStop?: () => Promise<boolean>
   readonly onClose: () => void
+  readonly focusBack?: () => HTMLElement | null | false
 }) {
   const [form, setForm] = useState<RepeatForm>(() => formOf(series, today))
   const [useCard, setUseCard] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [tried, setTried] = useState(false)
-  const shaped = repeatOf(form)
-  const set = (over: Partial<RepeatForm>): void => setForm((was) => ({ ...was, ...over, ...(over.time === '' ? { alarm: false } : {}) }))
+  const root = useRef<HTMLDivElement>(null)
+  const shaped = repeatOf(effective(form))
+  const set = (over: Partial<RepeatForm>): void => setForm((was) => ({ ...was, ...over }))
   const toggle = (day: Weekday): void => set({ days: form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day] })
+  const close = (): void => {
+    if (!busy) onClose()
+  }
 
   const run = async (act: () => Promise<boolean>): Promise<void> => {
     if (busy) return
@@ -57,6 +77,9 @@ export function RepeatSheet({
     let done = false
     try {
       done = await act()
+    } catch {
+      // `act` is not meant to reject; if it does, it is a failure the sheet says, not a silent one.
+      done = false
     } finally {
       setBusy(false)
     }
@@ -65,11 +88,18 @@ export function RepeatSheet({
   }
   const save = (): void => {
     setTried(true)
-    if (!shaped.ok) return
+    if (!shaped.ok) {
+      root.current?.querySelector<HTMLElement>(`[data-field="${shaped.field}"]`)?.focus()
+      return
+    }
     void run(() => onSave(useCard && occurrenceId !== undefined ? { ...shaped.body, templateFrom: occurrenceId } : shaped.body))
   }
   const fieldError = tried && !shaped.ok ? shaped : undefined
+  /** The marks of a field the form refused: invalid, and described by the message. */
+  const marks = (field: keyof RepeatForm) =>
+    fieldError?.field === field ? { 'aria-invalid': true, 'aria-describedby': ERROR_ID, 'data-field': field } : { 'data-field': field }
   const pattern = form.pattern
+  const hasTime = form.time !== ''
 
   const foot = (
     <>
@@ -85,8 +115,8 @@ export function RepeatSheet({
     </>
   )
   return (
-    <Sheet id="t-repeat-title" title="Repeat" onClose={onClose} foot={foot}>
-      <div class="t-repeat">
+    <Sheet id="t-repeat-title" title="Repeat" onClose={close} foot={foot} {...(focusBack === undefined ? {} : { focusBack })}>
+      <div class="t-repeat" ref={root}>
         <label class="t-repeat-field">
           <span>Pattern</span>
           <select value={pattern} onChange={(event) => set({ pattern: (event.target as HTMLSelectElement).value as RepeatForm['pattern'] })}>
@@ -100,14 +130,29 @@ export function RepeatSheet({
         {pattern === 'days' || pattern === 'weeks' ? (
           <label class="t-repeat-field">
             <span>{pattern === 'days' ? 'Every how many days' : 'Every how many weeks'}</span>
-            <input type="number" inputMode="numeric" min={1} max={pattern === 'days' ? 365 : 52} value={form.interval} onInput={(event) => set({ interval: (event.target as HTMLInputElement).value })} />
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={pattern === 'days' ? 365 : 52}
+              value={form.interval}
+              onInput={(event) => set({ interval: (event.target as HTMLInputElement).value })}
+              {...marks('interval')}
+            />
           </label>
         ) : null}
         {pattern === 'weekly' || pattern === 'weeks' ? (
-          <fieldset class="t-repeat-days">
-            <legend>On</legend>
-            {WEEKDAYS.map((w) => (
-              <button key={w.value} type="button" class="t-repeat-day" aria-pressed={form.days.includes(w.value)} onClick={() => toggle(w.value)}>
+          <fieldset class="t-repeat-days" {...(fieldError?.field === 'days' ? { 'aria-describedby': ERROR_ID } : {})}>
+            <legend>Repeat on</legend>
+            {WEEKDAYS.map((w, i) => (
+              <button
+                key={w.value}
+                type="button"
+                class="t-repeat-day"
+                aria-pressed={form.days.includes(w.value)}
+                onClick={() => toggle(w.value)}
+                {...(i === 0 ? { 'data-field': 'days' } : {})}
+              >
                 {w.short}
               </button>
             ))}
@@ -116,28 +161,40 @@ export function RepeatSheet({
         {pattern === 'monthly' ? (
           <label class="t-repeat-field">
             <span>Day of the month</span>
-            <input type="number" inputMode="numeric" min={1} max={31} value={form.day} onInput={(event) => set({ day: (event.target as HTMLInputElement).value })} />
+            <input type="number" inputMode="numeric" min={1} max={31} value={form.day} onInput={(event) => set({ day: (event.target as HTMLInputElement).value })} {...marks('day')} />
           </label>
         ) : null}
         <label class="t-repeat-field">
           <span>Reminder at</span>
-          <input type="time" value={form.time} onInput={(event) => set({ time: (event.target as HTMLInputElement).value })} />
+          <input type="time" value={form.time} onInput={(event) => set({ time: (event.target as HTMLInputElement).value })} {...marks('time')} />
         </label>
         <label class="t-repeat-check">
-          <input type="checkbox" checked={form.alarm} disabled={form.time === ''} onChange={(event) => set({ alarm: (event.target as HTMLInputElement).checked })} />
-          <span>Alarm{form.time === '' ? <span class="dim-2"> · needs a reminder time</span> : null}</span>
+          <input
+            type="checkbox"
+            checked={form.alarm && hasTime}
+            disabled={!hasTime}
+            aria-describedby={hasTime ? undefined : 't-repeat-alarm-hint'}
+            onChange={(event) => set({ alarm: (event.target as HTMLInputElement).checked })}
+            {...marks('alarm')}
+          />
+          <span>Alarm</span>
         </label>
-        <label class="t-repeat-field">
-          <span>Ends</span>
+        {hasTime ? null : (
+          <p id="t-repeat-alarm-hint" class="t-repeat-hint dim-2">
+            An alarm needs a reminder time.
+          </p>
+        )}
+        <div class="t-repeat-field">
+          <label for="t-repeat-until">
+            <span>Ends {form.until === '' ? <span class="dim-2">· never</span> : null}</span>
+          </label>
           <span class="t-repeat-until">
-            <input type="date" min={today} value={form.until} onInput={(event) => set({ until: (event.target as HTMLInputElement).value })} />
-            {form.until === '' ? <span class="dim-2">Never</span> : (
-              <button type="button" class="btn sm quiet" onClick={() => set({ until: '' })}>
-                Never
-              </button>
-            )}
+            <input id="t-repeat-until" type="date" min={today} value={form.until} onInput={(event) => set({ until: (event.target as HTMLInputElement).value })} {...marks('until')} />
+            <button type="button" class="btn sm quiet" aria-label="Clear the end: never ends" aria-disabled={form.until === ''} onClick={() => set({ until: '' })}>
+              No end
+            </button>
           </span>
-        </label>
+        </div>
         {series !== undefined && occurrenceId !== undefined ? (
           <label class="t-repeat-check">
             <input type="checkbox" checked={useCard} onChange={(event) => setUseCard((event.target as HTMLInputElement).checked)} />
@@ -145,7 +202,7 @@ export function RepeatSheet({
           </label>
         ) : null}
         {fieldError !== undefined ? (
-          <p class="t-move-error" role="alert">
+          <p id={ERROR_ID} class="t-move-error" role="alert">
             {fieldError.reason}
           </p>
         ) : failed ? (

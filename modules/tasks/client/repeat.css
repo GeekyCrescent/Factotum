@@ -78,6 +78,11 @@
   outline-offset: 2px;
 }
 
+.t-repeat-hint {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  font-size: var(--text-small);
+}
+
 .t-repeat-check {
   display: flex;
   align-items: center;

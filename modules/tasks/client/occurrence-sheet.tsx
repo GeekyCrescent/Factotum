@@ -14,7 +14,7 @@
 import { useState } from 'preact/hooks'
 import { Icon } from './icon.tsx'
 import { dayTitle, type OccurrenceItem } from './month-model.ts'
-import { describeRepeat } from './repeat-model.ts'
+import { repeatsLine } from './repeat-model.ts'
 import { Sheet } from './sheet.tsx'
 
 export interface OccurrenceActions {
@@ -30,11 +30,14 @@ export function OccurrenceSheet({
   actions,
   error,
   onClose,
+  focusBack,
 }: {
   readonly item: OccurrenceItem
   readonly actions: OccurrenceActions
   readonly error: string | undefined
   readonly onClose: () => void
+  /** Where the focus goes once its row is gone: the occurrence just became a card. */
+  readonly focusBack?: () => HTMLElement | null | false
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -45,6 +48,9 @@ export function OccurrenceSheet({
     let done = false
     try {
       done = await act()
+    } catch {
+      // An action is not meant to reject; if one does, the sheet says so rather than going quiet.
+      done = false
     } finally {
       setBusy(false)
     }
@@ -57,13 +63,14 @@ export function OccurrenceSheet({
     </button>
   )
   return (
-    <Sheet id="t-occurrence-title" title={series.title} onClose={onClose}>
+    // While an action is on its way the sheet does not close: its answer would act on whatever came next.
+    <Sheet id="t-occurrence-title" title={series.title} onClose={() => !busy && onClose()} {...(focusBack === undefined ? {} : { focusBack })}>
       <p class="t-occurrence-when dim-2">
         <Icon name="repeat" size={14} />
         {dayTitle(item.date)}
         {'time' in item && item.time !== undefined ? <span class="num"> · {item.time}</span> : null}
       </p>
-      <p class="t-occurrence-series dim-2">{describeRepeat(series.repeat, series.remindTime, false)}</p>
+      <p class="t-occurrence-series dim-2">{repeatsLine({ repeat: series.repeat, remindTime: series.remindTime, until: null })}</p>
       <div class="t-occurrence-actions">
         {button('Complete', actions.complete, true)}
         {button('Move to day…', actions.move)}
