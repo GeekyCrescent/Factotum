@@ -67,24 +67,41 @@ function Row({
   )
 }
 
-/** «Add to Wed 3»: a capture on that day. Enter sends; the text stays if it fails. */
-function AddToDay({ date, onAdd }: { readonly date: string; readonly onAdd: (text: string) => Promise<boolean> }) {
+/**
+ * «Add to Wed 3»: a capture on that day. Enter sends; the text stays if it fails, and why is said here
+ * (`role="alert"`): on the phone the screen's notice is behind the sheet. `readOnly`, not `disabled`,
+ * while it sends, so the focus stays in the field for the next one.
+ */
+function AddToDay({ date, onAdd, error }: { readonly date: string; readonly onAdd: (text: string) => Promise<boolean>; readonly error: string | undefined }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const submit = async (event: Event): Promise<void> => {
     event.preventDefault()
     const value = text.trim()
     if (value === '' || busy) return
     setBusy(true)
-    if (await onAdd(value)) setText('')
-    setBusy(false)
+    setFailed(false)
+    try {
+      if (await onAdd(value)) setText('')
+      else setFailed(true)
+    } finally {
+      setBusy(false)
+    }
   }
   const label = `Add to ${dayOf(date)}`
   return (
-    <form class="t-day-add" onSubmit={(event) => void submit(event)}>
-      <Icon name="plus" size={14} />
-      <input type="text" class="t-day-add-input" placeholder={label} aria-label={label} value={text} disabled={busy} maxLength={1000} onInput={(event) => setText((event.target as HTMLInputElement).value)} />
-    </form>
+    <>
+      <form class="t-day-add" onSubmit={(event) => void submit(event)}>
+        <Icon name="plus" size={14} />
+        <input type="text" class="t-day-add-input" placeholder={label} aria-label={label} value={text} readOnly={busy} maxLength={1000} onInput={(event) => setText((event.target as HTMLInputElement).value)} />
+      </form>
+      {failed ? (
+        <p class="t-move-error" role="alert">
+          {error ?? 'It was not added.'}
+        </p>
+      ) : null}
+    </>
   )
 }
 
@@ -95,6 +112,7 @@ export function DayList({
   navigate,
   onMove,
   onAdd,
+  error,
 }: {
   readonly date: string
   readonly items: readonly CalendarItem[]
@@ -102,6 +120,8 @@ export function DayList({
   readonly navigate: (rest: string) => void
   readonly onMove: (card: CalendarCard) => void
   readonly onAdd: (text: string) => Promise<boolean>
+  /** The screen's error, said under the field when an add from it fails. */
+  readonly error: string | undefined
 }) {
   const list = dayList(items)
   const timed = list.some((item) => 'time' in item && item.time !== undefined)
@@ -116,7 +136,7 @@ export function DayList({
           ))}
         </ul>
       )}
-      <AddToDay key={date} date={date} onAdd={onAdd} />
+      <AddToDay key={date} date={date} onAdd={onAdd} error={error} />
     </>
   )
 }

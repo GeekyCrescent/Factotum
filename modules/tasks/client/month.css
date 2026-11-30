@@ -162,10 +162,10 @@
   color: var(--ask);
 }
 
-/* A line that can be carried to another day (wide screens): the pointer is its own here. */
+/* A line that can be carried to another day (a mouse or a pen on a wide screen; touch moves it by its sheet). */
 .t-cell-movable {
   cursor: grab;
-  touch-action: none;
+  user-select: none;
 }
 
 /* Its place while its copy is in the air. */

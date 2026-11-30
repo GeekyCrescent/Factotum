@@ -45,13 +45,22 @@ function offsetFormatterFor(timeZone: string): Intl.DateTimeFormat | undefined {
   return offsetFormatters.get(timeZone) ?? undefined
 }
 
-/** The zone's offset at an instant, in minutes east of UTC: «GMT+11:00» is 660, «GMT» is 0. */
-function offsetAt(format: Intl.DateTimeFormat, ms: number): number {
-  const name = format.formatToParts(new Date(ms)).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT'
-  const match = /^GMT([+-])(\d{2}):(\d{2})$/.exec(name)
-  if (match === null) return 0
+/**
+ * `longOffset`'s name in minutes east of UTC: «GMT+11:00» is 660, «GMT» is 0. The minus may be U+2212.
+ * Anything else (an offset with seconds, an unknown shape) is `undefined`: a wrong hour is not guessed.
+ */
+export function offsetOf(name: string): number | undefined {
+  if (name === 'GMT') return 0
+  const match = /^GMT([+\-\u2212])(\d{2}):(\d{2})$/.exec(name)
+  if (match === null) return undefined
   const minutes = Number(match[2]) * 60 + Number(match[3])
-  return match[1] === '-' ? -minutes : minutes
+  return match[1] === '+' ? minutes : -minutes
+}
+
+/** The zone's offset at an instant, in minutes, or `undefined` when its name cannot be read. */
+function offsetAt(format: Intl.DateTimeFormat, ms: number): number | undefined {
+  const name = format.formatToParts(new Date(ms)).find((part) => part.type === 'timeZoneName')?.value
+  return name === undefined ? undefined : offsetOf(name)
 }
 
 function written(offset: number): string {
@@ -62,7 +71,8 @@ function written(offset: number): string {
 
 /**
  * `date` at `time` (`HH:MM`) in `timeZone`, as ISO 8601 with its offset. A time the clocks skip moves on
- * by the gap; a time that happens twice is the first one. `undefined` for a zone Intl does not know.
+ * by the gap; a time that happens twice is the first one. `undefined` for a zone Intl does not know, or
+ * whose offset it names in a way `offsetOf` cannot read.
  */
 export function zonedInstant(date: string, time: string, timeZone: string): string | undefined {
   const format = offsetFormatterFor(timeZone)
@@ -71,10 +81,12 @@ export function zonedInstant(date: string, time: string, timeZone: string): stri
   const wall = Date.parse(`${date}T${time}:00Z`)
   const before = offsetAt(format, wall - AROUND_MS)
   const after = offsetAt(format, wall + AROUND_MS)
+  if (before === undefined || after === undefined) return undefined
   // An offset holds if the instant it gives really has it. Both may (the hour happens twice: the
   // earlier instant, the larger offset), one may, or none (the hour is skipped: the offset before).
   const holds = [before, after].filter((offset) => offsetAt(format, wall - offset * MINUTE_MS) === offset)
   const instant = holds.length === 0 ? wall - before * MINUTE_MS : Math.min(...holds.map((offset) => wall - offset * MINUTE_MS))
   const offset = offsetAt(format, instant)
+  if (offset === undefined) return undefined
   return `${new Date(instant + offset * MINUTE_MS).toISOString().slice(0, 16)}:00${written(offset)}`
 }

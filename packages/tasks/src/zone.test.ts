@@ -5,7 +5,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { localTime, zonedInstant } from './zone.ts'
+import { localTime, offsetOf, zonedInstant } from './zone.ts'
 
 test('localTime: the hour and minute of an instant in the zone, 24-hour, two digits', () => {
   assert.equal(localTime('2026-10-14T21:00:00.000Z', 'Australia/Sydney'), '08:00')
@@ -42,7 +42,7 @@ test('zonedInstant: an hour that happens twice is the first one', () => {
   assert.equal(zonedInstant('2026-11-01', '01:30', 'America/New_York'), '2026-11-01T01:30:00-04:00')
 })
 
-test('zonedInstant: a zone Intl does not know is undefined, and so stays', () => {
+test('zonedInstant: a zone Intl does not know is undefined — and again, from the remembered refusal', () => {
   assert.equal(zonedInstant('2026-10-15', '08:00', 'Mars/Olympus'), undefined)
   assert.equal(zonedInstant('2026-10-15', '08:00', 'Mars/Olympus'), undefined)
 })
@@ -58,4 +58,26 @@ test('zonedInstant and localTime go back and forth, also across a change of summ
     assert.equal(localTime(at, zone), time)
     assert.equal(at.slice(0, 10), date)
   }
+})
+
+test('zonedInstant: offsets of half and three quarters of an hour, and Lord Howe’s half-hour summer time', () => {
+  assert.equal(zonedInstant('2026-12-01', '08:00', 'Asia/Kolkata'), '2026-12-01T08:00:00+05:30')
+  assert.equal(zonedInstant('2026-12-01', '08:00', 'Asia/Kathmandu'), '2026-12-01T08:00:00+05:45')
+  assert.equal(zonedInstant('2026-12-01', '08:00', 'America/St_Johns'), '2026-12-01T08:00:00-03:30')
+  // Lord Howe goes from +10:30 to +11:00 at 02:00 on 2026-10-04: 02:15 is skipped by half an hour.
+  assert.equal(zonedInstant('2026-10-04', '02:15', 'Australia/Lord_Howe'), '2026-10-04T02:45:00+11:00')
+  // And back at 02:00 on 2026-04-05, to 01:30: 01:45 happens twice, the first at +11:00.
+  assert.equal(zonedInstant('2026-04-05', '01:45', 'Australia/Lord_Howe'), '2026-04-05T01:45:00+11:00')
+})
+
+test('offsetOf: Intl’s longOffset name in minutes; a name it cannot read is undefined, never 0', () => {
+  assert.equal(offsetOf('GMT'), 0)
+  assert.equal(offsetOf('GMT+11:00'), 660)
+  assert.equal(offsetOf('GMT+05:45'), 345)
+  assert.equal(offsetOf('GMT-03:30'), -210)
+  // Some ICU builds write the minus sign as U+2212.
+  assert.equal(offsetOf('GMT\u221205:00'), -300)
+  // A historical offset with seconds, or anything else, is not guessed at.
+  assert.equal(offsetOf('GMT-04:56:02'), undefined)
+  assert.equal(offsetOf('UTC'), undefined)
 })

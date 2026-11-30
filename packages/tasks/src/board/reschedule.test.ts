@@ -115,3 +115,17 @@ test('the same day is no change at all: the same board, so the store writes noth
   assert.equal(result.value.board, b)
   assert.equal(result.value.task, card)
 })
+
+test('the same day is no change even when that day is already beyond 366 days: not a 400', () => {
+  const card = task({ id: 'c', status: 'backlog', due: '2028-01-10' })
+  const b = one(card)
+  const result = rescheduleTask(b, 'c', { due: '2028-01-10' }, ctx())
+  assert.ok(result.ok)
+  assert.equal(result.value.board, b)
+})
+
+test('D5: moved to an earlier day, a pending reminder may land in the past — moved all the same; the tick decides', () => {
+  const card = task({ id: 'c', status: 'todo', cycle: '2026-W42', due: '2026-10-20', remindAt: '2026-10-20T08:00:00+11:00' })
+  // Today is the 14th at 10:00: 08:00 on the 14th is already gone, and the reminders' tick sends or misses it.
+  assert.equal(moved(rescheduleTask(one(card), 'c', { due: '2026-10-14' }, ctx())).remindAt, '2026-10-14T08:00:00+11:00')
+})

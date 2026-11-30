@@ -5,7 +5,9 @@
  * WHAT MOVES: `due`, and a PENDING reminder the same number of days at the same LOCAL hour
  * (`zonedInstant`), so «the evening before at 18:00» is still the evening before, also across a change
  * of summer time. A reminder already sent or marked missed stays where it was; so does one on a card
- * that had no `due` — there is no number of days to move it by.
+ * that had no `due` — there is no number of days to move it by. Moved to an earlier day, the reminder may
+ * fall in the past: it is moved all the same, and the reminders' tick sends it (under 24 h late) or marks
+ * it missed, as for any reminder.
  *
  * WHAT DOES NOT: the column and its place, `snoozedUntil` (the day changes, not when it comes back) and
  * the alarm's mark, which `settleAlarm` keeps while there is a reminder and the card is open. Its key
@@ -41,16 +43,18 @@ export function rescheduleTask(board: Board, id: string, input: { readonly due: 
   const card = board.tasks.find((t) => t.id === id)
   if (card === undefined) return fail({ code: 'not-found', reason: `there is no card ${id} on the board` })
   if (FINISHED.includes(card.status)) return fail({ code: 'conflict', reason: `a card in ${card.status} keeps its day` })
+  // The same day first: staying where it is is never refused, however far that day is.
+  if (card.due === input.due) return { ok: true, value: { board, task: card } }
   const today = localDate(ctx.now, ctx.timeZone)
   if (Math.abs(daysBetween(today, input.due)) > MAX_SNOOZE_DAYS) {
     return fail({ code: 'invalid', field: 'due', reason: `is more than ${MAX_SNOOZE_DAYS} days from today` })
   }
-  if (card.due === input.due) return { ok: true, value: { board, task: card } }
 
   const pending = card.remindAt !== null && card.remindedAt === null && !card.reminderMissed
   const remindAt =
     pending && card.remindAt !== null && card.due !== null ? movedReminder(card.remindAt, daysBetween(card.due, input.due), ctx.timeZone) : card.remindAt
-  if (remindAt === undefined) return fail({ code: 'module-error', reason: 'the board zone is not one this system knows' })
+  // The zone is checked at the door (`config.ts`): this is `Intl` naming an offset `offsetOf` cannot read.
+  if (remindAt === undefined) return fail({ code: 'module-error', reason: 'the reminder could not be placed in the board zone' })
   const next = settleAlarm({ ...card, due: input.due, remindAt, updatedAt: ctx.now.toISOString() })
   return { ok: true, value: withTask(board, board.tasks.map((t) => (t.id === id ? next : t)), id) }
 }

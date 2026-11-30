@@ -32,10 +32,17 @@ export function cellAt(boxes: readonly CellBox[], x: number, y: number): string 
   return boxes.find((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)?.date
 }
 
-/** The day a drag from `from` lands on at (x, y): another cell of the grid, or nothing. */
-export function dropOf(from: string, boxes: readonly CellBox[], x: number, y: number): string | undefined {
+/** The days the daemon takes: `min` to `max`, inclusive (`moveTargets`). */
+export interface DayBounds {
+  readonly min: string
+  readonly max: string
+}
+
+/** The day a drag from `from` lands on at (x, y): another cell of the grid within `bounds`, or nothing. */
+export function dropOf(from: string, boxes: readonly CellBox[], x: number, y: number, bounds?: DayBounds): string | undefined {
   const to = cellAt(boxes, x, y)
-  return to === from ? undefined : to
+  if (to === undefined || to === from) return undefined
+  return bounds === undefined || (to >= bounds.min && to <= bounds.max) ? to : undefined
 }
 
 export function canDrag(item: CalendarItem): boolean {

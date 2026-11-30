@@ -43,3 +43,20 @@
   color: var(--text);
   font: inherit;
 }
+
+.t-move-error {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--err-border);
+  border-radius: var(--radius-10);
+  background: var(--err-bg);
+  color: var(--err);
+  font-size: var(--text-small);
+}
+
+/* Busy, not disabled: it keeps the focus, and a second press is ignored. */
+.t-move-choices .btn[aria-disabled='true'],
+.t-move-pick .btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}

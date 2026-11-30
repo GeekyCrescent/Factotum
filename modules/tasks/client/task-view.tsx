@@ -201,7 +201,7 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, onF
         )}
         <Fields place="props" ctx={ctx} />
         {/* Another day, its pending reminder with it (spec 2026-11-28-calendario, crit. 2.4); not with changes to save. */}
-        {readOnly || changes > 0 ? null : <MoveToDay card={task} today={today} act={act} />}
+        {readOnly || changes > 0 ? null : <MoveToDay card={task} today={today} act={act} error={error} />}
       </div>
       <Subtasks task={task} readOnly={readOnly} act={act} path={path} />
       <Fields place="body" ctx={ctx} />

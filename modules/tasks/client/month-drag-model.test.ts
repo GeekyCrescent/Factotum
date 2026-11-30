@@ -31,6 +31,14 @@ test('crit. 2.5: dropOf sends only to ANOTHER cell: its own day, or outside the 
   assert.equal(dropOf('2026-12-01', BOXES, 2000, 50), undefined)
 })
 
+test('crit. 2.8: a day the daemon would refuse (beyond 366 days of today) is not a drop either', () => {
+  const bounds = { min: '2026-12-03', max: '2026-12-12' }
+  assert.equal(dropOf('2026-12-05', BOXES, 250, 50, bounds), '2026-12-03')
+  assert.equal(dropOf('2026-12-05', BOXES, 150, 50, bounds), undefined)
+  assert.equal(dropOf('2026-12-05', BOXES, 650, 150, bounds), undefined)
+  assert.equal(dropOf('2026-12-05', BOXES, 450, 150, bounds), '2026-12-12')
+})
+
 test('crit. 2.5, 2.8: only an open card or a Triage card on its day is dragged; done, reminder lines and unknown kinds are not', () => {
   assert.equal(canDrag({ kind: 'card', date: '2026-12-01', card: card('a') }), true)
   assert.equal(canDrag({ kind: 'card', date: '2026-12-01', card: card('t', { status: 'triage' }) }), true)

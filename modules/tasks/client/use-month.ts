@@ -20,13 +20,13 @@ import type { Api } from './contract.ts'
 import type { Held } from './month-drag-model.ts'
 import { messageOf } from './model.ts'
 
-
 export interface MonthState {
   readonly view: CalendarView | undefined
+  /** What went wrong last: a change sent from here, or else a read. A good read never hides a failed change. */
   readonly error: string | undefined
   readonly clearError: () => void
-  /** Reads the month again. Never rejects. */
-  readonly reload: () => Promise<void>
+  /** Reads the month again. Resolves with whether the read went through (or a newer one started). Never rejects. */
+  readonly reload: () => Promise<boolean>
   /**
    * `POST /tasks/:id/reschedule`, then the month again. With `hold`, the card is shown on `due` while the
    * post is on its way, and back on its day with the notice if it fails (crit. 2.9). Never rejects.
@@ -34,6 +34,7 @@ export interface MonthState {
   readonly move: (id: string, due: string, hold?: boolean) => Promise<boolean>
   /** `POST /capture { text, due }`: a card in Triage on that day (crit. 2.1), then the month again. */
   readonly add: (text: string, due: string) => Promise<boolean>
+  /** The one card held on another day, or nothing. While there is one, no other drag starts (`month.tsx`). */
   readonly held: Held | undefined
 }
 
@@ -41,22 +42,41 @@ export function pathOf(month: string | undefined): string {
   return month === undefined ? 'calendar' : `calendar?month=${encodeURIComponent(month)}`
 }
 
+/** What the notice says when the change went through and only the read after it did not. */
+export function unreadAfter(done: string): string {
+  return `${done}, but the month could not be read again. Try again to see it.`
+}
+
 export function useMonth(api: Api, month: string | undefined): MonthState {
   const [view, setView] = useState<CalendarView | undefined>(undefined)
-  const [error, setError] = useState<string | undefined>(undefined)
+  // Two kinds of failure, kept apart: a read that succeeds clears only a read's error (review of D7).
+  const [readError, setReadError] = useState<string | undefined>(undefined)
+  const [sendError, setSendError] = useState<string | undefined>(undefined)
+  const [held, setHeld] = useState<Held | undefined>(undefined)
   const started = useRef(0)
+  /** Moves still on their way: a read that lands meanwhile does not release their hold. */
+  const moving = useRef(0)
 
-  const reload = useCallback(async (): Promise<void> => {
+  const reload = useCallback(async (): Promise<boolean> => {
     const mine = ++started.current
     try {
       const next = await api.get<CalendarView>(pathOf(month))
-      if (mine !== started.current) return
+      if (mine !== started.current) return true
       setView(next)
-      setError(undefined)
+      setReadError(undefined)
+      // A read with no move on its way shows every card where the daemon has it: no hold is needed.
+      if (moving.current === 0) setHeld(undefined)
+      return true
     } catch (cause) {
-      if (mine === started.current) setError(messageOf(cause))
+      if (mine !== started.current) return true
+      setReadError(messageOf(cause))
+      return false
     }
   }, [api, month])
+  // A change resolves after the screen may have moved to another month: it reads the month shown THEN,
+  // never the one it was sent from (review of D7: an old read would paint over the new month).
+  const latest = useRef(reload)
+  latest.current = reload
 
   useEffect(() => {
     void reload()
@@ -67,37 +87,47 @@ export function useMonth(api: Api, month: string | undefined): MonthState {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [reload])
 
-  const [held, setHeld] = useState<Held | undefined>(undefined)
-
-  /** Posts, says a failure in the notice, reads the month again. The answer: whether the post went through. */
+  /**
+   * Posts, says a failure in the notice, reads the month again. `posted`: whether the post went through;
+   * `read`: whether the month was read after it.
+   */
   const send = useCallback(
-    async (path: string, body: unknown): Promise<boolean> => {
+    async (path: string, body: unknown, done: string): Promise<{ readonly posted: boolean; readonly read: boolean }> => {
       try {
         await api.post(path, body)
-        setError(undefined)
-        await reload()
-        return true
       } catch (cause) {
-        setError(messageOf(cause))
-        return false
+        setSendError(messageOf(cause))
+        return { posted: false, read: false }
       }
+      setSendError(undefined)
+      const read = await latest.current()
+      if (!read) setSendError(unreadAfter(done))
+      return { posted: true, read }
     },
-    [api, reload],
+    [api],
   )
 
   const move = useCallback(
     async (id: string, due: string, hold = false): Promise<boolean> => {
       if (hold) setHeld({ id, date: due })
-      const done = await send(`tasks/${encodeURIComponent(id)}/reschedule`, { due })
-      // After the read on success, so the card does not flicker back for a frame; at once on a failure.
-      setHeld(undefined)
-      return done
+      moving.current += 1
+      try {
+        const { posted, read } = await send(`tasks/${encodeURIComponent(id)}/reschedule`, { due }, 'Moved')
+        // Moved but not read again: the card stays shown where the daemon has it, until a read lands.
+        if (!posted || read) setHeld((now) => (now?.id === id && now.date === due ? undefined : now))
+        return posted
+      } finally {
+        moving.current -= 1
+      }
     },
     [send],
   )
 
-  const add = useCallback((text: string, due: string) => send('capture', { text, due }), [send])
+  const add = useCallback(async (text: string, due: string) => (await send('capture', { text, due }, 'Added')).posted, [send])
 
-  const clearError = useCallback(() => setError(undefined), [])
-  return { view, error, clearError, reload, move, add, held }
+  const clearError = useCallback(() => {
+    setReadError(undefined)
+    setSendError(undefined)
+  }, [])
+  return { view, error: sendError ?? readError, clearError, reload, move, add, held }
 }
