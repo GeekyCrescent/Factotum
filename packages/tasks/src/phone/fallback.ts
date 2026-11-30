@@ -6,12 +6,14 @@
  * (`board.json`, before sending, as it always did), and no restart between two files can lose a push
  * or send one twice. Only the phone's own `dismissed` is read from `phone.json`.
  *
- * A KEY IS NEVER BUILT HERE: `keyOf` (`alarms.ts`) gives it (crit. 30).
+ * A KEY IS NEVER BUILT HERE: `keysOf` (`alarms.ts`) gives them (crit. 30). A card has its own key and,
+ * an occurrence, the virtual one of its pattern date too: confirmed under either, it is confirmed —
+ * which is what keeps the alarm of a card born at midnight on a phone with no network (calendario crit. 3.17).
  */
 
 import { MISSED_AFTER_MS } from '../reminders.ts'
 import type { Task } from '../types.ts'
-import { keyOf } from './alarms.ts'
+import { keysOf } from './alarms.ts'
 import { ACK_LEAD_MS } from './routes-model.ts'
 import type { PhoneFile } from './store.ts'
 import type { AlarmState } from './types.ts'
@@ -29,19 +31,15 @@ export type { AlarmState }
  * - `not-answered`  24 h and nobody answered: `reminderMissed`.
  */
 
-/** Paired, and the phone confirmed this very `at` in time. `unpair` empties the acks too. */
+/** Paired, and the phone confirmed this very `at` in time, under any of the card's keys. `unpair` empties the acks too. */
 function isConfirmed(card: Task, phone: PhoneFile): boolean {
-  const key = keyOf(card)
-  return key !== undefined && phone.phone !== null && phone.acks[key]?.at === card.remindAt
+  return phone.phone !== null && keysOf(card).some((key) => phone.acks[key]?.at === card.remindAt)
 }
 
 /** The first that holds wins: the board's final word, then the phone, then the clock (design D4). */
 export function alarmStateOf(card: Task, phone: PhoneFile, now: Date): AlarmState {
   if (card.reminderMissed) return 'not-answered'
-  if (card.remindedAt !== null) {
-    const key = keyOf(card)
-    return key !== undefined && phone.outcomes[key] === 'dismissed' ? 'dismissed' : 'pushed'
-  }
+  if (card.remindedAt !== null) return keysOf(card).some((key) => phone.outcomes[key] === 'dismissed') ? 'dismissed' : 'pushed'
   if (phone.phone === null) return 'no-phone'
   if (isConfirmed(card, phone)) return 'on-phone'
   const at = Date.parse(card.remindAt ?? '')

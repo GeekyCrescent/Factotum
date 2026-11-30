@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { NOW, task } from '../test-support.ts'
 import { MISSED_AFTER_MS } from '../reminders.ts'
 import type { Task } from '../types.ts'
-import { alarmKey } from './alarms.ts'
+import { alarmKey, seriesKey } from './alarms.ts'
 import { alarmStateOf, fallbackOf } from './fallback.ts'
 import { ACK_LEAD_MS, decidePair } from './routes-model.ts'
 import { EMPTY_PHONE_FILE, type PhoneFile } from './store.ts'
@@ -89,4 +89,41 @@ test('crit. 22, 36 of tareas-kanban: more than 24 h late → missed, confirmed o
   assert.equal(fallbackOf(card, confirmed(card), NOW), 'missed')
   assert.equal(fallbackOf(card, PAIRED, NOW), 'missed')
   assert.equal(fallbackOf(card, EMPTY_PHONE_FILE, NOW), 'missed')
+})
+
+// --- occurrences (spec 2026-11-28-calendario, D10; crit. 3.17, 3.17b, 3.19) ------------------------
+
+/** Tomorrow's occurrence of series s1 as the card born at midnight: its hour, the alarm. */
+const born = (over: Partial<Task> = {}): Task => alarm(10 * MIN, { id: 'born', occurrence: { series: 's1', date: '2026-10-15' }, ...over })
+const virtualAck = (card: Task, at = card.remindAt as string): PhoneFile => ({
+  ...PAIRED,
+  acks: { [seriesKey('s1', '2026-10-15', at)]: { at, receivedAt: NOW.toISOString() } },
+})
+
+test('crit. 3.17: the virtual confirmation counts for the card born from it: wait, not push; on-phone', () => {
+  const card = born()
+  assert.equal(fallbackOf({ ...card, remindAt: iso(-MIN) }, virtualAck(card, iso(-MIN)), NOW), 'wait')
+  assert.equal(alarmStateOf(card, virtualAck(card), NOW), 'on-phone')
+  // Only that confirmation: another series' or another date's does not.
+  assert.equal(fallbackOf({ ...card, remindAt: iso(-MIN) }, { ...PAIRED, acks: { [seriesKey('s2', '2026-10-15', iso(-MIN))]: { at: iso(-MIN), receivedAt: NOW.toISOString() } } }, NOW), 'push')
+})
+
+test('crit. 3.17: dismissed on the phone under the virtual key is dismissed for the card', () => {
+  const card = born({ remindedAt: NOW.toISOString() })
+  const outcomes = { [seriesKey('s1', '2026-10-15', card.remindAt as string)]: 'dismissed' as const }
+  assert.equal(alarmStateOf(card, { ...PAIRED, outcomes }, NOW), 'dismissed')
+})
+
+test('crit. 3.17b: moved, its hour changes and the virtual confirmation of the old hour no longer counts', () => {
+  const card = born()
+  const moved = { ...card, due: '2026-10-16', remindAt: iso(24 * 60 * MIN + 10 * MIN) }
+  const due = { ...moved, remindAt: iso(-MIN) }
+  assert.equal(fallbackOf(due, virtualAck(card), NOW), 'push')
+  assert.equal(alarmStateOf(moved, virtualAck(card), NOW), 'pending')
+})
+
+test('crit. 3.19: a card confirmed before it was made to repeat stays confirmed: its key is the same', () => {
+  const card = alarm(-MIN)
+  const repeating = { ...card, occurrence: { series: 's1', date: '2026-10-14' } }
+  assert.equal(fallbackOf(repeating, confirmed(card), NOW), 'wait')
 })
