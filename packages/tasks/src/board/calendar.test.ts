@@ -152,6 +152,23 @@ test('crit. 1.8: a cell carries only what it paints: no notes, subtasks, session
   assert.ok(!JSON.stringify(view(board([full]))).includes('SECRET'))
 })
 
+test('crit. 1.5: a reminder whose day is outside the grid leaves only the card; a done card never shows its reminder', () => {
+  const b = board([
+    task({ id: 'far', status: 'todo', cycle: '2026-W42', due: '2026-10-20', remindAt: '2026-12-01T09:00:00+11:00' }),
+    task({ id: 'gone', status: 'done', cycle: '2026-W42', completedAt: '2026-10-12T03:00:00.000Z', remindAt: '2026-10-21T09:00:00+11:00' }),
+    task({ id: 'nope', status: 'canceled', cycle: '2026-W42', remindAt: '2026-10-21T09:00:00+11:00' }),
+  ])
+  assert.deepEqual(summary(view(b).items), ['2026-10-12 done gone', '2026-10-20 card far'])
+})
+
+test('a timestamp that is not one, written near the grid, is skipped without throwing', () => {
+  const b = board([
+    task({ id: 'odd', status: 'done', cycle: '2026-W42', completedAt: '2026-10-14garbage' }),
+    task({ id: 'bad', status: 'todo', cycle: '2026-W42', due: '2026-10-15', remindAt: '2026-10-15Tnope' }),
+  ])
+  assert.deepEqual(summary(view(b).items), ['2026-10-15 card bad'])
+})
+
 test('a snooze that ended by today is not marked snoozed', () => {
   const b = board([task({ id: 'woke', status: 'todo', cycle: '2026-W42', due: '2026-10-15', snoozedUntil: '2026-10-14' })])
   assert.equal(view(b).items[0]?.card.snoozed, false)

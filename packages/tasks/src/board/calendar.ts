@@ -80,16 +80,20 @@ export function calendarView(board: Board, month: string, now: Date, timeZone: s
     const day = task.completedAt === null ? undefined : dayOf(task.completedAt)
     if (day !== undefined && inGrid(day)) items.push({ kind: 'done', date: day, card: cardOf(task, today) })
   }
+  /** The pending reminder's local day and hour, or `undefined`: none, sent, missed, far, or not a time. */
+  const pendingOf = (task: Task): { readonly day: string; readonly time: string } | undefined => {
+    if (task.remindAt === null || task.remindedAt !== null || task.reminderMissed) return undefined
+    const day = dayOf(task.remindAt)
+    return day === undefined ? undefined : { day, time: localTime(task.remindAt, timeZone) }
+  }
   const placeLive = (task: Task): void => {
-    const pending = task.remindAt !== null && task.remindedAt === null && !task.reminderMissed
-    const reminderDay = pending && task.remindAt !== null ? dayOf(task.remindAt) : undefined
-    const time = (): string => localTime(task.remindAt ?? '', timeZone)
+    const reminder = pendingOf(task)
     if (task.due !== null && inGrid(task.due)) {
       const card = cardOf(task, today)
-      items.push(reminderDay === task.due ? { kind: 'card', date: task.due, time: time(), card } : { kind: 'card', date: task.due, card })
+      items.push(reminder?.day === task.due ? { kind: 'card', date: task.due, time: reminder.time, card } : { kind: 'card', date: task.due, card })
     }
-    if (reminderDay !== undefined && reminderDay !== task.due && inGrid(reminderDay)) {
-      items.push({ kind: 'reminder', date: reminderDay, time: time(), card: cardOf(task, today) })
+    if (reminder !== undefined && reminder.day !== task.due && inGrid(reminder.day)) {
+      items.push({ kind: 'reminder', date: reminder.day, time: reminder.time, card: cardOf(task, today) })
     }
   }
 

@@ -49,6 +49,9 @@ test('crit. 1.1: shiftMonth across December and January', () => {
   assert.equal(shiftMonth('2027-01', -1), '2026-12')
   assert.equal(shiftMonth('2026-10', 1), '2026-11')
   assert.equal(shiftMonth('2026-10', -1), '2026-09')
+  // The year keeps four digits, so the next route is still a month (crit. 1.1).
+  assert.equal(shiftMonth('1000-01', -1), '0999-12')
+  assert.equal(monthOf(`month/${shiftMonth('0100-01', -1)}`), '0099-12')
 })
 
 test('monthTitle and dayTitle, in words', () => {

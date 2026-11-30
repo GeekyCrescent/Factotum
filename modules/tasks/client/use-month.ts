@@ -5,11 +5,12 @@
  * WITHOUT A MONTH (`/m/tasks/month`) it asks with no `month` and takes `view.month`: the client does
  * not know the board's day before it reads (crit. 1.1).
  *
- * THE NEWEST READ WINS, as in `use-board.ts`: an answer older than the last one applied is dropped, so
- * a slow read of October cannot paint over November after a quick ‹ ›.
+ * ONLY THE LAST READ STARTED IS APPLIED, its answer or its error: a slow read of October cannot paint
+ * over November after a quick ‹ ›, nor clear the error of a newer read that failed.
  *
  * A FAILED READ KEEPS THE GRID (design D7, «Errores»): the notice says so, with «Try again», and the
- * month already on screen stays.
+ * view already on screen stays — also the previous month's, which `month.tsx` shows dimmed and busy
+ * until the month asked for arrives. The hook is NOT remounted per month: focus stays on ‹ ›.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
@@ -32,18 +33,17 @@ export function pathOf(month: string | undefined): string {
 export function useMonth(api: Api, month: string | undefined): MonthState {
   const [view, setView] = useState<CalendarView | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
-  const reads = useRef({ started: 0, applied: 0 })
+  const started = useRef(0)
 
   const reload = useCallback(async (): Promise<void> => {
-    const mine = ++reads.current.started
+    const mine = ++started.current
     try {
       const next = await api.get<CalendarView>(pathOf(month))
-      if (mine < reads.current.applied) return
-      reads.current.applied = mine
+      if (mine !== started.current) return
       setView(next)
       setError(undefined)
     } catch (cause) {
-      if (mine >= reads.current.applied) setError(messageOf(cause))
+      if (mine === started.current) setError(messageOf(cause))
     }
   }, [api, month])
 

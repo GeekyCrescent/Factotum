@@ -16,7 +16,8 @@ import { safeDecode } from './model.ts'
 
 export type RenderedItem = Extract<CalendarItem, { readonly kind: 'card' | 'done' | 'reminder' }>
 
-const RENDERED: ReadonlySet<string> = new Set<RenderedItem['kind']>(['card', 'done', 'reminder'])
+/** Every kind this client paints, and only those: a kind added to `RenderedItem` must be added here. */
+const RENDERED: Readonly<Record<RenderedItem['kind'], true>> = { card: true, done: true, reminder: true }
 
 /** The grid's size: six weeks, Monday to Sunday (crit. 1.2). */
 export const GRID_DAYS = 42
@@ -42,7 +43,7 @@ export interface Cell {
 export type Dot = 'open' | 'done'
 
 export function isRendered(item: CalendarItem): item is RenderedItem {
-  return RENDERED.has(item.kind)
+  return Object.hasOwn(RENDERED, item.kind)
 }
 
 /** `month/<YYYY-MM>[/<id>]` → the month; `month`, or a month that is not one, → `undefined` (crit. 1.1). */
@@ -60,7 +61,7 @@ export function monthCardOf(rest: string): string | undefined {
 
 export function shiftMonth(month: string, by: -1 | 1): string {
   const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`
 }
 
 /** «November 2026». */
@@ -138,7 +139,11 @@ export function dotsOf(cell: Cell): readonly Dot[] {
   return dots
 }
 
-/** Where a row opens (crit. 1.6, 1.7): Triage in its own view, everything else in the month's task view. */
+/**
+ * Where a row opens (crit. 1.6, 1.7): everything in the month's task view, with «‹ Month» — except a
+ * Triage card, which opens in Triage's own view with its three decisions (decision 2), and goes back to
+ * Triage from there, as every Triage card does.
+ */
 export function openPathOf(item: CalendarItem, month: string): string | undefined {
   if (!isRendered(item)) return undefined
   const id = encodeURIComponent(item.card.id)

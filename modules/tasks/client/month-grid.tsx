@@ -65,6 +65,7 @@ export function MonthGrid({
                 aria-label={labelOf(cell)}
                 aria-current={cell.isToday ? 'date' : undefined}
                 aria-pressed={wide ? cell.date === selected : undefined}
+                aria-haspopup={wide ? undefined : 'dialog'}
                 onClick={() => onDay(cell.date)}
               >
                 <span class="t-cell-day num">{cell.day}</span>

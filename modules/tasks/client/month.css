@@ -18,6 +18,11 @@
   min-width: 0;
 }
 
+/* The previous month while the next is read: still there, clearly not the answer yet. */
+.t-month-stale {
+  opacity: 0.5;
+}
+
 .t-month-head,
 .t-month-days {
   display: grid;

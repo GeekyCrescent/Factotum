@@ -76,7 +76,7 @@ function Screen(props: ViewProps) {
   if (rest === MONTH || rest.startsWith(`${MONTH}/`)) {
     const month = monthOf(rest)
     const card = monthCardOf(rest)
-    if (month === undefined || card === undefined) return <Month key={month ?? ''} props={props} month={month} />
+    if (month === undefined || card === undefined) return <Month props={props} month={month} />
     return <Board props={props} openTask={card} back={{ label: 'Month', go: () => props.navigate(`${MONTH}/${month}`) }} />
   }
   if (rest === CYCLES) return <Cycles props={props} />

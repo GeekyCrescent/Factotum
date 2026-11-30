@@ -28,14 +28,18 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
   const { view, error, reload } = useMonth(api, month)
   const wide = useWide()
   const [picked, setPicked] = useState<string | undefined>(undefined)
-  const shown = view?.month ?? month
+  // The URL's month wins: a second quick › counts from it, not from the month still on screen.
+  const shown = month ?? view?.month
+  // The previous month stays on screen, dimmed and busy, until the one asked for arrives (or fails).
+  const stale = view !== undefined && shown !== view.month
   const cells = view === undefined ? [] : cellsOf(view)
   // The panel's day on a wide screen: the one picked in this grid, else today, else the 1st.
   const inGrid = picked !== undefined && view !== undefined && picked >= view.start && picked <= view.end
   const panelDay = inGrid ? picked : view === undefined ? undefined : view.today.slice(0, 7) === view.month ? view.today : `${view.month}-01`
   const day = wide ? panelDay : inGrid ? picked : undefined
   const items = view?.items.filter((item) => item.date === day) ?? []
-  const go = (to: string | undefined): void => navigate(to === undefined ? 'month' : `month/${to}`)
+  // `replace`: ‹ › step through months; the browser's Back leaves the month, it does not replay them.
+  const go = (to: string | undefined): void => navigate(to === undefined ? 'month' : `month/${to}`, { replace: true })
 
   return (
     <>
@@ -48,7 +52,7 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
             <button type="button" class="icon-btn" aria-label="Next month" onClick={() => go(shiftMonth(shown, 1))}>
               <Icon name="caret-right" size={18} />
             </button>
-            <button type="button" class="btn sm quiet" onClick={() => go(undefined)} disabled={view !== undefined && view.today.slice(0, 7) === view.month}>
+            <button type="button" class="btn sm quiet" onClick={() => go(undefined)} disabled={view !== undefined && view.today.slice(0, 7) === shown}>
               Today
             </button>
           </span>
@@ -61,8 +65,8 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
           </div>
         )}
         {view === undefined ? null : (
-          <div class="t-month-body">
-            <MonthGrid cells={cells} wide={wide} selected={day} onDay={setPicked} />
+          <div class={stale ? 't-month-body t-month-stale' : 't-month-body'} aria-busy={stale}>
+            <MonthGrid cells={cells} wide={wide} selected={wide ? day : undefined} onDay={setPicked} />
             {wide && day !== undefined ? (
               <aside class="t-day-panel" aria-labelledby="t-day-panel-title">
                 <h2 id="t-day-panel-title" class="t-day-head">
@@ -73,12 +77,13 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
             ) : null}
           </div>
         )}
-        {!wide && day !== undefined && view !== undefined ? (
-          <Sheet id="t-day-sheet-title" title={dayTitle(day)} onClose={() => setPicked(undefined)}>
-            <DayList items={items} month={view.month} navigate={navigate} />
-          </Sheet>
-        ) : null}
       </div>
+      {/* Beside the bar, not inside the screen: the sheet makes inert what is beside it, ‹ › included. */}
+      {!wide && day !== undefined && view !== undefined ? (
+        <Sheet id="t-day-sheet-title" title={dayTitle(day)} onClose={() => setPicked(undefined)}>
+          <DayList items={items} month={view.month} navigate={navigate} />
+        </Sheet>
+      ) : null}
     </>
   )
 }
