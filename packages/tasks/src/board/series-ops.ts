@@ -8,8 +8,10 @@
  *
  * - `repeatTask` makes a card the first occurrence of a new series, and generates today in the same
  *   write. It never touches the card's reminder: its alarm keeps its key (crit. 3.19).
- * - `patchSeries` changes what is to come and makes or touches NO card (crit. 3.9): today's, if the new
- *   pattern now has one, comes with the next tick.
+ * - `patchSeries` changes what is to come and makes or touches NO card (crit. 3.9). Today's, if the new
+ *   pattern has one, comes with the next tick — unless the tick already dealt with today under the old
+ *   pattern (`through` is today): then the next card is the new pattern's next day. Lowering `through`
+ *   instead would bring back a card of today the owner deleted.
  * - `stopSeries` ends it today. `materializeOne` makes one future date a card and notes it in `ahead`,
  *   without moving `through`.
  * - `generate` is the daily pass: create today's (unless it already had a card, or was made ahead),
@@ -21,7 +23,7 @@
  */
 
 import { localDate, plusDays } from '../cycle.ts'
-import { isPatternDate, latestOnOrBefore } from '../series.ts'
+import { latestOnOrBefore } from '../series.ts'
 import { MAX_AHEAD, MAX_SERIES } from '../shape.ts'
 import type { Board, RepeatInput, Result, Series, SeriesPatch, SeriesTemplate, Task } from '../types.ts'
 import { localTime, zonedInstant } from '../zone.ts'
@@ -174,8 +176,9 @@ export function patchSeries(board: Board, seriesId: string, input: SeriesPatch, 
   const alarm = input.alarm ?? s.alarm === true
   if (input.alarm === true && remindTime === null) return fail({ code: 'invalid', field: 'alarm', reason: 'an alarm needs a reminder' })
   const through = changed ? notBehind(s.through, today) : s.through
-  // A new pattern keeps only the days made ahead that are still on it, and still ahead.
-  const ahead = (s.ahead ?? []).filter((d) => !changed || (d > through && isPatternDate({ repeat, start: s.start, until }, d)))
+  // Every day made ahead is kept while it is ahead, on the new pattern or not: it is the only trace that
+  // the day was dealt with, and a card made and deleted must not come back if the old pattern does.
+  const ahead = (s.ahead ?? []).filter((d) => d > through)
   const next = withAlarm(
     withAhead({ ...s, template, repeat, since: changed ? today : s.since, until, remindTime, through, updatedAt: ctx.now.toISOString() }, ahead),
     alarm,

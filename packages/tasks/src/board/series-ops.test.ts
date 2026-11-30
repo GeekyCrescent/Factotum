@@ -255,11 +255,14 @@ test('O10: a new pattern never makes a day behind — the overdue card the owner
   assert.deepEqual(tuesdays.board.tasks.map((t) => t.id), ['c'])
 })
 
-test('O10: a new pattern lets go of the days made ahead that are no longer on it', () => {
+test('O10: a new pattern keeps every day made ahead — one made and deleted never comes back, even if the pattern comes back', () => {
   const { b, s } = daily()
   const ahead = ok(materializeOne(b, s.id, '2026-10-16', ctx()))
-  const weekly = ok(patchSeries(ahead.board, s.id, { repeat: { every: 'week', interval: 1, days: [1] } }, ctx()))
-  assert.equal('ahead' in weekly.series, false)
+  const deleted = ok(removeTask(ahead.board, ahead.task.id)).board
+  const weekly = ok(patchSeries(deleted, s.id, { repeat: { every: 'week', interval: 1, days: [1] } }, ctx()))
+  const back = ok(patchSeries(weekly.board, s.id, { repeat: DAILY }, ctx()))
+  assert.deepEqual(back.series.ahead, ['2026-10-16'])
+  assert.deepEqual(refused(materializeOne(back.board, s.id, '2026-10-16', ctx())), { code: 'invalid', field: 'date' })
 })
 
 test('O10: an alarm the card had, with no time to give the series, is simply not carried; asked for, it is a 400', () => {

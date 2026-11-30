@@ -101,7 +101,12 @@ export function createPhone(deps: PhoneDeps): Phone {
       outcome = result.value.outcome
       return { ok: true, value: { board: result.value.board } }
     })
-    if (refusal !== undefined) return refused(refusal)
+    if (refusal !== undefined) {
+      // Said once in the log: a «stale» may also be a virtual day that could not be made (calendario D10).
+      // The key carries ids and dates, never a title.
+      deps.log.warn(`phone ${input.value.action} on ${input.value.key} refused: ${(refusal as PhoneRefusal).code}`)
+      return refused(refusal)
+    }
     if (!changed.ok) return { ok: false, error: { code: 'module-error', reason: changed.error.reason } }
     const kept: Outcome | null = outcome
     const written = await deps.store.change((file) => {
