@@ -34,7 +34,7 @@ test('the tool: create_task, its limits in the schema, and the cap in the descri
   const [tool] = agent.tools()
   assert.equal(tool?.name, 'create_task')
   assert.match(tool?.description ?? '', /Triage/)
-  assert.match(tool?.description ?? '', /At most 10 per session/)
+  assert.match(tool?.description ?? '', /At most 30 per session/)
   // When, not only how: an agent calls a tool whose description names its moment (the description is
   // all it reads before calling).
   assert.match(tool?.description ?? '', /Use it when/)
@@ -53,7 +53,7 @@ test('crit. 26: a card in triage with origin agent, the session, the project and
   const { agent, store } = await rig(t)
   const result = await agent.call(call({ title: 'Review the release notes', notes: 'Before Friday', area: 'BWR', due: '2026-10-16', priority: 2 }))
   assert.equal(result.isError, undefined)
-  assert.equal(textOf(result), 'Added to the owner\'s Triage as "Review the release notes" (1 of 10).')
+  assert.equal(textOf(result), 'Added to the owner\'s Triage as "Review the release notes" (1 of 30).')
   const card = store.current().tasks[0]
   assert.equal(card?.status, 'triage')
   assert.equal(card?.cycle, null)
@@ -69,13 +69,13 @@ test('crit. 26: a card in triage with origin agent, the session, the project and
 test(`crit. 27: the ${MAX_TASKS_PER_SESSION + 1}th call is an isError that says to stop, and nothing is written`, async (t) => {
   const { agent, store } = await rig(t)
   for (let i = 1; i <= MAX_TASKS_PER_SESSION; i++) assert.equal((await agent.call(call({ title: `task ${i}` }))).isError, undefined)
-  const eleventh = await agent.call(call({ title: 'one too many' }))
-  assert.equal(eleventh.isError, true)
-  assert.match(textOf(eleventh), /10 tasks/)
-  assert.match(textOf(eleventh), /stop/i)
-  assert.match(textOf(eleventh), /reply/)
+  const oneTooMany = await agent.call(call({ title: 'one too many' }))
+  assert.equal(oneTooMany.isError, true)
+  assert.match(textOf(oneTooMany), /30 tasks/)
+  assert.match(textOf(oneTooMany), /stop/i)
+  assert.match(textOf(oneTooMany), /reply/)
   assert.equal(store.current().tasks.length, MAX_TASKS_PER_SESSION)
-  // Another session has its own ten.
+  // Another session has its own quota.
   assert.equal((await agent.call(call({ title: 'other' }, { sessionId: '01920000-0000-7000-8000-00000000000b' }))).isError, undefined)
 })
 
@@ -191,4 +191,59 @@ test('an alarm still in Triage at its hour goes as the ordinary push: it was nev
   const after = new Date(Date.parse(AT) + 60_000)
   assert.deepEqual(alarmsAhead(store.current(), new Date(Date.parse(AT) - 60_000)), [])
   assert.deepEqual(due(store.current(), after).send.map((card) => card.title), ['Call the bank'])
+})
+
+// --- subtasks from an agent: a checklist on the card, none of it done ----------------------------------
+
+test('the tool offers subtasks as a list of strings, capped like the owner\'s', async (t) => {
+  const { agent } = await rig(t)
+  const [tool] = agent.tools()
+  const schema = tool?.inputSchema as { properties: Record<string, { type?: string; maxItems?: number; items?: { type?: string; maxLength?: number } }> }
+  assert.equal(schema.properties.subtasks?.type, 'array')
+  assert.equal(schema.properties.subtasks?.maxItems, 30)
+  assert.equal(schema.properties.subtasks?.items?.type, 'string')
+  assert.equal(schema.properties.subtasks?.items?.maxLength, 200)
+  assert.match(tool?.description ?? '', /subtasks/)
+})
+
+test('with subtasks, the card lands in Triage with each one, in order, trimmed and not done', async (t) => {
+  const { agent, store } = await rig(t)
+  const result = await agent.call(call({ title: 'Ship the release', subtasks: ['Tag the commit', '  Write the notes  '] }))
+  assert.equal(result.isError, undefined)
+  const card = store.current().tasks[0]
+  assert.deepEqual(card?.subtasks.map((s) => [s.text, s.done]), [['Tag the commit', false], ['Write the notes', false]])
+  const ids = card?.subtasks.map((s) => s.id) ?? []
+  assert.equal(new Set(ids).size, 2)
+  assert.ok(ids.every((id) => id.length > 0))
+})
+
+test('without subtasks, the card has an empty checklist', async (t) => {
+  const { agent, store } = await rig(t)
+  await agent.call(call({ title: 'x' }))
+  assert.deepEqual(store.current().tasks[0]?.subtasks, [])
+})
+
+test('bad subtasks are an isError naming the field, and nothing is written', async (t) => {
+  const { agent, store } = await rig(t)
+  const cases: unknown[] = [
+    { title: 'x', subtasks: Array.from({ length: 31 }, (_, i) => `step ${i}`) },
+    { title: 'x', subtasks: [''] },
+    { title: 'x', subtasks: ['   '] },
+    { title: 'x', subtasks: ['x'.repeat(201)] },
+    { title: 'x', subtasks: [{ text: 'an object', done: true }] },
+    { title: 'x', subtasks: 'one string' },
+  ]
+  for (const raw of cases) {
+    const result = await agent.call(call(raw))
+    assert.equal(result.isError, true, JSON.stringify(raw).slice(0, 80))
+    assert.match(textOf(result), /subtasks/)
+  }
+  assert.equal(store.current().tasks.length, 0)
+  assert.equal(store.current().agentCounts[SESSION], undefined)
+})
+
+test('crit. 41: the log never carries the text of a subtask', async (t) => {
+  const { agent, log } = await rig(t)
+  await agent.call(call({ title: 'x', subtasks: ['SECRET STEP'] }))
+  assert.equal(log.lines.some((line) => line.includes('SECRET')), false)
 })

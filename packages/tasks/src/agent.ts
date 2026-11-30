@@ -16,11 +16,11 @@
 import type { Logger, PeerCaller } from '@factotum/core'
 import { createFromAgent, type Changed, type OpContext } from './board/ops.ts'
 import type { BoardStore } from './board/store.ts'
-import { MAX_AREA_CHARS, MAX_NOTES_CHARS, MAX_TITLE_CHARS, parseAgentTask, SESSION_ID_PATTERN, SITE_ID_PATTERN } from './shape.ts'
+import { MAX_AREA_CHARS, MAX_NOTES_CHARS, MAX_SUBTASK_CHARS, MAX_SUBTASKS, MAX_TITLE_CHARS, parseAgentTask, SESSION_ID_PATTERN, SITE_ID_PATTERN } from './shape.ts'
 import type { AgentTool, AgentToolImpl, AgentToolResult, Result } from './types.ts'
 
 export const CREATE_TASK = 'create_task'
-export const MAX_TASKS_PER_SESSION = 10
+export const MAX_TASKS_PER_SESSION = 30
 
 const TOOL: AgentTool = {
   name: CREATE_TASK,
@@ -35,6 +35,7 @@ const TOOL: AgentTool = {
     'Add `alarm: true` (it needs `remindAt`) ONLY when the owner explicitly asks for it to ring ' +
     '("make it ring", "wake me up", "I cannot miss this"); never on your own initiative. ' +
     'The alarm rings only once the owner accepts the card out of Triage. ' +
+    'Use `subtasks` when the task has concrete steps the owner will tick off one by one; they start not done. ' +
     `At most ${MAX_TASKS_PER_SESSION} per session; after that, stop and mention the rest in your reply.`,
   inputSchema: {
     type: 'object',
@@ -46,6 +47,12 @@ const TOOL: AgentTool = {
       priority: { type: 'integer', minimum: 0, maximum: 4, description: '1 urgent, 2 high, 3 medium, 4 low; 0 or absent for none.' },
       remindAt: { type: 'string', format: 'date-time', description: 'When to remind the owner: ISO 8601 date-time WITH its offset, like 2026-12-01T09:00:00-06:00 or ending in Z. Optional.' },
       alarm: { type: 'boolean', description: 'true makes the reminder ring as an alarm on the phone. Needs remindAt, and only when the owner explicitly asked. Optional.' },
+      subtasks: {
+        type: 'array',
+        maxItems: MAX_SUBTASKS,
+        items: { type: 'string', minLength: 1, maxLength: MAX_SUBTASK_CHARS },
+        description: 'The steps of the task, in order, as a checklist on the card. Optional.',
+      },
     },
     required: ['title'],
     additionalProperties: false,

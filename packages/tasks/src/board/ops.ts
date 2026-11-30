@@ -219,7 +219,7 @@ export function createFromAgent(
     remindAt: input.remindAt ?? null,
     remindedAt: null,
     reminderMissed: false,
-    subtasks: [],
+    subtasks: subtasksFrom((input.subtasks ?? []).map((text) => ({ text })), ctx.newId),
     source: { kind: 'agent', host: source.host, sessionId: source.sessionId, siteId: source.siteId },
     sessions: [],
     createdAt: at,

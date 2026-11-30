@@ -160,6 +160,8 @@ const agentTaskSchema = z.strictObject({
   remindAt: remindAt.optional(),
   // Whether it can take one needs the card: `applyAlarm` checks it, as for the owner (design D1).
   alarm: z.boolean().optional(),
+  // Plain texts: the agent names the steps, and only the owner ticks them off.
+  subtasks: z.array(z.string().trim().min(1).max(MAX_SUBTASK_CHARS)).max(MAX_SUBTASKS).optional(),
 })
 
 export interface AgentTaskInput {
@@ -170,6 +172,7 @@ export interface AgentTaskInput {
   readonly priority?: Priority
   readonly remindAt?: string
   readonly alarm?: boolean
+  readonly subtasks?: readonly string[]
 }
 
 export const parseAgentTask = (raw: unknown): Shaped<AgentTaskInput> => shape(agentTaskSchema, raw)
