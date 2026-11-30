@@ -28,6 +28,11 @@ export const MAX_SUBTASKS = 30
 export const MAX_SUBTASK_CHARS = 200
 /** Subtask ids are plumbing; bounded like everything that comes from outside. */
 export const MAX_ID_CHARS = 64
+/** Repeating cards (calendario D1; crit. 3.13): as many series, and dates made cards ahead, per series. */
+export const MAX_SERIES = 100
+export const MAX_AHEAD = 366
+/** `HH:MM`, 24-hour: a series' reminder time. */
+export const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** A COPY of `SITE_ID_PATTERN` (`modules/sessions/config.ts`): this package cannot import a module. */
 export const SITE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
