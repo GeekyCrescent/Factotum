@@ -18,6 +18,7 @@ import { createCapturer } from './ai/capture.ts'
 import { runClaude, type RunResult } from './ai/run.ts'
 import { createAgentTools, createPeerIntake } from './agent.ts'
 import { createRelay } from './relay.ts'
+import { createOccurrences } from './occurrences.ts'
 import { createReminders } from './reminders.ts'
 import { createNext } from './ai/next.ts'
 import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputSchema } from './ai/schema.ts'
@@ -122,6 +123,9 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
       return cardOf(await store.change(op(input.value)))
     }
 
+  // The occurrences FIRST (calendario D4): today's must exist when the reminders first look at its hour.
+  const occurrences = createOccurrences({ store, now: deps.now, timeZone, timers: deps.timers, log: deps.log })
+  occurrences.start()
   // D12, step 2: the reminders' tick is armed, and its first pass is NOT awaited (design D6).
   const reminders = createReminders({ store, now: deps.now, timers: deps.timers, notify: deps.notify, log: deps.log, phone: phoneStore.current })
   reminders.start()
@@ -200,7 +204,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
 
     stop: async () => {
       // The runs first: what they would have written is decided by the next start (criterion 23c).
-      await Promise.all([capturer.stop(), nexter.stop(), reminders.stop(), nudge?.stop()])
+      await Promise.all([capturer.stop(), nexter.stop(), occurrences.stop(), reminders.stop(), nudge?.stop()])
       await Promise.all([store.idle(), phoneStore.idle()])
     },
   }

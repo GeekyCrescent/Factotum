@@ -5,12 +5,14 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { BOARD_FILE } from './board/store.ts'
 import { createTasks } from './tasks.ts'
-import { captureLog, fakeTimers, NOW, silentNotify, ZONE } from './test-support.ts'
-import type { Tasks } from './types.ts'
+import { board, captureLog, eventually, fakeTimers, NOW, silentNotify, ZONE } from './test-support.ts'
+import type { NotificationMessage } from '@factotum/core'
+import type { Series, Tasks } from './types.ts'
 
 async function started(t: { after: (fn: () => Promise<void>) => void }, now: () => Date): Promise<Tasks> {
   const dir = await mkdtemp(join(tmpdir(), 'tasks-calendar-'))
@@ -64,4 +66,26 @@ test('crit. 2.4: reschedule shapes the body, moves the card on the board, and re
   assert.deepEqual(await tasks.reschedule(made.value.id, { due: 'soon' }), { ok: false, error: { code: 'invalid', field: 'due', reason: 'a due date is a real day, YYYY-MM-DD' } })
   const ghost = await tasks.reschedule('ghost', { due: '2026-10-23' })
   assert.equal(ghost.ok ? 'ok' : ghost.error.code, 'not-found')
+})
+
+test('D4: the occurrences start BEFORE the reminders — today’s occurrence is there when its reminder is first looked at', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tasks-calendar-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  // A daily at 08:00, last generated yesterday; it is 10:00: today's reminder is two hours late, still sent.
+  const series: Series = {
+    id: 's1',
+    template: { title: 'Pills', notes: '', area: null, project: null, priority: 0, labels: [], estimate: null, subtasks: [] },
+    repeat: { every: 'day', interval: 1 },
+    start: '2026-10-13', since: '2026-10-13', until: null, remindTime: '08:00', through: '2026-10-13', createdAt: 'x', updatedAt: 'x',
+  }
+  await writeFile(join(dir, BOARD_FILE), JSON.stringify(board([], { series: [series] })), { mode: 0o600 })
+  const sent: NotificationMessage[] = []
+  const notify = { canReach: () => true, send: async (message: NotificationMessage) => void sent.push(message) }
+  const timers = fakeTimers()
+  const created = await createTasks({ config: { timeZone: ZONE }, stateDir: dir, log: captureLog(), now: () => NOW, timers, notify })
+  if (!created.ok || !('tasks' in created)) throw new Error('expected a board')
+  await eventually(() => sent.length === 1, 'the reminder of today’s occurrence, on the first passes')
+  assert.equal(created.tasks.board().tasks[0]?.occurrence?.date, '2026-10-14')
+  await created.tasks.stop()
+  assert.equal(timers.armed(), 0)
 })

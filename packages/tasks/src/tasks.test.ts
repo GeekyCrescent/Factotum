@@ -266,7 +266,7 @@ test('the link lists nothing until filled, and nothing after it is cleared', asy
   assert.deepEqual(link.family.tools(), [])
 })
 
-test('the facade arms the reminders: one interval, and a due reminder goes out by itself (criterion 34)', async (t) => {
+test('the facade arms the reminders (and, first, the occurrences: calendario D4), and a due reminder goes out by itself (criterion 34)', async (t) => {
   const due = new Date(NOW.getTime() - 60_000).toISOString()
   const seed = JSON.stringify(board([task({ id: 'r', status: 'todo', cycle: '2026-W42', remindAt: due })]))
   const sent: string[] = []
@@ -275,7 +275,7 @@ test('the facade arms the reminders: one interval, and a due reminder goes out b
     timers: timers.timers,
     notify: { canReach: () => true, send: async (message) => void sent.push(message.path) },
   })
-  assert.deepEqual(timers.pending(), [60_000])
+  assert.deepEqual(timers.pending(), [60_000, 60_000])
   await eventually(() => sent.length === 1, 'the reminder')
   assert.deepEqual(sent, ['/m/tasks/r'])
   assert.notEqual(tasks.get('r')?.remindedAt, null)
