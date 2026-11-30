@@ -73,6 +73,7 @@ function Row({
       <button type="button" class={done ? 't-day-row t-day-done' : 't-day-row'} onClick={() => path !== undefined && navigate(path)}>
         {timed ? <span class="t-day-time num">{time ?? ''}</span> : null}
         {done ? <Icon name="check-square" size={16} class="t-day-check" /> : null}
+        {!done && card.series !== undefined ? <Icon name="repeat" size={16} class="t-day-repeat" /> : null}
         <span class="t-day-title">
           {done ? <span class="sr-only">Done: </span> : null}
           {card.title}
