@@ -9,7 +9,8 @@
  * THE FIELDS (`task-fields.tsx`, from `FIELDS`) are edited in a draft and saved together; only what
  * changed is sent (`patchOf`), and a `400` names the field. While there is something to save, the foot
  * is «2 changes · Discard · Save»; otherwise it holds the actions (`task-actions.tsx`). SUBTASKS AND
- * «MOVE TO…» go at once: ticking a box is not an edit to review. «Move to… Done» is a Complete.
+ * «MOVE TO…» go at once: ticking a box is not an edit to review. «Move to… Done» is a Complete. «MOVE TO
+ * DAY…» (`day-move-sheet.tsx`) goes at once too, and moves a pending reminder with the day.
  *
  * A CARD OF A CLOSED CYCLE is read from `GET /tasks/:id` and shown read-only: its history is a copy.
  *
@@ -31,6 +32,7 @@ import { Icon } from './icon.tsx'
 import { COLUMNS, draftOf, labelOf, messageOf, patchOf, statusOf, type Column, type Draft } from './model.ts'
 import { Prop } from './prop.tsx'
 import { SessionsPanel } from './sessions-panel.tsx'
+import { MoveToDay } from './day-move-sheet.tsx'
 import { Delete, ViewActions } from './task-actions.tsx'
 import { Fields } from './task-fields.tsx'
 import { Subtasks } from './task-subtasks.tsx'
@@ -198,6 +200,8 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, onF
           <MoveTo task={task} status={task.status} readOnly={readOnly} dirty={changes > 0} act={act} path={path} onComplete={onComplete} />
         )}
         <Fields place="props" ctx={ctx} />
+        {/* Another day, its pending reminder with it (spec 2026-11-28-calendario, crit. 2.4); not with changes to save. */}
+        {readOnly || changes > 0 ? null : <MoveToDay card={task} today={today} act={act} />}
       </div>
       <Subtasks task={task} readOnly={readOnly} act={act} path={path} />
       <Fields place="body" ctx={ctx} />

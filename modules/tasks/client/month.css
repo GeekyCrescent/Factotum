@@ -162,6 +162,23 @@
   color: var(--ask);
 }
 
+/* A line that can be carried to another day (wide screens): the pointer is its own here. */
+.t-cell-movable {
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Its place while its copy is in the air. */
+.t-cell-dragged {
+  opacity: 0.35;
+}
+
+/* The day it would land on: an outline inside the cell, not a fill (no `--accent-bg`, requirements §0.9b). */
+.t-cell-drop {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .t-cell-more {
   font-size: var(--text-caption);
   color: var(--text-3);
@@ -175,7 +192,16 @@
   list-style: none;
 }
 
+.t-day-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--line);
+}
+
 .t-day-row {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   min-height: var(--hit);
   padding: var(--space-2) 0;
@@ -183,7 +209,6 @@
   align-items: center;
   gap: var(--space-2);
   border: 0;
-  border-bottom: 1px solid var(--line);
   background: none;
   color: var(--text);
   font: inherit;
@@ -243,6 +268,43 @@
   border-color: var(--ask-border);
   background: var(--ask-bg);
   color: var(--ask);
+}
+
+.t-day-move {
+  flex: none;
+}
+
+/* «Add to Wed 3»: a capture on the day, at the foot of its list. */
+.t-day-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: 0 var(--space-2);
+  min-height: var(--hit);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  color: var(--text-3);
+}
+
+.t-day-add:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.t-day-add-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-input);
+}
+
+.t-day-add-input:focus {
+  outline: none;
 }
 
 .t-day-empty {

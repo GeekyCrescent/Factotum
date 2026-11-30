@@ -6,25 +6,32 @@
  * EVERY ROW SAYS WHAT IT IS IN WORDS, not only in colour: «Triage», «Reminder», «Snoozed», a check and
  * a line through a done card, the hour, and the `bell` with «Alarm» (crit. 1.4, 1.5, 1.6).
  *
- * READ-ONLY IN PHASE 1: a row opens its card (`openPathOf`). «Add to <day>» and «Move to day…» come
- * with phase 2.
+ * A row opens its card (`openPathOf`). An open row (Triage included) also has «Move to day…», which
+ * opens `day-move-sheet.tsx` (crit. 2.4); a done one keeps its day (crit. 2.8). Under the list, «Add to
+ * <day>» makes a capture on that day: in Triage, shown there at once (crit. 2.1). A failed add keeps
+ * the text in the field; the screen's notice says why.
  */
 
-import type { CalendarItem } from '../types.ts'
+import { useState } from 'preact/hooks'
+import type { CalendarCard, CalendarItem } from '../types.ts'
 import { Icon } from './icon.tsx'
+import { dayOf } from './model.ts'
 import { dayList, openPathOf, type RenderedItem } from './month-model.ts'
+import { canMove } from './reschedule-model.ts'
 
 function Row({
   item,
   month,
   timed,
   navigate,
+  onMove,
 }: {
   readonly item: RenderedItem
   readonly month: string
   /** Some row of the day has an hour: every row keeps the column, so the titles line up. */
   readonly timed: boolean
   readonly navigate: (rest: string) => void
+  readonly onMove: (card: CalendarCard) => void
 }) {
   const path = openPathOf(item, month)
   const { card } = item
@@ -51,27 +58,65 @@ function Row({
           ) : null}
         </span>
       </button>
+      {!done && canMove(card.status) ? (
+        <button type="button" class="btn sm quiet t-day-move" aria-haspopup="dialog" aria-label={`Move ${card.title} to another day`} onClick={() => onMove(card)}>
+          Move…
+        </button>
+      ) : null}
     </li>
   )
 }
 
+/** «Add to Wed 3»: a capture on that day. Enter sends; the text stays if it fails. */
+function AddToDay({ date, onAdd }: { readonly date: string; readonly onAdd: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async (event: Event): Promise<void> => {
+    event.preventDefault()
+    const value = text.trim()
+    if (value === '' || busy) return
+    setBusy(true)
+    if (await onAdd(value)) setText('')
+    setBusy(false)
+  }
+  const label = `Add to ${dayOf(date)}`
+  return (
+    <form class="t-day-add" onSubmit={(event) => void submit(event)}>
+      <Icon name="plus" size={14} />
+      <input type="text" class="t-day-add-input" placeholder={label} aria-label={label} value={text} disabled={busy} maxLength={1000} onInput={(event) => setText((event.target as HTMLInputElement).value)} />
+    </form>
+  )
+}
+
 export function DayList({
+  date,
   items,
   month,
   navigate,
+  onMove,
+  onAdd,
 }: {
+  readonly date: string
   readonly items: readonly CalendarItem[]
   readonly month: string
   readonly navigate: (rest: string) => void
+  readonly onMove: (card: CalendarCard) => void
+  readonly onAdd: (text: string) => Promise<boolean>
 }) {
   const list = dayList(items)
-  if (list.length === 0) return <p class="t-day-empty dim-2">Nothing on this day.</p>
   const timed = list.some((item) => 'time' in item && item.time !== undefined)
   return (
-    <ul class="t-day-list">
-      {list.map((item) => (
-        <Row key={`${item.kind}:${item.card.id}`} item={item} month={month} timed={timed} navigate={navigate} />
-      ))}
-    </ul>
+    <>
+      {list.length === 0 ? (
+        <p class="t-day-empty dim-2">Nothing on this day.</p>
+      ) : (
+        <ul class="t-day-list">
+          {list.map((item) => (
+            <Row key={`${item.kind}:${item.card.id}`} item={item} month={month} timed={timed} navigate={navigate} onMove={onMove} />
+          ))}
+        </ul>
+      )}
+      <AddToDay key={date} date={date} onAdd={onAdd} />
+    </>
   )
 }

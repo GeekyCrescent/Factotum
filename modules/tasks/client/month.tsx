@@ -9,13 +9,21 @@
  * grid, on today until another day is picked (on the 1st in another month). Both draw `DayList`.
  *
  * ONE READ PER MONTH (crit. 1.8): `use-month.ts`. A failed read leaves the grid with the notice.
+ *
+ * MOVING (phase 2): «Move to day…» on a row opens `DayMoveSheet`; on a wide screen a card's line is also
+ * dragged to another day (`month-drag.ts`), held there while the move is on its way. «Add to <day>»
+ * makes a capture on the day. Every change reads the month again.
  */
 
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
+import type { CalendarCard } from '../types.ts'
 import { PageBar } from './bar.tsx'
 import type { ViewProps } from './contract.ts'
+import { DayMoveSheet } from './day-move-sheet.tsx'
 import { Icon } from './icon.tsx'
 import { DayList } from './month-day.tsx'
+import { useMonthDrag } from './month-drag.ts'
+import { withHeld } from './month-drag-model.ts'
 import { MonthGrid } from './month-grid.tsx'
 import { cellsOf, dayTitle, monthTitle, shiftMonth, shortMonthTitle } from './month-model.ts'
 import { ErrorNotice } from './notice.tsx'
@@ -25,19 +33,24 @@ import { useMonth } from './use-month.ts'
 
 export function Month({ props, month }: { readonly props: ViewProps; readonly month: string | undefined }) {
   const { api, navigate, openDrawer, pendingTotal } = props
-  const { view, error, reload } = useMonth(api, month)
+  const { view, error, reload, move, add, held } = useMonth(api, month)
   const wide = useWide()
   const [picked, setPicked] = useState<string | undefined>(undefined)
+  const [moving, setMoving] = useState<CalendarCard | undefined>(undefined)
+  const body = useRef<HTMLDivElement>(null)
   // The URL's month wins: a second quick › counts from it, not from the month still on screen.
   const shown = month ?? view?.month
   // The previous month stays on screen, dimmed and busy, until the one asked for arrives (or fails).
   const stale = view !== undefined && shown !== view.month
-  const cells = view === undefined ? [] : cellsOf(view)
+  // A card dropped on another day shows there while its move is on its way (crit. 2.5, 2.9).
+  const shownItems = view === undefined ? [] : withHeld(view.items, held)
+  const cells = view === undefined ? [] : cellsOf({ ...view, items: shownItems })
+  const drag = useMonthDrag(body, wide && !stale, (id, to) => void move(id, to, true))
   // The panel's day on a wide screen: the one picked in this grid, else today, else the 1st.
   const inGrid = picked !== undefined && view !== undefined && picked >= view.start && picked <= view.end
   const panelDay = inGrid ? picked : view === undefined ? undefined : view.today.slice(0, 7) === view.month ? view.today : `${view.month}-01`
   const day = wide ? panelDay : inGrid ? picked : undefined
-  const items = view?.items.filter((item) => item.date === day) ?? []
+  const items = shownItems.filter((item) => item.date === day)
   // `replace`: ‹ › step through months; the browser's Back leaves the month, it does not replay them.
   // The picked day belongs to the month it was picked in.
   const go = (to: string | undefined): void => {
@@ -70,14 +83,14 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
         )}
         {view === undefined ? null : (
           // Not the month asked for: no day of it can be opened, and it is busy only while still being read.
-          <div class={stale ? 't-month-body t-month-stale' : 't-month-body'} aria-busy={stale && error === undefined} inert={stale}>
-            <MonthGrid cells={cells} wide={wide} selected={wide ? day : undefined} onDay={setPicked} />
+          <div ref={body} class={stale ? 't-month-body t-month-stale' : 't-month-body'} aria-busy={stale && error === undefined} inert={stale}>
+            <MonthGrid cells={cells} wide={wide} selected={wide ? day : undefined} onDay={setPicked} {...(wide ? { drag } : {})} />
             {wide && day !== undefined ? (
               <aside class="t-day-panel" aria-labelledby="t-day-panel-title">
                 <h2 id="t-day-panel-title" class="t-day-head">
                   {dayTitle(day)}
                 </h2>
-                <DayList items={items} month={view.month} navigate={navigate} />
+                <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onAdd={(text) => add(text, day)} />
               </aside>
             ) : null}
           </div>
@@ -86,9 +99,12 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
       {/* Beside the bar, not inside the screen: the sheet makes inert what is beside it, ‹ › included. */}
       {!wide && day !== undefined && view !== undefined ? (
         <Sheet id="t-day-sheet-title" title={dayTitle(day)} onClose={() => setPicked(undefined)}>
-          <DayList items={items} month={view.month} navigate={navigate} />
+          <DayList date={day} items={items} month={view.month} navigate={navigate} onMove={setMoving} onAdd={(text) => add(text, day)} />
         </Sheet>
       ) : null}
+      {moving === undefined || view === undefined ? null : (
+        <DayMoveSheet card={moving} today={view.today} onMove={(due) => move(moving.id, due)} onClose={() => setMoving(undefined)} />
+      )}
     </>
   )
 }

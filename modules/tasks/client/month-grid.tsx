@@ -12,6 +12,8 @@
  */
 
 import { Icon } from './icon.tsx'
+import type { MonthDrag } from './month-drag.ts'
+import { canDrag } from './month-drag-model.ts'
 import { CELL_TITLES, dayTitle, dotsOf, visibleIn, type Cell, type RenderedItem } from './month-model.ts'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -22,11 +24,22 @@ function labelOf(cell: Cell): string {
   return `${dayTitle(cell.date)}, ${things}${cell.isToday ? ', today' : ''}`
 }
 
-function Line({ item }: { readonly item: RenderedItem }) {
+/** A wide cell's line. One that `canDrag` takes the pointer: it can be carried to another day (crit. 2.5). */
+function Line({ item, drag }: { readonly item: RenderedItem; readonly drag: MonthDrag | undefined }) {
   const done = item.kind === 'done'
   const time = 'time' in item ? item.time : undefined
+  const movable = drag !== undefined && canDrag(item)
+  const classes = [
+    't-cell-line',
+    done ? 't-cell-done' : item.card.status === 'triage' ? 't-cell-triage' : '',
+    movable ? 't-cell-movable' : '',
+    drag?.dragging === item.card.id && item.kind === 'card' ? 't-cell-dragged' : '',
+  ]
   return (
-    <span class={done ? 't-cell-line t-cell-done' : item.card.status === 'triage' ? 't-cell-line t-cell-triage' : 't-cell-line'}>
+    <span
+      class={classes.filter((c) => c !== '').join(' ')}
+      {...(movable ? { onPointerDown: (event: PointerEvent) => drag.start(event, item.card.id, item.date) } : {})}
+    >
       {time === undefined ? null : <span class="t-cell-time num">{time}</span>}
       {item.card.status === 'triage' ? <Icon name="tray" size={11} /> : null}
       {item.card.alarm && !done ? <Icon name="bell" size={11} /> : null}
@@ -40,11 +53,14 @@ export function MonthGrid({
   wide,
   selected,
   onDay,
+  drag,
 }: {
   readonly cells: readonly Cell[]
   readonly wide: boolean
   readonly selected: string | undefined
   readonly onDay: (date: string) => void
+  /** The drag between days: wide screens only. */
+  readonly drag?: MonthDrag
 }) {
   return (
     <div class="t-month">
@@ -56,11 +72,18 @@ export function MonthGrid({
       <ol class="t-month-days">
         {cells.map((cell) => {
           const { shown, more } = visibleIn(cell, CELL_TITLES)
-          const classes = ['t-cell', cell.isOutside ? 't-cell-outside' : '', cell.isToday ? 't-cell-today' : '', cell.date === selected ? 't-cell-selected' : '']
+          const classes = [
+            't-cell',
+            cell.isOutside ? 't-cell-outside' : '',
+            cell.isToday ? 't-cell-today' : '',
+            cell.date === selected ? 't-cell-selected' : '',
+            cell.date === drag?.dropOn ? 't-cell-drop' : '',
+          ]
           return (
             <li key={cell.date} class={cell.isOutside ? undefined : 't-day-in'}>
               <button
                 type="button"
+                data-day={cell.date}
                 class={classes.filter((c) => c !== '').join(' ')}
                 aria-label={labelOf(cell)}
                 aria-current={cell.isToday ? 'date' : undefined}
@@ -72,7 +95,7 @@ export function MonthGrid({
                 {wide ? (
                   <span class="t-cell-lines">
                     {shown.map((item) => (
-                      <Line key={`${item.kind}:${item.card.id}`} item={item} />
+                      <Line key={`${item.kind}:${item.card.id}`} item={item} drag={drag} />
                     ))}
                     {more > 0 ? <span class="t-cell-more num">+{more}</span> : null}
                   </span>
