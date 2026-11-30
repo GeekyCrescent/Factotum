@@ -190,7 +190,7 @@ export function RepeatSheet({
           </label>
           <span class="t-repeat-until">
             <input id="t-repeat-until" type="date" min={today} value={form.until} onInput={(event) => set({ until: (event.target as HTMLInputElement).value })} {...marks('until')} />
-            <button type="button" class="btn sm quiet" aria-label="Clear the end: never ends" aria-disabled={form.until === ''} onClick={() => set({ until: '' })}>
+            <button type="button" class="btn sm quiet" aria-label="No end (clear the end date)" aria-disabled={form.until === ''} onClick={() => set({ until: '' })}>
               No end
             </button>
           </span>

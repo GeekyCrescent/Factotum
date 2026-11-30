@@ -5,17 +5,20 @@
 
 interface Placed {
   readonly isConnected: boolean
+  /** `BODY` is the page itself: focus that had fallen there, not a place it was given (calendario P8). */
+  readonly tagName?: string
 }
 
 /**
  * Where the focus goes back when a sheet closes: where it was (`before`) while that is still on the
- * page; else what `fallback` names (the selected card, the board), if that is on the page. `false` from
+ * page — and it is not the page itself, `<body>`, where focus falls when what had it was removed; else
+ * what `fallback` names (the selected card, the board), if that is on the page. `false` from
  * `fallback` leaves the focus alone: the sheet closed to open something that takes it.
  */
 export function returnTarget<T extends Placed>(before: T | null, fallback: (() => T | null | false) | undefined): T | undefined {
   const chosen = fallback?.()
   if (chosen === false) return undefined
-  if (before?.isConnected === true) return before
+  if (before?.isConnected === true && before.tagName !== 'BODY') return before
   return chosen?.isConnected === true ? chosen : undefined
 }
 
