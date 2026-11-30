@@ -158,7 +158,7 @@ test('crit. 8b: check rings for a standing alarm at its hour, ten minutes late a
 
 // --- action (crit. 8, 14) ---------------------------------------------------------------------
 
-test('crit. 8: dismiss writes remindedAt and leaves the column; repeated, nothing to write', () => {
+test('crit. 8: dismiss writes remindedAt and leaves the column; repeated, nothing to write on the board, and the outcome is kept again', () => {
   const at = iso(0)
   const b = board([alarm('a', 0)])
   const first = value(decideAction(b, { deviceId: DEVICE, key: alarmKey('a', at), at, action: 'dismiss' }, ctx()))
@@ -168,7 +168,8 @@ test('crit. 8: dismiss writes remindedAt and leaves the column; repeated, nothin
   assert.equal(first.outcome, 'dismissed')
   const again = value(decideAction(first.board, { deviceId: DEVICE, key: alarmKey('a', at), at, action: 'dismiss' }, ctx()))
   assert.equal(again.board, first.board)
-  assert.equal(again.outcome, null)
+  // A repeat after the first outcome was lost (a restart between the two files) still records it.
+  assert.equal(again.outcome, 'dismissed')
 })
 
 test('crit. 8: complete moves to Done by the board op; repeated, also archived, answers ok with nothing written', () => {

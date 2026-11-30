@@ -26,6 +26,10 @@ import androidx.core.app.NotificationCompat
  * Locked, the system opens `AlarmActivity`; unlocked, it shows as a heads-up with its actions.
  *
  * Foreground type `systemExempted`: accepted on the owner's phone for an app with exact alarms (A1).
+ *
+ * A SECOND ALARM AT THE SAME TIME takes over: the first one's sound, vibration and wake lock are
+ * released first, or they would loop on with nothing left to stop them. Killed mid-ring, the system
+ * delivers the ring again (`START_REDELIVER_INTENT`); Dismiss and Complete stop the service for good.
  */
 class RingService : Service() {
     private var player: MediaPlayer? = null
@@ -49,8 +53,9 @@ class RingService : Service() {
         // systemExempted exists from API 34; before it, the type of the manifest is not needed to start.
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION_ID, notification(alarm), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         else startForeground(NOTIFICATION_ID, notification(alarm))
+        stopSound()
         startSound()
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
     }
 
     private fun notification(alarm: LocalAlarm): Notification {
@@ -94,7 +99,8 @@ class RingService : Service() {
         else @Suppress("DEPRECATION") vibrator.vibrate(pattern, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
     }
 
-    override fun onDestroy() {
+    /** Everything a ring holds, released: before the next ring and when the service ends. */
+    private fun stopSound() {
         player?.run {
             runCatching { stop() }
             release()
@@ -102,6 +108,11 @@ class RingService : Service() {
         player = null
         getSystemService(VibratorManager::class.java).defaultVibrator.cancel()
         wake?.takeIf { it.isHeld }?.release()
+        wake = null
+    }
+
+    override fun onDestroy() {
+        stopSound()
         ringing = null
         super.onDestroy()
     }
@@ -121,6 +132,38 @@ class RingService : Service() {
             private set
 
         fun start(ctx: Context, alarm: LocalAlarm): Intent = Scheduler.put(Intent(ctx, RingService::class.java), alarm)
+
+        private const val FALLBACK_CHANNEL = "alarms-fallback"
+        private const val FALLBACK_ID = 8
+
+        /**
+         * When the service cannot start: a notice on a channel WITH the alarm sound, insistent (it repeats
+         * until opened), full screen. Less than the service, never silence.
+         */
+        fun fallback(ctx: Context, alarm: LocalAlarm) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            nm.createNotificationChannel(NotificationChannel(FALLBACK_CHANNEL, "Alarms (fallback)", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            })
+            val screen = Scheduler.put(Intent(ctx, AlarmActivity::class.java), alarm)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+            val full = PendingIntent.getActivity(ctx, 2, screen, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notice = NotificationCompat.Builder(ctx, FALLBACK_CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle(alarm.title)
+                .setContentText("Alarm · ${Clock.hhmm(alarm.atMs)}")
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setFullScreenIntent(full, true)
+                .setContentIntent(full)
+                .setAutoCancel(true)
+                .build()
+            notice.flags = notice.flags or Notification.FLAG_INSISTENT
+            nm.notify(FALLBACK_ID, notice)
+        }
 
         /** `stopService`, never a `startService` with an action: that one can be refused in the background. */
         fun stop(ctx: Context) {

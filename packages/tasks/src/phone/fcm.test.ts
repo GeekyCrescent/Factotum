@@ -113,6 +113,13 @@ test('crit. 27: a 400 on the field message.token is unregistered (measured in A3
   assert.equal(await unreadable.fcm.sync(PHONE_TOKEN), 'failed')
 })
 
+test('crit. 27: a 404 without UNREGISTERED (a wrong project, no FCM on it) is failed, never a dead token', async () => {
+  const project = rig(() => json(404, { error: { code: 404, status: 'NOT_FOUND', message: 'Requested entity was not found.' } }))
+  assert.equal(await project.fcm.sync(PHONE_TOKEN), 'failed')
+  const bare = rig(() => new Response('Not Found', { status: 404 }))
+  assert.equal(await bare.fcm.sync(PHONE_TOKEN), 'failed')
+})
+
 test('crit. 27: Google down, a timeout, or no access token is failed, with one line of its code', async () => {
   const down = rig(() => json(503, { error: { code: 503, status: 'UNAVAILABLE' } }))
   assert.equal(await down.fcm.sync(PHONE_TOKEN), 'failed')

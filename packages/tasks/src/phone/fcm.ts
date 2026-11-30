@@ -84,19 +84,20 @@ const errorSchema = z.object({
 
 /**
  * `UNREGISTERED` (a token FCM forgot), or a `400` whose violation is on `message.token` (a token with
- * no valid shape, measured in A3): neither is fixed by trying again. Any other `400` is ours.
+ * no valid shape, measured in A3): neither is fixed by trying again. Any other `400` is ours, and a
+ * `404` WITHOUT `UNREGISTERED` is the project (a wrong `project_id`, no FCM on it): `failed`, or a
+ * mistake in the config would mark a healthy phone stale.
  */
 async function isTokenGone(response: Response): Promise<boolean> {
   let body: unknown
   try {
     body = await response.json()
   } catch {
-    return response.status === 404
+    return false
   }
   const parsed = errorSchema.safeParse(body)
   const details = parsed.success ? (parsed.data.error.details ?? []) : []
   if (details.some((d) => d.errorCode === 'UNREGISTERED')) return true
-  if (response.status === 404) return true
   return response.status === 400 && details.some((d) => d.fieldViolations?.some((v) => v.field === 'message.token') === true)
 }
 
@@ -119,7 +120,8 @@ export function createFcm(account: ServiceAccount, deps: FcmDeps): Fcm {
       deps.log.warn(`fcm: no access token (HTTP ${response.status}); the pull covers it`)
       return undefined
     }
-    const seconds = typeof body.expires_in === 'number' ? body.expires_in : JWT_LIFETIME_S
+    // Clamped: a zero or a negative would ask for a token on every send, a huge one would keep it too long.
+    const seconds = typeof body.expires_in === 'number' ? Math.min(Math.max(body.expires_in, RENEW_BEFORE_MS / 1000 + 60), JWT_LIFETIME_S) : JWT_LIFETIME_S
     cached = { token: body.access_token, expiresAt: now.getTime() + seconds * 1000 }
     return cached.token
   }
@@ -133,7 +135,11 @@ export function createFcm(account: ServiceAccount, deps: FcmDeps): Fcm {
       body: JSON.stringify(syncMessage(token)),
       signal: AbortSignal.timeout(FCM_TIMEOUT_MS),
     })
-    if (response.ok) return 'sent'
+    if (response.ok) {
+      // The body is not needed; reading it to the end lets the connection go back to the pool.
+      await response.body?.cancel()
+      return 'sent'
+    }
     if (response.status === 401) cached = undefined
     if (await isTokenGone(response)) {
       deps.log.warn(`fcm: the phone's token is no longer registered (HTTP ${response.status}); it waits for the next pair`)

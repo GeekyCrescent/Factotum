@@ -10,7 +10,7 @@ data class LocalAlarm(val key: String, val taskId: String, val title: String, va
 
 /** What a sync does with the alarms (design D7, step 3). */
 data class Plan(
-    /** New keys to schedule with `setAlarmClock`. */
+    /** What to schedule with `setAlarmClock`: everything held, again (idempotent), so nothing the system dropped stays lost. */
     val schedule: List<LocalAlarm>,
     /** Keys to cancel: future alarms the board no longer has, more than MAX_SKEW_MS from their hour. */
     val unschedule: List<String>,
@@ -55,8 +55,9 @@ object Decisions {
         val holds = future.map { LocalAlarm(it.key, it.taskId, it.title, it.at, it.atMs) }
         if (!canExact) return Plan(schedule = emptyList(), unschedule = unschedule, holds = holds.filter { it.key in localKeys } + nearGone, toAck = emptyList())
 
-        val schedule = holds.filter { it.key !in localKeys }
-        return Plan(schedule = schedule, unschedule = unschedule, holds = holds + nearGone, toAck = holds)
+        // EVERY hold, not only the new ones: a force stop (or an OEM killer) empties AlarmManager while the
+        // store still lists the alarms. `setAlarmClock` with the same PendingIntent replaces, so it is idempotent.
+        return Plan(schedule = holds + nearGone, unschedule = unschedule, holds = holds + nearGone, toAck = holds)
     }
 
     /** Keys the board will push instead: unschedule them, or they ring twice (crit. 24). */

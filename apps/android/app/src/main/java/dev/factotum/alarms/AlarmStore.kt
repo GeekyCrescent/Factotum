@@ -2,6 +2,7 @@ package dev.factotum.alarms
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.UserManager
 import java.util.UUID
 
 /**
@@ -161,8 +162,21 @@ class AlarmStore private constructor(private val prefs: SharedPreferences) {
 
         @Volatile private var instance: AlarmStore? = null
 
+        /**
+         * In DEVICE-PROTECTED storage: after a reboot the phone can sit at the PIN screen all night, and an
+         * alarm must be rescheduled and ring before the first unlock (direct boot), as the Clock app does.
+         * The file of an older install, in credential storage, moves over once the user has unlocked.
+         */
         fun of(context: Context): AlarmStore = instance ?: synchronized(this) {
-            instance ?: AlarmStore(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)).also { instance = it }
+            instance ?: run {
+                val app = context.applicationContext
+                val device = app.createDeviceProtectedStorageContext()
+                if (isUnlocked(app)) device.moveSharedPreferencesFrom(app, FILE)
+                AlarmStore(device.getSharedPreferences(FILE, Context.MODE_PRIVATE)).also { instance = it }
+            }
         }
+
+        /** Before the first unlock, credential storage (WorkManager, Firebase) is not there to use. */
+        fun isUnlocked(context: Context): Boolean = context.getSystemService(UserManager::class.java).isUserUnlocked
     }
 }

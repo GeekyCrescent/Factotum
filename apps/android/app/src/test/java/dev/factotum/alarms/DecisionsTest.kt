@@ -19,9 +19,9 @@ class DecisionsTest {
     // --- plan (D7 step 3) ------------------------------------------------------------------
 
     @Test
-    fun `plan schedules what is new and keeps what is already there`() {
+    fun `plan schedules every alarm it holds again, so one the system dropped (force stop) comes back`() {
         val plan = Decisions.plan(listOf(local("a", 10 * min)), listOf(remote("a", 10 * min), remote("b", 20 * min)), now, canExact = true)
-        assertEquals(listOf("b@${now + 20 * min}"), plan.schedule.map { it.key })
+        assertEquals(setOf("a@${now + 10 * min}", "b@${now + 20 * min}"), plan.schedule.map { it.key }.toSet())
         assertEquals(emptyList<String>(), plan.unschedule)
         assertEquals(setOf("a@${now + 10 * min}", "b@${now + 20 * min}"), plan.holds.map { it.key }.toSet())
     }
@@ -41,9 +41,9 @@ class DecisionsTest {
     }
 
     @Test
-    fun `a title changed on the board is updated without rescheduling`() {
+    fun `a title changed on the board is scheduled again with the new title`() {
         val plan = Decisions.plan(listOf(local("a", 10 * min, "old")), listOf(remote("a", 10 * min, "new")), now, canExact = true)
-        assertEquals(emptyList<LocalAlarm>(), plan.schedule)
+        assertEquals(listOf("new"), plan.schedule.map { it.title })
         assertEquals(emptyList<String>(), plan.unschedule)
         assertEquals("new", plan.holds.single().title)
     }

@@ -30,17 +30,16 @@ object Actions {
     const val SNOOZE_SHORT_MIN = 5
     const val SNOOZE_LONG_MIN = 10
 
-    fun run(ctx: Context, alarm: LocalAlarm, action: Action): Long? {
-        RingService.stop(ctx)
-        return when (action) {
-            Action.DISMISS -> settle(ctx, alarm, "dismiss").let { null }
-            Action.COMPLETE -> settle(ctx, alarm, "complete").let { null }
-            Action.SNOOZE_5 -> snooze(ctx, alarm, SNOOZE_SHORT_MIN)
-            Action.SNOOZE_10 -> snooze(ctx, alarm, SNOOZE_LONG_MIN)
-        }
+    /** For a snooze, the hour it rings again — or null when it could not be scheduled, and it keeps ringing. */
+    fun run(ctx: Context, alarm: LocalAlarm, action: Action): Long? = when (action) {
+        Action.DISMISS -> settle(ctx, alarm, "dismiss").let { null }
+        Action.COMPLETE -> settle(ctx, alarm, "complete").let { null }
+        Action.SNOOZE_5 -> snooze(ctx, alarm, SNOOZE_SHORT_MIN)
+        Action.SNOOZE_10 -> snooze(ctx, alarm, SNOOZE_LONG_MIN)
     }
 
     private fun settle(ctx: Context, alarm: LocalAlarm, action: String) {
+        RingService.stop(ctx)
         val store = AlarmStore.of(ctx)
         if (alarm.key.isNotEmpty() && !alarm.key.startsWith(TEST_PREFIX)) store.enqueue(QueuedAction(alarm.key, alarm.at, action))
         store.removeAlarm(alarm.key)
@@ -50,12 +49,16 @@ object Actions {
         SyncWorker.now(ctx)
     }
 
-    /** Returns the hour it rings again. */
-    private fun snooze(ctx: Context, alarm: LocalAlarm, minutes: Int): Long {
+    /** The hour it rings again; null if it could not be scheduled (no exact alarms): then it keeps ringing. */
+    private fun snooze(ctx: Context, alarm: LocalAlarm, minutes: Int): Long? {
         val ringAt = System.currentTimeMillis() + minutes * 60_000L
         val snooze = Snooze(alarm, ringAt)
+        if (!Scheduler.scheduleSnooze(ctx, snooze)) {
+            Log.w(TAG, "alarm ${alarm.key}: the snooze could not be scheduled; it keeps ringing")
+            return null
+        }
         AlarmStore.of(ctx).setSnooze(snooze)
-        Scheduler.scheduleSnooze(ctx, snooze)
+        RingService.stop(ctx)
         Log.i(TAG, "alarm ${alarm.key} snoozed $minutes min, locally")
         return ringAt
     }
@@ -100,7 +103,8 @@ class ActionReceiver : BroadcastReceiver() {
 /** Boot and app update (crit. 15): reschedule what is ahead, WITHOUT network, then sync. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val known = setOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
+        if (intent.action !in known) return
         val store = AlarmStore.of(ctx)
         val now = System.currentTimeMillis()
         // An alarm whose hour passed with the phone off does not ring now: the board pushed it, or will
@@ -108,7 +112,9 @@ class BootReceiver : BroadcastReceiver() {
         val ahead = store.alarms().filter { it.atMs > now }
         ahead.forEach { Scheduler.schedule(ctx, it) }
         store.snooze()?.takeIf { it.ringAtMs > now }?.let { Scheduler.scheduleSnooze(ctx, it) }
-        Log.i("FactotumAlarms", "boot: ${ahead.size} rescheduled")
+        Log.i("FactotumAlarms", "boot (${intent.action?.substringAfterLast('.')}): ${ahead.size} rescheduled")
+        // Locked boot: rescheduled from device storage, no sync yet. BOOT_COMPLETED follows the first unlock.
+        if (!AlarmStore.isUnlocked(ctx)) return
         SyncWorker.periodic(ctx)
         SyncWorker.now(ctx)
     }

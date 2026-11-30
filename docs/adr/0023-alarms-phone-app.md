@@ -81,8 +81,10 @@ in the repository; without it the build stops and says where it goes.
 - `board.json` gains one optional key, `alarm`, present only while true; an older build refuses a board
   that has one (`docs/tasks.md` §5).
 - The phone's state is a file of its own, `phone.json`; deleting it is unpairing.
-- Someone on the tailnet can pair a phone and silence the fallback. It is announced and visible, and is
-  no more than what the board's own routes already allow.
+- Someone on the tailnet can pair a phone and silence the fallback, or unpair yours (the board's own
+  Unpair has no `deviceId` to give). A new pairing is announced and the paired phone is visible; an
+  unpair makes every alarm go as a push again. Neither is more than what the board's own routes
+  already allow. Accepted, and revisited with ADR-0002.
 - The calendar's recurring cards will need alarms on occurrences that are not cards yet. The key of an
   alarm is opaque outside `phone/alarms.ts` (`alarmsAhead`, `keyOf`, `resolveAlarm`): that is where they
   will plug in.

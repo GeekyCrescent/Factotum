@@ -35,11 +35,14 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         private val withNetwork = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun periodic(ctx: Context) {
+            if (!AlarmStore.isUnlocked(ctx)) return
             val request = PeriodicWorkRequestBuilder<SyncWorker>(PERIOD_MINUTES, TimeUnit.MINUTES).setConstraints(withNetwork).build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
         fun now(ctx: Context) {
+            // Before the first unlock WorkManager is not there; BOOT_COMPLETED syncs after it.
+            if (!AlarmStore.isUnlocked(ctx)) return
             val request = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(withNetwork)
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

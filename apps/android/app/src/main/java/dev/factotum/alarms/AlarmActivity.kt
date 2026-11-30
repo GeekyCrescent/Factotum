@@ -199,7 +199,13 @@ class AlarmActivity : Activity() {
     }
 
     private fun onSnooze(action: Action) {
-        val ringAt = Actions.run(this, alarm, action) ?: return
+        val ringAt = Actions.run(this, alarm, action)
+        if (ringAt == null) {
+            // Exact alarms are off: it could not snooze, so it keeps ringing and the other buttons stay.
+            isRinging = true
+            setStatus("Can't snooze — exact alarms are off", R.color.ask)
+            return
+        }
         setStatus("Snoozed on this phone", R.color.ask)
         clock.setTime(Clock.hhmm(ringAt), animate = true)
         settle("Rings again at ${Clock.hhmm(ringAt)}", "Only on this phone. The board is not told.", CLOSE_SNOOZED_MS)

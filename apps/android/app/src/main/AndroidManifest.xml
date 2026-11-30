@@ -30,6 +30,7 @@
         <activity android:name=".SetupActivity" android:exported="false" />
         <activity
             android:name=".AlarmActivity"
+            android:directBootAware="true"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
@@ -38,10 +39,12 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Alarms.Ring" />
 
-        <receiver android:name=".AlarmReceiver" android:exported="false" />
-        <receiver android:name=".ActionReceiver" android:exported="false" />
-        <receiver android:name=".BootReceiver" android:exported="true">
+        <!-- directBootAware: rescheduled and ringing before the first unlock after a reboot (direct boot). -->
+        <receiver android:name=".AlarmReceiver" android:directBootAware="true" android:exported="false" />
+        <receiver android:name=".ActionReceiver" android:directBootAware="true" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:directBootAware="true" android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
@@ -57,6 +60,7 @@
 
         <service
             android:name=".RingService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
     </application>

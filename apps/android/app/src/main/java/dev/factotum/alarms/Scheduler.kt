@@ -47,21 +47,28 @@ object Scheduler {
     private fun pending(ctx: Context, intent: Intent, flags: Int): PendingIntent? =
         PendingIntent.getBroadcast(ctx, 0, intent, flags or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun set(ctx: Context, alarm: LocalAlarm, kind: String, atMs: Long) {
+    /** False when it could not be scheduled: no exact alarms, or the system refused. */
+    private fun set(ctx: Context, alarm: LocalAlarm, kind: String, atMs: Long): Boolean {
         val am = ctx.getSystemService(AlarmManager::class.java)
-        if (!am.canScheduleExactAlarms()) return
+        if (!am.canScheduleExactAlarms()) return false
         val show = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val fire = pending(ctx, fireIntent(ctx, alarm, kind), PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, show), fire)
+        val fire = pending(ctx, fireIntent(ctx, alarm, kind), PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, show), fire)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "could not schedule $kind ${alarm.key} (${e.javaClass.simpleName})")
+            return false
+        }
         Log.i(TAG, "scheduled $kind ${alarm.key} for $atMs")
+        return true
     }
 
-    fun schedule(ctx: Context, alarm: LocalAlarm) = set(ctx, alarm, "alarm", alarm.atMs)
+    fun schedule(ctx: Context, alarm: LocalAlarm): Boolean = set(ctx, alarm, "alarm", alarm.atMs)
 
     /** A local snooze: the same alarm, its key and `at` unchanged, ringing at another hour (crit. 12). */
-    fun scheduleSnooze(ctx: Context, snooze: Snooze) = set(ctx, snooze.alarm, "snooze", snooze.ringAtMs)
+    fun scheduleSnooze(ctx: Context, snooze: Snooze): Boolean = set(ctx, snooze.alarm, "snooze", snooze.ringAtMs)
 
-    fun scheduleTest(ctx: Context, alarm: LocalAlarm) = set(ctx, alarm, "test", alarm.atMs)
+    fun scheduleTest(ctx: Context, alarm: LocalAlarm): Boolean = set(ctx, alarm, "test", alarm.atMs)
 
     private fun cancelKind(ctx: Context, key: String, kind: String) {
         val probe = Intent(ctx, AlarmReceiver::class.java).setData(Uri.parse("factotum-alarm://$kind/${Uri.encode(key)}"))

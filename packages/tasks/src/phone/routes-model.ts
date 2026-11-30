@@ -176,7 +176,8 @@ export function decideAction(board: Board, input: ActionInput, ctx: OpContext): 
   if (found.archived || card.status === 'done' || card.status === 'canceled') return { ok: true, value: { board, outcome: null } }
   if (card.remindAt !== input.at || found.at !== input.at) return STALE
   if (input.action === 'dismiss') {
-    if (card.remindedAt !== null) return { ok: true, value: { board, outcome: null } }
+    // Nothing to write on the board; the outcome is kept again, in case the first one was lost between the two files.
+    if (card.remindedAt !== null) return { ok: true, value: { board, outcome: 'dismissed' } }
     const dismissed = { ...card, remindedAt: ctx.now.toISOString(), updatedAt: ctx.now.toISOString() }
     return { ok: true, value: { board: { ...board, tasks: board.tasks.map((t) => (t.id === card.id ? dismissed : t)) }, outcome: 'dismissed' } }
   }

@@ -103,11 +103,11 @@ export function createPhone(deps: PhoneDeps): Phone {
     })
     if (refusal !== undefined) return refused(refusal)
     if (!changed.ok) return { ok: false, error: { code: 'module-error', reason: changed.error.reason } }
-    const board = changed.value.board
     const kept: Outcome | null = outcome
     const written = await deps.store.change((file) => {
       const seen = file.phone === null ? file : { ...file, phone: { ...file.phone, lastSeenAt: deps.now().toISOString() } }
-      return pruneFile(kept === null ? seen : withOutcome(seen, input.value.key, kept), board)
+      // The board OF THIS MOMENT, not the one of the action: an ack may have landed in between (code review, block H).
+      return pruneFile(kept === null ? seen : withOutcome(seen, input.value.key, kept), deps.board.current())
     })
     // The board already changed: the action is done even if the outcome could not be kept.
     if (!written.ok) deps.log.warn(`the outcome of ${input.value.key} could not be kept (${written.error.code})`)
