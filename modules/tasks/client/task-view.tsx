@@ -33,6 +33,7 @@ import { COLUMNS, draftOf, labelOf, messageOf, patchOf, statusOf, type Column, t
 import { Prop } from './prop.tsx'
 import { SessionsPanel } from './sessions-panel.tsx'
 import { MoveToDay } from './day-move-sheet.tsx'
+import { RepeatRow } from './repeat-row.tsx'
 import { Delete, ViewActions } from './task-actions.tsx'
 import { Fields } from './task-fields.tsx'
 import { Subtasks } from './task-subtasks.tsx'
@@ -65,6 +66,8 @@ interface Props {
   readonly edge?: Edge
   /** The projects of every reachable host, for the project field; the hosts as the board stores them. */
   readonly hostProjects?: readonly CaptureProject[]
+  /** The id is a series, not a card (a phone's virtual alarm, crit. 3.18b): where to go instead. */
+  readonly onSeries?: () => void
 }
 
 export function TaskView(props: Props) {
@@ -92,8 +95,16 @@ export function TaskView(props: Props) {
       .then((task) => current && setFetched(task))
       .catch((cause: unknown) => {
         if (!current) return
-        if (statusOf(cause) === 404) setFetched(null)
-        else setFetchError(messageOf(cause))
+        if (statusOf(cause) !== 404) setFetchError(messageOf(cause))
+        else if (props.onSeries === undefined) setFetched(null)
+        else {
+          // A virtual alarm opens with its series' id: the month of today, where the occurrence is.
+          const toMonth = props.onSeries
+          api
+            .get(`series/${encodeURIComponent(id)}`)
+            .then(() => current && toMonth())
+            .catch(() => current && setFetched(null))
+        }
       })
     return () => {
       current = false
@@ -149,7 +160,7 @@ function crumbOf(task: Task, readOnly: boolean): string {
 
 type EditorProps = Props & { readonly task: Task; readonly readOnly: boolean; readonly dirty: { current: boolean } }
 
-function Editor({ task, readOnly, view, today, act, error, back, onComplete, onFocus, edge, hostProjects, dirty }: EditorProps) {
+function Editor({ api, task, readOnly, view, today, act, error, back, onComplete, onFocus, edge, hostProjects, dirty }: EditorProps) {
   const [edits, setEdits] = useState<Partial<Draft>>({})
   const [saving, setSaving] = useState(false)
   const draft: Draft = { ...draftOf(task), ...edits }
@@ -202,6 +213,8 @@ function Editor({ task, readOnly, view, today, act, error, back, onComplete, onF
         <Fields place="props" ctx={ctx} />
         {/* Another day, its pending reminder with it (spec 2026-11-28-calendario, crit. 2.4); not with changes to save. */}
         {readOnly || changes > 0 ? null : <MoveToDay card={task} today={today} act={act} error={error} />}
+        {/* Repeat: its series, or «Never» (calendario crit. 4.1, 4.6); outside FIELDS, which is the draft's. */}
+        {changes > 0 ? null : <RepeatRow api={api} task={task} today={today} readOnly={readOnly} act={act} error={error} />}
       </div>
       <Subtasks task={task} readOnly={readOnly} act={act} path={path} />
       <Fields place="body" ctx={ctx} />

@@ -209,6 +209,7 @@ export function Board({
           back={back ?? { label: 'Board', go: () => navigate('') }}
           onComplete={complete}
           onFocus={(task) => navigate(`focus/${encodeURIComponent(task.id)}`)}
+          onSeries={() => navigate('month', { replace: true })}
           pendingTotal={pendingTotal}
           onMenu={openDrawer}
           edge={edge}
