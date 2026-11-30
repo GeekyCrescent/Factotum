@@ -57,6 +57,13 @@ export function TriageCard({
           )}
           {task.project === null ? null : <ProjectTag siteId={task.project.siteId} />}
           {task.area === null ? null : <span>{task.area}</span>}
+          {/* An agent can mark one (docs/tasks.md §6): the owner sees it will ring before accepting it. */}
+          {task.alarm === true ? (
+            <span>
+              <Icon name="bell" size={13} />
+              Alarm<span class="sr-only">, rings once accepted</span>
+            </span>
+          ) : null}
           {reading === 'reading' ? (
             <span class="t-treading">
               <Icon name="circle-notch" size={13} class="t-spin" />

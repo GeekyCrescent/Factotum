@@ -35,6 +35,7 @@ import type {
   TaskError,
   TaskPatch,
 } from '../types.ts'
+import type { AgentTaskInput } from '../shape.ts'
 import { applyAlarm, settleAlarm } from './alarm-rules.ts'
 import { insertAt } from './order.ts'
 
@@ -196,7 +197,7 @@ export function createCaptured(board: Board, raw: string, maxTitle: number, ctx:
  */
 export function createFromAgent(
   board: Board,
-  input: { readonly title: string; readonly notes?: string; readonly area?: string; readonly due?: string; readonly priority?: Task['priority'] },
+  input: AgentTaskInput,
   source: { readonly host: string | null; readonly sessionId: string; readonly siteId: string },
   ctx: OpContext,
 ): Result<Changed> {
@@ -215,7 +216,7 @@ export function createFromAgent(
     labels: [],
     estimate: null,
     due: input.due ?? null,
-    remindAt: null,
+    remindAt: input.remindAt ?? null,
     remindedAt: null,
     reminderMissed: false,
     subtasks: [],
@@ -225,8 +226,11 @@ export function createFromAgent(
     updatedAt: at,
     completedAt: null,
   }
+  // The same rule as the owner's: an alarm needs a reminder. In Triage it does not ring (`alarmsAhead`).
+  const marked = applyAlarm(card, input.alarm)
+  if (!marked.ok) return marked
   const counted: Board = { ...board, agentCounts: { ...board.agentCounts, [source.sessionId]: (board.agentCounts[source.sessionId] ?? 0) + 1 } }
-  return { ok: true, value: withTask(counted, place(board.tasks, card, endOf(board.tasks, 'triage', card.id)), card.id) }
+  return { ok: true, value: withTask(counted, place(board.tasks, marked.value, endOf(board.tasks, 'triage', card.id)), card.id) }
 }
 
 export function patchTask(board: Board, id: string, patch: TaskPatch, ctx: OpContext): Result<Changed> {

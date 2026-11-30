@@ -75,6 +75,9 @@ test('initialize carries instructions that say when to reach for each tool', asy
   const { instructions } = body.result as { instructions: string }
   for (const tool of ['ask_owner', 'start_service', 'create_task']) assert.match(instructions, new RegExp(tool), tool)
   assert.match(instructions, /background/i)
+  // An alarm is the owner's to ask for: the instructions say so, and that it waits for the owner's accept.
+  assert.match(instructions, /remindAt/)
+  assert.match(instructions, /alarm: true` only when they explicitly ask/)
   // Claude Code truncates server instructions past 4 096 characters: the triggers must all fit.
   assert.ok(instructions.length <= MAX_INSTRUCTIONS_CHARS, `${instructions.length} chars`)
 })

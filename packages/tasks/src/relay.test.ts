@@ -100,6 +100,27 @@ test('R1, S11: agent-tasks on the board files the card with the PEER as its host
   assert.deepEqual(created.tasks.where(), { mode: 'board' })
 })
 
+// The rule «an alarm needs a reminder» needs the card, so it lives on the board (alarm-rules.ts) and is
+// not copied here: the relay forwards, and the board's refusal comes back as a result.
+test('a reminder and an alarm cross the relay: forwarded, and filed on the board in Triage', async (t) => {
+  const at = '2026-10-14T18:00:00+11:00'
+  const answer: AgentToolResult = { content: [{ type: 'text', text: 'Added.' }] }
+  const caller = peers(() => ({ ok: true, status: 200, body: answer }))
+  const relay = await make(t, { mode: 'relay', relayTo: 'omarchy' }, { peers: caller })
+  if (!relay.created.ok || !('relay' in relay.created)) throw new Error('expected relay')
+  await relay.created.relay.agent.call(call({ title: 'Wake up', remindAt: at, alarm: true }))
+  assert.deepEqual(caller.sent.map((s) => s.body), [{ title: 'Wake up', remindAt: at, alarm: true, sessionId: SESSION, siteId: 'notes' }])
+
+  const board = await make(t, { timeZone: ZONE }, { peers: peers(() => ({ ok: true, status: 200, body: {} }), ['mac']) })
+  if (!board.created.ok || !('tasks' in board.created)) throw new Error('expected a board')
+  assert.equal((await board.created.tasks.fromPeer({ title: 'x', alarm: true, sessionId: SESSION, siteId: 'notes' })).isError, true)
+  assert.equal((await board.created.tasks.fromPeer({ title: 'Wake up', remindAt: at, alarm: true, sessionId: SESSION, siteId: 'notes' })).isError, undefined)
+  const card = board.created.tasks.triage()[0]
+  assert.equal(card?.remindAt, at)
+  assert.equal(card?.alarm, true)
+  assert.equal(board.created.tasks.triage().length, 1)
+})
+
 test('agent-tasks without a peer, or with a body that is not one, is an isError and writes nothing', async (t) => {
   const { created } = await make(t, { timeZone: ZONE })
   if (!created.ok || !('tasks' in created)) throw new Error('expected a board')

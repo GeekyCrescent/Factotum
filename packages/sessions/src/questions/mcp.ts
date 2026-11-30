@@ -56,7 +56,9 @@ const INSTRUCTIONS = [
     '(run_in_background) and background subagents die when the turn ends; run subagents in the foreground.',
   '- create_task, when listed: whenever work for the owner comes up that this session will not finish ' +
     '(a follow-up, a check only they can do, a deadline, "remind me"), add it to their board. It lands in ' +
-    'Triage for them to accept, so add it without asking and mention it in your reply.',
+    'Triage for them to accept, so add it without asking and mention it in your reply. Give it `remindAt` when ' +
+    'they ask to be told at a time, and `alarm: true` only when they explicitly ask for it to ring ("wake me up", ' +
+    '"I cannot miss this"), never on your own; it rings only once they accept the card.',
 ].join('\n')
 
 /** What a client that names no version is told. */

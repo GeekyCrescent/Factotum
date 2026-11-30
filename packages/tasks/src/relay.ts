@@ -6,7 +6,8 @@
  * serves `create_task` to its own sessions by FORWARDING it to the board host's `agent-tasks` through
  * `ctx.peers` — `RELAY_TIMEOUT_MS`, no retry.
  *
- * THE INPUT IS CHECKED HERE FIRST, with the board's own limits: a bad call costs no trip. Whatever the
+ * THE INPUT IS CHECKED HERE FIRST, with the board's own limits: a bad call costs no trip. The one rule
+ * that needs the card — an alarm needs a reminder (`board/alarm-rules.ts`) — is the board's, not copied. Whatever the
  * board host answers is handed back as it is, when it is a result; anything else — unreachable, a
  * timeout, an answer that is not a result — is one text telling the agent to tell the owner.
  *

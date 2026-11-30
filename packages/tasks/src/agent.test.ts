@@ -4,7 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAgentTools, CREATE_TASK, MAX_TASKS_PER_SESSION } from './agent.ts'
+import { acceptTask } from './board/ops.ts'
 import { openBoardStore, type BoardStore } from './board/store.ts'
+import { alarmsAhead } from './phone/alarms.ts'
+import { due } from './reminders.ts'
 import { captureLog, counter, NOW, ZONE } from './test-support.ts'
 import type { AgentCall, AgentToolImpl, AgentToolResult } from './types.ts'
 
@@ -124,4 +127,68 @@ test('a project id the board could not store is refused before writing: the next
   const result = await agent.call(call({ title: 'x' }, { siteId: 'a'.repeat(65) }))
   assert.equal(result.isError, true)
   assert.equal(store.current().tasks.length, 0)
+})
+
+// --- a reminder and an alarm from an agent: in Triage, and silent until the owner accepts ------------
+
+const AT = '2026-10-14T18:00:00+11:00'
+
+test('the tool offers remindAt and alarm, and the description keeps the alarm for when the owner asks', async (t) => {
+  const { agent } = await rig(t)
+  const [tool] = agent.tools()
+  const schema = tool?.inputSchema as { properties: Record<string, { type?: string; format?: string }> }
+  assert.equal(schema.properties.remindAt?.format, 'date-time')
+  assert.equal(schema.properties.alarm?.type, 'boolean')
+  assert.match(tool?.description ?? '', /remindAt/)
+  assert.match(tool?.description ?? '', /explicitly/)
+  assert.match(tool?.description ?? '', /accept/)
+})
+
+test('with remindAt and alarm, the card lands in Triage with both, and Triage does not ring', async (t) => {
+  const { agent, store } = await rig(t)
+  const result = await agent.call(call({ title: 'Call the bank', remindAt: AT, alarm: true }))
+  assert.equal(result.isError, undefined)
+  const card = store.current().tasks[0]
+  assert.equal(card?.status, 'triage')
+  assert.equal(card?.remindAt, AT)
+  assert.equal(card?.alarm, true)
+  assert.deepEqual(alarmsAhead(store.current(), NOW), [])
+})
+
+test('a reminder without an alarm carries no alarm key at all', async (t) => {
+  const { agent, store } = await rig(t)
+  assert.equal((await agent.call(call({ title: 'Pay rent', remindAt: AT }))).isError, undefined)
+  const card = store.current().tasks[0]
+  assert.equal(card?.remindAt, AT)
+  assert.equal(card !== undefined && 'alarm' in card, false)
+})
+
+test('alarm without remindAt, or a remindAt without its offset, is an isError and writes nothing', async (t) => {
+  const { agent, store } = await rig(t)
+  const noReminder = await agent.call(call({ title: 'x', alarm: true }))
+  assert.equal(noReminder.isError, true)
+  assert.match(textOf(noReminder), /alarm.*needs a reminder/)
+  const noOffset = await agent.call(call({ title: 'x', remindAt: '2026-10-14T18:00:00' }))
+  assert.equal(noOffset.isError, true)
+  assert.match(textOf(noOffset), /remindAt/)
+  assert.equal(store.current().tasks.length, 0)
+  assert.equal(store.current().agentCounts[SESSION], undefined)
+})
+
+test('once the owner accepts the card, its alarm is ahead', async (t) => {
+  const { agent, store } = await rig(t)
+  await agent.call(call({ title: 'Call the bank', remindAt: AT, alarm: true }))
+  const id = store.current().tasks[0]?.id ?? ''
+  const accepted = await store.change((board) => acceptTask(board, id, 'todo', { now: NOW, timeZone: ZONE, newId: counter('b') }))
+  assert.equal(accepted.ok, true)
+  const ahead = alarmsAhead(store.current(), NOW)
+  assert.deepEqual(ahead.map((alarm) => [alarm.taskId, alarm.at]), [[id, AT]])
+})
+
+test('an alarm still in Triage at its hour goes as the ordinary push: it was never on the phone', async (t) => {
+  const { agent, store } = await rig(t)
+  await agent.call(call({ title: 'Call the bank', remindAt: AT, alarm: true }))
+  const after = new Date(Date.parse(AT) + 60_000)
+  assert.deepEqual(alarmsAhead(store.current(), new Date(Date.parse(AT) - 60_000)), [])
+  assert.deepEqual(due(store.current(), after).send.map((card) => card.title), ['Call the bank'])
 })

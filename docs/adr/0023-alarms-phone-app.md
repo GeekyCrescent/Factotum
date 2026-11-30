@@ -81,6 +81,8 @@ in the repository; without it the build stops and says where it goes.
 - `board.json` gains one optional key, `alarm`, present only while true; an older build refuses a board
   that has one (`docs/tasks.md` §5).
 - The phone's state is a file of its own, `phone.json`; deleting it is unpairing.
+- An agent can mark an alarm through `create_task`, but its card lands in Triage and `alarmsAhead` leaves
+  Triage out: no agent makes the phone ring before the owner accepts the card (`docs/tasks.md` §4, §6).
 - Someone on the tailnet can pair a phone and silence the fallback, or unpair yours (the board's own
   Unpair has no `deviceId` to give). A new pairing is announced and the paired phone is visible; an
   unpair makes every alarm go as a push again. Neither is more than what the board's own routes
