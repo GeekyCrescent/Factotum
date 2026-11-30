@@ -27,6 +27,7 @@ import { calendarView } from './board/calendar.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
 import { rescheduleTask } from './board/reschedule.ts'
+import { materializeOne, patchSeries, repeatTask, stopSeries } from './board/series-ops.ts'
 import { alarmStatesOf } from './phone/fallback.ts'
 import { createFcm, type Fcm } from './phone/fcm.ts'
 import { createNudge } from './phone/nudge.ts'
@@ -36,7 +37,7 @@ import { openPhoneStore } from './phone/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
 import { parseTasksConfig } from './config.ts'
 import { localDate } from './cycle.ts'
-import { parseAccept, parseCapture, parseClose, parseLink, parseMonth, parseMove, parseNewTask, parsePatch, parseReschedule, parseSnooze, type Shaped } from './shape.ts'
+import { parseAccept, parseCapture, parseClose, parseLink, parseMonth, parseMove, parseMaterialize, parseNewTask, parsePatch, parseRepeat, parseReschedule, parseSeriesPatch, parseSnooze, type Shaped } from './shape.ts'
 import type { Board, CreateTasksResult, Result, Task, Tasks, TasksDeps } from './types.ts'
 
 /** A capture is read within this, or it is `failed` and keeps its text (criterion 22). */
@@ -44,8 +45,6 @@ export const PARSE_TIMEOUT_MS = 30_000
 /** «What's next?» answers within this (criterion 38). */
 export const NEXT_TIMEOUT_MS = 60_000
 
-
-const NOT_YET = { ok: false, error: { code: 'not-yet', reason: 'repeating cards are not here yet' } } as const
 
 function invalid<T>(shaped: Shaped<unknown> & { readonly ok: false }): Result<T> {
   return { ok: false, error: { code: 'invalid', field: shaped.field, reason: shaped.reason } }
@@ -159,12 +158,29 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     accept: (id, raw) => shaped(parseAccept, (to) => (board) => acceptTask(board, id, to, opContext()))(raw),
     snooze: (id, raw) => shaped(parseSnooze, ({ until }) => (board) => snoozeTask(board, id, until, opContext()))(raw),
     reschedule: (id, raw) => shaped(parseReschedule, (input) => (board) => rescheduleTask(board, id, input, opContext()))(raw),
-    // The series' members (calendario D4): answered `not-yet` until their block (tasks O5).
-    repeat: async () => NOT_YET,
-    series: () => undefined,
-    editSeries: async () => NOT_YET,
-    stopSeries: async () => NOT_YET,
-    materialize: async () => NOT_YET,
+    // Repeating cards (calendario D4). The log says ids, never a title (crit. 5.3).
+    repeat: async (id, raw) => {
+      const input = parseRepeat(raw)
+      if (!input.ok) return invalid(input)
+      const made = await store.change((board) => repeatTask(board, id, input.value, opContext()))
+      if (!made.ok) return made
+      deps.log.info(`series ${made.value.series.id} made from card ${id}`)
+      return { ok: true, value: { series: made.value.series, task: made.value.task } }
+    },
+    series: (id) => store.current().series?.find((s) => s.id === id),
+    editSeries: async (id, raw) => {
+      const input = parseSeriesPatch(raw)
+      if (!input.ok) return invalid(input)
+      const edited = await store.change((board) => patchSeries(board, id, input.value, opContext()))
+      return edited.ok ? { ok: true, value: edited.value.series } : edited
+    },
+    stopSeries: async (id) => {
+      const stopped = await store.change((board) => stopSeries(board, id, opContext()))
+      if (!stopped.ok) return stopped
+      deps.log.info(`series ${id} stopped on ${stopped.value.series.until ?? ''}`)
+      return { ok: true, value: stopped.value.series }
+    },
+    materialize: (id, raw) => shaped(parseMaterialize, ({ date }) => (board) => materializeOne(board, id, date, opContext()))(raw),
     linkSession: (id, raw) => shaped(parseLink, (link) => (board) => linkSession(board, id, link, opContext()))(raw),
 
     remove: async (id) => {

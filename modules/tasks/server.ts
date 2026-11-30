@@ -104,6 +104,15 @@ function routeTable(holder: Holder): RouteTable {
     'POST /tasks/:id/snooze': withTasks(async (tasks, req) => answer(await tasks.snooze(id(req), req.body))),
     // Another day, and its pending reminder with it (spec 2026-11-28-calendario, D5).
     'POST /tasks/:id/reschedule': withTasks(async (tasks, req) => answer(await tasks.reschedule(id(req), req.body))),
+    // Repeating cards (spec 2026-11-28-calendario, §12). The date goes in the body, never as a second param.
+    'POST /tasks/:id/repeat': withTasks(async (tasks, req) => answer(await tasks.repeat(id(req), req.body))),
+    'GET /series/:id': withTasks((tasks, req) => {
+      const series = tasks.series(id(req))
+      return series === undefined ? failure({ code: 'not-found', reason: 'there is no such series' }) : ok(series)
+    }),
+    'POST /series/:id': withTasks(async (tasks, req) => answer(await tasks.editSeries(id(req), req.body))),
+    'POST /series/:id/stop': withTasks(async (tasks, req) => answer(await tasks.stopSeries(id(req)))),
+    'POST /series/:id/materialize': withTasks(async (tasks, req) => answer(await tasks.materialize(id(req), req.body))),
     'POST /tasks/:id/remove': withTasks(async (tasks, req) => answer(await tasks.remove(id(req)))),
     'POST /tasks/:id/sessions': withTasks(async (tasks, req) => answer(await tasks.linkSession(id(req), req.body))),
 
