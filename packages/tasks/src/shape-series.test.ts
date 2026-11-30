@@ -5,7 +5,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseMonth, parseReschedule } from './shape.ts'
+import { parseCapture, parseMonth, parseReschedule } from './shape.ts'
 
 test('parseMonth: absent is the daemon’s month; YYYY-MM with a real month is taken as it is', () => {
   assert.deepEqual(parseMonth(undefined), { ok: true, value: undefined })
@@ -30,4 +30,10 @@ test('parseReschedule: `{ due }` with a real day; anything else is a 400 that na
   assert.deepEqual(parseReschedule({}).ok, false)
   assert.deepEqual(parseReschedule({ due: '2026-10-22', remindAt: 'x' }), { ok: false, field: 'remindAt', reason: 'is not a field of a card' })
   assert.deepEqual(parseReschedule('2026-10-22'), { ok: false, field: 'body', reason: 'the body must be a JSON object' })
+})
+
+test('crit. 2.1: a capture may carry the day it was made on; one that is not a real day is a 400 on `due`', () => {
+  assert.deepEqual(parseCapture({ text: 'comprar pan', due: '2026-10-22' }), { ok: true, value: { text: 'comprar pan', due: '2026-10-22' } })
+  assert.deepEqual(parseCapture({ text: 'comprar pan' }), { ok: true, value: { text: 'comprar pan' } })
+  assert.deepEqual(parseCapture({ text: 'comprar pan', due: 'mañana' }), { ok: false, field: 'due', reason: 'a due date is a real day, YYYY-MM-DD' })
 })

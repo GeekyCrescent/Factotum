@@ -115,7 +115,8 @@ export function createCapturer(deps: CaptureDeps): Capturer {
         title: out.title,
         area: out.area !== null && areas.includes(out.area) ? out.area : null,
         project: index >= 0 ? (job.projects[index] ?? null) : null,
-        due: out.due,
+        // A capture made on a day of the month keeps that day: the text's «mañana» does not move it (crit. 2.2).
+        due: card.due ?? out.due,
         priority: out.priority,
       })
     })
@@ -167,7 +168,7 @@ export function createCapturer(deps: CaptureDeps): Capturer {
       if (waiting.length >= MAX_WAITING_PARSES) {
         return { ok: false, error: { code: 'conflict', reason: `${MAX_WAITING_PARSES} captures are already waiting to be read; try again in a minute` } }
       }
-      const created = await deps.store.change((board) => createCaptured(board, input.text, MAX_TITLE_CHARS, deps.opContext()))
+      const created = await deps.store.change((board) => createCaptured(board, input.text, MAX_TITLE_CHARS, deps.opContext(), input.due))
       if (!created.ok) return created
       const task = created.value.task
       const projects = input.projects ?? []

@@ -131,6 +131,8 @@ export const MAX_CAPTURE_PROJECTS = 100
 export const MAX_PROJECT_NAME_CHARS = 100
 const captureSchema = z.strictObject({
   text: z.string().trim().min(1).max(MAX_CAPTURE_CHARS),
+  // A capture made on a day of the month (spec 2026-11-28-calendario, D5): the parse keeps it.
+  due: due.optional(),
   projects: z
     .array(
       z.strictObject({
@@ -145,6 +147,7 @@ const captureSchema = z.strictObject({
 
 export interface CaptureRequest {
   readonly text: string
+  readonly due?: string
   readonly projects?: readonly { readonly host: string | null; readonly siteId: string; readonly name: string }[]
 }
 

@@ -162,7 +162,7 @@ export function createTask(board: Board, input: NewTask, ctx: OpContext): Result
  * A capture lands in TRIAGE, never in a column (criterion 19): the AI proposes, the owner accepts.
  * Its title is the raw text on one line, cut to fit; the whole text stays in `source.raw`.
  */
-export function createCaptured(board: Board, raw: string, maxTitle: number, ctx: OpContext): Result<Changed> {
+export function createCaptured(board: Board, raw: string, maxTitle: number, ctx: OpContext, due: string | null = null): Result<Changed> {
   const at = ctx.now.toISOString()
   const card: Task = {
     id: ctx.newId(),
@@ -176,7 +176,7 @@ export function createCaptured(board: Board, raw: string, maxTitle: number, ctx:
     priority: 0,
     labels: [],
     estimate: null,
-    due: null,
+    due,
     remindAt: null,
     remindedAt: null,
     reminderMissed: false,
