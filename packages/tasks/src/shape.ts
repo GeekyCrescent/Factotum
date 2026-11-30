@@ -190,3 +190,11 @@ export function parseAccept(raw: unknown): Shaped<'backlog' | 'todo'> {
   const shaped = shape<{ readonly to: 'backlog' | 'todo' }>(acceptSchema, raw)
   return shaped.ok ? { ok: true, value: shaped.value.to } : shaped
 }
+
+/** `?month=` of `GET /calendar` (design D3): absent is the daemon's month, decided by the facade. */
+export const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+
+export function parseMonth(raw: unknown): Shaped<string | undefined> {
+  if (raw === undefined) return { ok: true, value: undefined }
+  return typeof raw === 'string' && MONTH_PATTERN.test(raw) ? { ok: true, value: raw } : { ok: false, field: 'month', reason: 'a month is YYYY-MM' }
+}

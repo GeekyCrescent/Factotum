@@ -11,6 +11,9 @@
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
 import type { AlarmState, Phone } from './phone/types.ts'
+import type { CalendarView } from './types-calendar.ts'
+
+export type { CalendarCard, CalendarItem, CalendarView } from './types-calendar.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]
@@ -306,6 +309,8 @@ export interface Tasks {
   readonly cycle: (id: string) => ClosedCycle | undefined
   /** The completed cards per day and the streak: only counts (crit. 5.3). */
   readonly activity: () => Activity
+  /** `GET /calendar`: the month's grid (spec 2026-11-28-calendario, D3). `raw` is `?month=`, shaped here. */
+  readonly calendar: (raw: unknown) => Result<CalendarView>
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

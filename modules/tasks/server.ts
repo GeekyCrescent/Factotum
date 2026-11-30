@@ -136,6 +136,8 @@ function routeTable(holder: Holder): RouteTable {
     'GET /cycles': withTasks((tasks) => ok({ cycles: tasks.cycles() })),
     // The Monday review's summary (crit. 5.3): only counts, read by day; never a card.
     'GET /activity': withTasks((tasks) => ok(tasks.activity())),
+    // The month (spec 2026-11-28-calendario, D3): `?month=` goes over as it came, and the package shapes it.
+    'GET /calendar': withTasks((tasks, req) => answer(tasks.calendar(req.query.month))),
     'GET /cycles/:id': withTasks((tasks, req) => {
       if (!CYCLE_ID_PATTERN.test(id(req))) return badCycle()
       const cycle = tasks.cycle(id(req))

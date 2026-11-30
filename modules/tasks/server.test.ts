@@ -68,7 +68,7 @@ function fakeTasks(calls: Calls, over: Partial<Tasks> = {}): Tasks {
     linkSession: answer('linkSession', { ok: true, value: CARD }),
     closeCycles: async () => ({ ok: true, value: [CLOSED] }),
     cycles: () => [{ id: CLOSED.id, range: { start: 'x', end: 'y' }, closedAt: 'b', done: 0, canceled: 0, carried: 0 }],
-    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined), activity: () => ({ days: [], streak: 0 }),
+    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined), activity: () => ({ days: [], streak: 0 }), calendar: () => ({ ok: false, error: { code: 'not-yet', reason: 'unused here' } }),
     triage: () => [{ ...CARD, status: 'triage', cycle: null, source: { kind: 'capture', raw: 'card', parse: 'pending' } }],
     capture: answer('capture', { ok: true, value: { ...CARD, status: 'triage', cycle: null } }),
     runNext: () => {

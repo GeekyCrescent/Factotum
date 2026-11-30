@@ -1,7 +1,8 @@
 /**
- * The shape of the capability this module consumes, DECLARED HERE AND NOWHERE ELSE IN THIS MODULE
- * (spec 2026-10-14-tareas-kanban, D1). The same arrangement as the sessions module's `types.ts`, whose
- * header explains it; this is the fourth place that uses it (ADR-0005, ADR-0018).
+ * The shape of the capability this module consumes, DECLARED HERE AND IN `types-calendar.ts` (the
+ * month's shapes, spec 2026-11-28-calendario, D1), AND NOWHERE ELSE IN THIS MODULE (spec 2026-10-14-
+ * tareas-kanban, D1). The same arrangement as the sessions module's `types.ts`, whose header explains
+ * it; this is the fourth place that uses it (ADR-0005, ADR-0018).
  *
  * Imports nothing but `@factotum/core` (CLAUDE.md §1; criterion 43). The two declarations meet at one
  * assignment in `packages/cli/src/main.ts`, which catches a member renamed or removed, or an argument
@@ -13,6 +14,9 @@
  */
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
+import type { CalendarView } from './types-calendar.ts'
+
+export type { CalendarCard, CalendarItem, CalendarView } from './types-calendar.ts'
 
 export type Status = 'triage' | 'backlog' | 'todo' | 'in_progress' | 'blocked' | 'done' | 'canceled'
 export type Priority = 0 | 1 | 2 | 3 | 4
@@ -193,6 +197,8 @@ export interface Tasks {
   readonly cycle: (id: string) => ClosedCycle | undefined
   /** The completed cards per day and the streak: only counts (crit. 5.3). */
   readonly activity: () => Activity
+  /** `GET /calendar`: the month's grid. `raw` is `?month=`, shaped by the package. */
+  readonly calendar: (raw: unknown) => Result<CalendarView>
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>
