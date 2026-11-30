@@ -2,7 +2,8 @@
  * The board's bar, one for both widths (design D3): the ☰, the cycle and how the week goes, the
  * «N overdue» pill at the end of the cycle's line — under the title on the phone, so the title is
  * never cut, as in the mockup; beside it on a wide screen (it replaces the overdue strip, crit. 1.3) —
- * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2), «Alarms phone» (a chip
+ * What's next, «N snoozed» (only while one is; it opens their list, crit. 4.2; a moon and the number on
+ * the phone, so the month's button fits), «Alarms phone» (a chip
  * on a wide screen, an icon with a dot on the phone, where the chip did not fit; maqueta G1, crit. 29),
  * the Triage chip and — on the phone — the filter. The calendar opens the month in both widths
  * (spec 2026-11-28-calendario, decision 1), an icon with its name in `aria-label`.
@@ -100,8 +101,11 @@ export function BoardHeader({
         <Icon name="calendar-blank" size={20} />
       </button>
       {snoozed > 0 ? (
-        <button type="button" class="btn sm quiet t-snoozed-chip" aria-haspopup="dialog" onClick={onSnoozed}>
-          <span class="num">{snoozed}</span> snoozed
+        // On the phone, a moon and the number: with Month in the bar, «N snoozed» in words no longer fits.
+        <button type="button" class="btn sm quiet t-snoozed-chip" aria-haspopup="dialog" aria-label={`${snoozed} snoozed`} onClick={onSnoozed}>
+          {wide ? null : <Icon name="moon" size={16} />}
+          <span class="num">{snoozed}</span>
+          {wide ? ' snoozed' : null}
         </button>
       ) : null}
       {phone === undefined ? null : wide ? (
