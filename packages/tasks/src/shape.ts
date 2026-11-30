@@ -157,6 +157,9 @@ const agentTaskSchema = z.strictObject({
   area: area.optional(),
   due: due.optional(),
   priority: priority.optional(),
+  remindAt: remindAt.optional(),
+  // Whether it can take one needs the card: `applyAlarm` checks it, as for the owner (design D1).
+  alarm: z.boolean().optional(),
 })
 
 export interface AgentTaskInput {
@@ -165,6 +168,8 @@ export interface AgentTaskInput {
   readonly area?: string
   readonly due?: string
   readonly priority?: Priority
+  readonly remindAt?: string
+  readonly alarm?: boolean
 }
 
 export const parseAgentTask = (raw: unknown): Shaped<AgentTaskInput> => shape(agentTaskSchema, raw)

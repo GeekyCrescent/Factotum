@@ -31,6 +31,10 @@ const TOOL: AgentTool = {
     '"remind me", "later" or "add a task". Not for your own steps inside this session. ' +
     'It lands in Triage for the owner to accept, so there is no need to ask first: add it, then say in your reply what you added. ' +
     'Set `due` when a date is known. ' +
+    'Set `remindAt` when the owner asks to be told at a given time. ' +
+    'Add `alarm: true` (it needs `remindAt`) ONLY when the owner explicitly asks for it to ring ' +
+    '("make it ring", "wake me up", "I cannot miss this"); never on your own initiative. ' +
+    'The alarm rings only once the owner accepts the card out of Triage. ' +
     `At most ${MAX_TASKS_PER_SESSION} per session; after that, stop and mention the rest in your reply.`,
   inputSchema: {
     type: 'object',
@@ -40,6 +44,8 @@ const TOOL: AgentTool = {
       area: { type: 'string', maxLength: MAX_AREA_CHARS, description: 'The area of the owner\'s life or work, like "BWR". Optional.' },
       due: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The deadline, YYYY-MM-DD. Optional.' },
       priority: { type: 'integer', minimum: 0, maximum: 4, description: '1 urgent, 2 high, 3 medium, 4 low; 0 or absent for none.' },
+      remindAt: { type: 'string', format: 'date-time', description: 'When to remind the owner: ISO 8601 date-time WITH its offset, like 2026-12-01T09:00:00-06:00 or ending in Z. Optional.' },
+      alarm: { type: 'boolean', description: 'true makes the reminder ring as an alarm on the phone. Needs remindAt, and only when the owner explicitly asked. Optional.' },
     },
     required: ['title'],
     additionalProperties: false,
@@ -105,6 +111,8 @@ function filer(deps: AgentDeps): (filing: Filing) => Promise<AgentToolResult> {
       return createFromAgent(board, shaped.value, { host: input.host, sessionId: input.sessionId, siteId: input.siteId }, deps.opContext())
     })
     if (capped) return CAPPED
+    // A rule only the card can check (an alarm needs a reminder): the agent's to fix, like a shape error.
+    if (!result.ok && result.error.code === 'invalid') return text(`The task was not added: ${result.error.field} ${result.error.reason}. Fix it and call again.`, true)
     if (!result.ok) {
       deps.log.warn(`create_task from session ${input.sessionId} could not be saved: ${result.error.code}`)
       return UNAVAILABLE

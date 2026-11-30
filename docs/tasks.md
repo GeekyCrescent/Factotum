@@ -94,6 +94,10 @@ says how to build and install it) and talks to the board host's address. See
   neither, the old alarm rings.
 - The card's sheet says where each alarm stands; **Alarms phone**, in the board's bar, shows the paired
   phone, the permissions it is missing, and **Unpair**.
+- **An alarm in Triage does not ring until you accept the card.** Only an accepted card is sent to the
+  phone, so an agent's alarm (§6) stays silent while it waits for you. If it is still in Triage at its
+  hour, you get the ordinary push instead, once. Its card in Triage says **Alarm**, so you
+  know it will ring before you accept it.
 
 ## 5. The file, and that there is no backup
 
@@ -132,6 +136,11 @@ anyone on your tailnet can reach it. In particular **`POST /modules/tasks/agent-
 relay host forwards to — takes the session id from its body: **anyone on the tailnet can create cards in
 your Triage, and go past the cap of ten by inventing session ids.** The worst it does is a Triage to
 clear, and nothing reaches the board without you accepting it.
+
+**A Claude session can leave a reminder or an alarm** through `create_task` (`remindAt`, and `alarm`
+only with it), and its card lands **in Triage like any other**. The tool tells the agent to set an alarm
+only when you explicitly ask for one («wake me up», «I cannot miss this»), never on its own; and the
+alarm does not ring until you accept the card (§4). A plain reminder is a push at its hour, Triage or not.
 
 **The alarms phone** (`/modules/tasks/phone/…`) has no credential either. Anyone on the tailnet could
 pair a phone of theirs — replacing yours — and confirm alarms it will never ring, so that the fallback
