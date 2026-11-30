@@ -39,7 +39,11 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
   const day = wide ? panelDay : inGrid ? picked : undefined
   const items = view?.items.filter((item) => item.date === day) ?? []
   // `replace`: ‹ › step through months; the browser's Back leaves the month, it does not replay them.
-  const go = (to: string | undefined): void => navigate(to === undefined ? 'month' : `month/${to}`, { replace: true })
+  // The picked day belongs to the month it was picked in.
+  const go = (to: string | undefined): void => {
+    setPicked(undefined)
+    navigate(to === undefined ? 'month' : `month/${to}`, { replace: true })
+  }
 
   return (
     <>
@@ -65,7 +69,8 @@ export function Month({ props, month }: { readonly props: ViewProps; readonly mo
           </div>
         )}
         {view === undefined ? null : (
-          <div class={stale ? 't-month-body t-month-stale' : 't-month-body'} aria-busy={stale}>
+          // Not the month asked for: no day of it can be opened, and it is busy only while still being read.
+          <div class={stale ? 't-month-body t-month-stale' : 't-month-body'} aria-busy={stale && error === undefined} inert={stale}>
             <MonthGrid cells={cells} wide={wide} selected={wide ? day : undefined} onDay={setPicked} />
             {wide && day !== undefined ? (
               <aside class="t-day-panel" aria-labelledby="t-day-panel-title">
