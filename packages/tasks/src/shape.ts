@@ -232,18 +232,19 @@ const repeatShape = z.discriminatedUnion('every', [
   z.strictObject({ every: z.literal('month'), day: z.number().int().min(1).max(31) }),
 ])
 const remindTime = z.string().regex(HHMM_PATTERN, 'a time is HH:MM, 24-hour')
+const until = z.string().refine(isCalendarDate, 'an end is a real day, YYYY-MM-DD')
 const repeatSchema = z.strictObject({
   repeat: repeatShape,
   remindTime: remindTime.nullable().optional(),
   // Whether it can take one needs the time the series ends up with: the op checks it (crit. 3.15).
   alarm: z.boolean().optional(),
-  until: due.nullable().optional(),
+  until: until.nullable().optional(),
 })
 const seriesPatchSchema = z.strictObject({
   repeat: repeatShape.optional(),
   remindTime: remindTime.nullable().optional(),
   alarm: z.boolean().optional(),
-  until: due.nullable().optional(),
+  until: until.nullable().optional(),
   templateFrom: z.string().min(1).max(MAX_ID_CHARS).optional(),
 })
 const materializeSchema = z.strictObject({ date: z.string().refine(isCalendarDate, 'a date is a real day, YYYY-MM-DD') })

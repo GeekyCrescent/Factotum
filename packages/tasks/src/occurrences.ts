@@ -57,6 +57,8 @@ export function createOccurrences(deps: OccurrencesDeps): Occurrences {
     }
     if (done === undefined) return
     const { created, lost } = done
+    // Only `through` moved (a pattern day with its card already there): nothing to say.
+    if (created.length + lost.length === 0) return
     deps.log.info(`occurrences: created ${created.length}, lost ${lost.length}${created.length > 0 ? ` (new ${created.join(', ')})` : ''}${lost.length > 0 ? ` (lost ${lost.join(', ')})` : ''}`)
   }
 
@@ -68,7 +70,8 @@ export function createOccurrences(deps: OccurrencesDeps): Occurrences {
       return
     }
     running = pass()
-      .catch(() => deps.log.error('an occurrences tick failed unexpectedly'))
+      // The error's own message: a code fault, never a card's content (crit. 5.3).
+      .catch((cause: unknown) => deps.log.error(`an occurrences tick failed unexpectedly (${cause instanceof Error ? cause.message : 'unknown'})`))
       .finally(() => {
         running = undefined
       })

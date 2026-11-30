@@ -15,7 +15,7 @@
  * 3. unconfirmed, standing, no margin → `late`. ONLY AN UNCONFIRMED KEY CAN BE `late`, so the phone
  *    only unschedules what the board is about to push. AND ONLY IF THE BOARD CAN PUSH: with no device
  *    subscribed (`canPush` false) it is `accepted` and kept, or it would neither ring nor go (crit. 24);
- * 4. anything else → `unknown`.
+ * 4. anything else → `unknown`; so is any key whose `at` is beyond the horizon (`ALARM_HORIZON_MS`).
  *
  * THE ACTION ORDER makes a repeat idempotent even when the first time already changed the card
  * (`moved` to Done clears `remindAt`): finished or archived answers ok before `at` is compared.
@@ -30,7 +30,7 @@ import { moveTask, type OpContext } from '../board/ops.ts'
 import { materializeOne } from '../board/series-ops.ts'
 import { shape, type Shaped } from '../shape.ts'
 import type { Board, Task } from '../types.ts'
-import { alarmsAhead, keyOf, keysOf, MAX_ALARMS, resolveAlarm, standsStill, type Alarm } from './alarms.ts'
+import { ALARM_HORIZON_MS, alarmsAhead, keyOf, keysOf, MAX_ALARMS, resolveAlarm, standsStill, type Alarm } from './alarms.ts'
 import { MAX_PHONE_NAME_CHARS, pruneFile, type Outcome, type PairedPhone, type PhoneFile, type PhonePermissions } from './store.ts'
 
 /** A confirmation counts if it reached the daemon before `remindAt − 2 min` (design D4; crit. 20). */
@@ -154,6 +154,11 @@ export function decideAck(
       accepted.push(item.key)
       continue
     }
+    // Beyond the horizon nothing was handed out (`alarmsAhead`): such a key is unknown, and never kept.
+    if (Date.parse(item.at) > now.getTime() + ALARM_HORIZON_MS) {
+      unknown.push(item.key)
+      continue
+    }
     const found = resolveAlarm(board, item.key)
     const standing = standsStill(board, item.key) && found?.at === item.at
     // Step 1, the other way in: the same card already confirmed under another of its keys.
@@ -186,10 +191,6 @@ export function decideCheck(board: Board, file: PhoneFile, input: CheckInput, no
   return { ok: true, value: { body: { ring: standing && !quiet }, file: seen(file, paired.value, now) } }
 }
 
-/**
- * The board after the action, and the outcome to keep. `board` is the same object when there is
- * nothing to write (a repeat), so the store writes nothing. The pairing is asked before, by the facade.
- */
 /** A virtual occurrence made a card first, so the action has one (crit. 3.18); nothing if it no longer stands or its day is gone. */
 function materialized(
   board: Board,
@@ -202,6 +203,10 @@ function materialized(
   return made.ok ? { board: made.value.board, found: { card: made.value.task, at: input.at, archived: false } } : undefined
 }
 
+/**
+ * The board after the action, and the outcome to keep. `board` is the same object when there is
+ * nothing to write (a repeat), so the store writes nothing. The pairing is asked before, by the facade.
+ */
 export function decideAction(start: Board, input: ActionInput, ctx: OpContext): Decided<{ readonly board: Board; readonly outcome: Outcome | null }> {
   const resolved = resolveAlarm(start, input.key)
   if (resolved === undefined) return STALE

@@ -88,8 +88,9 @@ test('latestOnOrBefore does not walk from the start: a series of five years cost
   const daily = probes(pattern({ every: 'day', interval: 7 }, '2021-10-14'), '2026-10-14')
   assert.equal(daily.found, '2026-10-08')
   assert.ok(daily.steps <= 1, `daily took ${daily.steps}`)
+  // Every 52 weeks on Wednesday from Wed 2021-10-13: the fifth is Wed 2026-10-07 (260 weeks later).
   const weekly = probes(pattern({ every: 'week', interval: 52, days: [3] }, '2021-10-13'), '2026-10-14')
-  assert.ok(weekly.found !== undefined && weekly.found <= '2026-10-14')
+  assert.equal(weekly.found, '2026-10-07')
   assert.ok(weekly.steps <= 7 * 52, `weekly took ${weekly.steps}`)
   const monthly = probes(pattern({ every: 'month', day: 31 }, '2021-10-31'), '2026-10-14')
   assert.equal(monthly.found, '2026-09-30')

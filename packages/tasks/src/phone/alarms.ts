@@ -23,6 +23,7 @@
  */
 
 import { localDate } from '../cycle.ts'
+import { isCalendarDate } from '../shape.ts'
 import { findOccurrence, isVirtual, occurrenceIndex, virtualDates } from '../board/occurrence-index.ts'
 import type { Board, Series, Task } from '../types.ts'
 import { zonedInstant } from '../zone.ts'
@@ -133,7 +134,8 @@ function resolveSeries(board: Board, name: string, at: string): Resolved | undef
   const slash = name.indexOf(SERIES_SEPARATOR)
   const seriesId = name.slice(0, slash)
   const date = name.slice(slash + 1)
-  if (seriesId === '' || date === '') return undefined
+  // Only a real day: a forged one would otherwise be made a card the board could not read back.
+  if (seriesId === '' || !isCalendarDate(date)) return undefined
   const found = findOccurrence(board, seriesId, date)
   if (found !== undefined) return { card: found.card, at, archived: found.archived }
   const series = board.series?.find((s) => s.id === seriesId)

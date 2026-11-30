@@ -14,10 +14,14 @@
  *   without moving `through`.
  * - `generate` is the daily pass: create today's (unless it already had a card, or was made ahead),
  *   then lose the overdue ones but the latest — only those still in Todo or Backlog and not snoozed.
+ *
+ * NO DAY BEHIND IS EVER MADE (review of phase 3): a series made, or given a new pattern, has its
+ * `through` at yesterday at least, so the generation can only make today's or later. Otherwise a day
+ * that already passed would be made, become the latest overdue, and lose the owner's real card.
  */
 
-import { localDate } from '../cycle.ts'
-import { latestOnOrBefore } from '../series.ts'
+import { localDate, plusDays } from '../cycle.ts'
+import { isPatternDate, latestOnOrBefore } from '../series.ts'
 import { MAX_AHEAD, MAX_SERIES } from '../shape.ts'
 import type { Board, RepeatInput, Result, Series, SeriesPatch, SeriesTemplate, Task } from '../types.ts'
 import { localTime, zonedInstant } from '../zone.ts'
@@ -70,6 +74,18 @@ function withAlarm(s: Series, alarm: boolean): Series {
   return rest
 }
 
+/** `through` never behind yesterday: the days before today are dealt with, never made now. */
+function notBehind(through: string, today: string): string {
+  const yesterday = plusDays(today, -1)
+  return through > yesterday ? through : yesterday
+}
+
+/** The series with `ahead` as given, the key ABSENT when there is none (never `[]`). */
+function withAhead(s: Series, ahead: readonly string[]): Series {
+  const { ahead: _old, ...rest } = s
+  return ahead.length === 0 ? rest : { ...rest, ahead }
+}
+
 function pendingReminder(card: Task): boolean {
   return card.remindAt !== null && card.remindedAt === null && !card.reminderMissed
 }
@@ -116,7 +132,8 @@ export function repeatTask(board: Board, cardId: string, input: RepeatInput, ctx
   const reminderDay = card.remindAt === null ? undefined : localDate(new Date(card.remindAt), ctx.timeZone)
   const deduced = card.remindAt !== null && reminderDay === card.due ? localTime(card.remindAt, ctx.timeZone) : null
   const remindTime = input.remindTime !== undefined ? input.remindTime : deduced
-  const alarm = input.alarm ?? card.alarm === true
+  // The card's alarm is carried only with a time to give the series; asked for with none, it is a 400.
+  const alarm = input.alarm ?? (card.alarm === true && remindTime !== null)
   if (alarm && remindTime === null) return fail({ code: 'invalid', field: 'alarm', reason: 'an alarm needs a reminder' })
   // A reminder after the card's day would ring as the card's AND as that day's occurrence (crit. 3.3).
   if (remindTime !== null && pendingReminder(card) && reminderDay !== undefined && reminderDay > start) {
@@ -124,13 +141,14 @@ export function repeatTask(board: Board, cardId: string, input: RepeatInput, ctx
   }
   const at = ctx.now.toISOString()
   const series = withAlarm(
-    { id: ctx.newId(), template: templateOf(card), repeat: input.repeat, start, since: start, until, remindTime, through: start, createdAt: at, updatedAt: at },
+    { id: ctx.newId(), template: templateOf(card), repeat: input.repeat, start, since: start, until, remindTime, through: notBehind(start, today), createdAt: at, updatedAt: at },
     alarm,
   )
   const first: Task = { ...card, due: start, occurrence: { series: series.id, date: start }, updatedAt: at }
   const made: Board = { ...board, tasks: board.tasks.map((t) => (t.id === cardId ? first : t)), series: [...(board.series ?? []), series] }
-  // Today's, if the card's day is already behind: in the same write, not a minute later.
-  const generated = generate(made, ctx)?.board ?? made
+  // Today's, if the card's day is already behind: in the same write, not a minute later — and only of
+  // this series: another series' losses are the tick's to make, and to log.
+  const generated = generate(made, ctx, series.id)?.board ?? made
   return { ok: true, value: { board: generated, series: seriesIn(generated, series.id) ?? series, task: first } }
 }
 
@@ -149,19 +167,17 @@ export function patchSeries(board: Board, seriesId: string, input: SeriesPatch, 
   }
   const today = localDate(ctx.now, ctx.timeZone)
   const repeat = input.repeat ?? s.repeat
+  const changed = !sameRepeat(repeat, s.repeat)
+  const until = input.until !== undefined ? input.until : s.until
+  if (until !== null && until < s.start) return fail({ code: 'invalid', field: 'until', reason: 'ends before the series starts' })
   const remindTime = input.remindTime !== undefined ? input.remindTime : s.remindTime
   const alarm = input.alarm ?? s.alarm === true
   if (input.alarm === true && remindTime === null) return fail({ code: 'invalid', field: 'alarm', reason: 'an alarm needs a reminder' })
+  const through = changed ? notBehind(s.through, today) : s.through
+  // A new pattern keeps only the days made ahead that are still on it, and still ahead.
+  const ahead = (s.ahead ?? []).filter((d) => !changed || (d > through && isPatternDate({ repeat, start: s.start, until }, d)))
   const next = withAlarm(
-    {
-      ...s,
-      template,
-      repeat,
-      since: sameRepeat(repeat, s.repeat) ? s.since : today,
-      until: input.until !== undefined ? input.until : s.until,
-      remindTime,
-      updatedAt: ctx.now.toISOString(),
-    },
+    withAhead({ ...s, template, repeat, since: changed ? today : s.since, until, remindTime, through, updatedAt: ctx.now.toISOString() }, ahead),
     alarm,
   )
   return { ok: true, value: { board: withSeries(board, next), series: next } }
@@ -183,7 +199,7 @@ export function materializeOne(board: Board, seriesId: string, date: string, ctx
   const found = findOccurrence(board, seriesId, date)
   if (found !== undefined) return { ok: true, value: { board, task: found.card } }
   const today = localDate(ctx.now, ctx.timeZone)
-  if (date < today || !isVirtual(s, occurrenceIndex(board), date)) {
+  if (date < today || date > plusDays(today, MAX_AHEAD) || !isVirtual(s, occurrenceIndex(board), date)) {
     return fail({ code: 'invalid', field: 'date', reason: 'is not a coming day of this series that is still to make' })
   }
   if ((s.ahead?.length ?? 0) >= MAX_AHEAD) return fail({ code: 'conflict', reason: `${MAX_AHEAD} days of this series are made ahead already` })
@@ -198,9 +214,7 @@ function advance(s: Series, board: Board, index: ReadonlySet<string>, today: str
   if (day === undefined || day <= s.through) return undefined
   const madeAhead = s.ahead?.includes(day) ?? false
   const made = hasCard(index, s.id, day) || madeAhead ? undefined : newOccurrence(s, day, board, ctx)
-  const left = (s.ahead ?? []).filter((d) => d > day)
-  const { ahead: _old, ...rest } = s
-  const next: Series = left.length === 0 ? { ...rest, through: day } : { ...rest, through: day, ahead: left }
+  const next = withAhead({ ...s, through: day }, (s.ahead ?? []).filter((d) => d > day))
   const after = withSeries(made?.board ?? board, next)
   return made === undefined ? { board: after } : { board: after, created: made.card.id }
 }
@@ -214,8 +228,9 @@ function lostOf(board: Board, seriesId: string, today: string): readonly string[
   return overdue.slice(1).filter((t) => LOSABLE.includes(t.status)).map((t) => t.id)
 }
 
-export function generate(board: Board, ctx: OpContext): Generated | undefined {
-  const series = board.series ?? []
+/** `only`: one series alone (`repeatTask`); without it, every series (the tick). */
+export function generate(board: Board, ctx: OpContext, only?: string): Generated | undefined {
+  const series = (board.series ?? []).filter((s) => only === undefined || s.id === only)
   if (series.length === 0) return undefined
   const today = localDate(ctx.now, ctx.timeZone)
   const index = occurrenceIndex(board)

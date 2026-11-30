@@ -14,6 +14,7 @@
  * `week` and one month for `month`, so the daily generation costs the same for a series of five years.
  */
 
+import { isCalendarDate } from './shape.ts'
 import type { Series } from './types.ts'
 
 /** What a pattern needs of a series. */
@@ -63,7 +64,8 @@ function onPattern(s: Pattern, date: string): boolean {
 }
 
 export function isPatternDate(s: Pattern, date: string): boolean {
-  if (date < s.start || (s.until !== null && date > s.until)) return false
+  // A day that is not one (2030-02-30, from a forged key) is never on a pattern, however `Date` reads it.
+  if (!isCalendarDate(date) || date < s.start || (s.until !== null && date > s.until)) return false
   return onPattern(s, date)
 }
 

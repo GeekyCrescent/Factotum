@@ -333,3 +333,20 @@ test('crit. 3.11c: made a card ahead and deleted, its virtual key is unknown to 
   assert.deepEqual(ack.body.unknown, [key])
   assert.equal(refusalOf(act(gone.value.board, key, AT8('2026-10-17'), 'complete')), 'stale')
 })
+
+test('O10: a forged virtual key (a day that is not one) is stale to an action and unknown to an ack: the board stays loadable', () => {
+  const { b, s } = repeating()
+  const key = seriesKey(s.id, '2027-02-30', '2027-03-02T08:00:00+11:00')
+  assert.equal(refusalOf(act(b, key, '2027-03-02T08:00:00+11:00', 'dismiss')), 'stale')
+  const ack = value(decideAck(b, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: '2027-03-02T08:00:00+11:00' }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [key])
+})
+
+test('O10: an ack beyond the 14-day horizon is unknown, card or virtual: phone.json does not grow with far keys', () => {
+  const { b, s } = repeating()
+  const far = AT8('2026-11-20')
+  const key = seriesKey(s.id, '2026-11-20', far)
+  const ack = value(decideAck(b, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: far }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [key])
+  assert.deepEqual(ack.file.acks, {})
+})

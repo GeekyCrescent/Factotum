@@ -153,3 +153,12 @@ test('crit. 3.19: making a card with an alarm repeat does not change its key', (
   const made = ok(repeatTask(board([card]), 'c', { repeat: { every: 'day', interval: 1 } }, ctx()))
   assert.equal(keyOf(made.task), keyOf(card))
 })
+
+test('O10: a virtual key with a date that is not one (2030-02-30) resolves to nothing — never a card for it', () => {
+  const { b, s } = daily()
+  // `Date.parse` would roll the 31st of November over to 1 December, ahead of the series.
+  const forged = seriesKey(s.id, '2026-11-31', '2026-12-01T08:00:00+11:00')
+  assert.equal(resolveAlarm(b, forged), undefined)
+  assert.equal(standsStill(b, forged), false)
+  assert.equal(resolveAlarm(b, seriesKey(s.id, '2026-10-2', AT('2026-10-02'))), undefined)
+})

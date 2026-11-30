@@ -237,3 +237,46 @@ test('crit. 3.8: completing, canceling, snoozing or moving an occurrence acts on
     assert.equal(tomorrow.board.tasks.find((t) => t.id === card.id)?.occurrence?.date, '2026-10-14', act)
   }
 })
+
+// --- the review of phase 3 (O10) ------------------------------------------------------------------
+
+test('O10: a card made to repeat whose later pattern day has passed stays, overdue; no day behind is made', () => {
+  // Due Mon the 12th, weekly Mon and Tue, today Wed the 14th: Tue the 13th is behind, and is not made.
+  const made = ok(repeatTask(board([open('c', { due: '2026-10-12' })]), 'c', { repeat: { every: 'week', interval: 1, days: [1, 2] } }, ctx()))
+  assert.deepEqual(made.board.tasks.map((t) => t.id), ['c'])
+  assert.equal(made.series.through, '2026-10-13')
+})
+
+test('O10: a new pattern never makes a day behind — the overdue card the owner has is not lost to it', () => {
+  const made = ok(repeatTask(board([open('c', { due: '2026-10-12' })]), 'c', { repeat: { every: 'week', interval: 1, days: [1] } }, ctx()))
+  const tuesdays = ok(patchSeries(made.board, made.series.id, { repeat: { every: 'week', interval: 1, days: [2] } }, ctx()))
+  assert.equal(tuesdays.series.through, '2026-10-13')
+  assert.equal(generate(tuesdays.board, ctx()), undefined)
+  assert.deepEqual(tuesdays.board.tasks.map((t) => t.id), ['c'])
+})
+
+test('O10: a new pattern lets go of the days made ahead that are no longer on it', () => {
+  const { b, s } = daily()
+  const ahead = ok(materializeOne(b, s.id, '2026-10-16', ctx()))
+  const weekly = ok(patchSeries(ahead.board, s.id, { repeat: { every: 'week', interval: 1, days: [1] } }, ctx()))
+  assert.equal('ahead' in weekly.series, false)
+})
+
+test('O10: an alarm the card had, with no time to give the series, is simply not carried; asked for, it is a 400', () => {
+  const eve = open('c', { due: '2026-10-16', remindAt: '2026-10-15T20:00:00+11:00', alarm: true })
+  const made = ok(repeatTask(board([eve]), 'c', { repeat: DAILY }, ctx()))
+  assert.equal('alarm' in made.series, false)
+  assert.equal(made.series.remindTime, null)
+  assert.deepEqual(refused(repeatTask(board([eve]), 'c', { repeat: DAILY, alarm: true }, ctx())), { code: 'invalid', field: 'alarm' })
+})
+
+test('O10: an end before the start is a 400 on `until`, as when the series is made', () => {
+  const { b, s } = daily()
+  assert.deepEqual(refused(patchSeries(b, s.id, { until: '2026-10-01' }, ctx())), { code: 'invalid', field: 'until' })
+})
+
+test('O10: a day more than 366 days ahead cannot be made a card', () => {
+  const { b, s } = daily()
+  assert.deepEqual(refused(materializeOne(b, s.id, '2027-10-16', ctx())), { code: 'invalid', field: 'date' })
+  assert.equal(ok(materializeOne(b, s.id, '2027-10-15', ctx())).task.due, '2027-10-15')
+})
