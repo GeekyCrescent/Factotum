@@ -138,3 +138,11 @@ test('crit. 4.2: a snoozed card is not in Today, suggested or due; one back toda
   const lane = todayLane(view(tasks, answer('2026-10-13T23:00:00.000Z', ['later', 'back', 'plain'])))
   assert.deepEqual(ids(lane), ['back', 'plain'])
 })
+
+test('calendario crit. 4.4: today’s occurrence of each series shows once, also suggested by What’s next; the overdue one does not', () => {
+  const today = card('pills-14', { due: '2026-10-14', occurrence: { series: 'pills', date: '2026-10-14' } })
+  const overdue = card('pills-13', { due: '2026-10-13', occurrence: { series: 'pills', date: '2026-10-13' } })
+  const gym = card('gym-14', { due: '2026-10-14', occurrence: { series: 'gym', date: '2026-10-14' } })
+  const next: NextResult = { at: '2026-10-13T23:30:00Z', items: [{ id: 'pills-14', why: 'due today' }], note: '' }
+  assert.deepEqual(ids(todayLane(view([overdue, today, gym], next))), ['pills-14', 'gym-14'])
+})
