@@ -44,6 +44,8 @@ export const PARSE_TIMEOUT_MS = 30_000
 export const NEXT_TIMEOUT_MS = 60_000
 
 
+const NOT_YET = { ok: false, error: { code: 'not-yet', reason: 'repeating cards are not here yet' } } as const
+
 function invalid<T>(shaped: Shaped<unknown> & { readonly ok: false }): Result<T> {
   return { ok: false, error: { code: 'invalid', field: shaped.field, reason: shaped.reason } }
 }
@@ -153,6 +155,12 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     accept: (id, raw) => shaped(parseAccept, (to) => (board) => acceptTask(board, id, to, opContext()))(raw),
     snooze: (id, raw) => shaped(parseSnooze, ({ until }) => (board) => snoozeTask(board, id, until, opContext()))(raw),
     reschedule: (id, raw) => shaped(parseReschedule, (input) => (board) => rescheduleTask(board, id, input, opContext()))(raw),
+    // The series' members (calendario D4): answered `not-yet` until their block (tasks O5).
+    repeat: async () => NOT_YET,
+    series: () => undefined,
+    editSeries: async () => NOT_YET,
+    stopSeries: async () => NOT_YET,
+    materialize: async () => NOT_YET,
     linkSession: (id, raw) => shaped(parseLink, (link) => (board) => linkSession(board, id, link, opContext()))(raw),
 
     remove: async (id) => {

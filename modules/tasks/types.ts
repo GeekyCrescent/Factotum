@@ -14,9 +14,9 @@
  */
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
-import type { CalendarView } from './types-calendar.ts'
+import type { CalendarView, Occurrence, Series } from './types-calendar.ts'
 
-export type { CalendarCard, CalendarItem, CalendarView } from './types-calendar.ts'
+export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesTemplate, Weekday } from './types-calendar.ts'
 
 export type Status = 'triage' | 'backlog' | 'todo' | 'in_progress' | 'blocked' | 'done' | 'canceled'
 export type Priority = 0 | 1 | 2 | 3 | 4
@@ -75,6 +75,8 @@ export interface Task {
   readonly snoozedUntil?: string
   /** `true`: it rings as an alarm on the paired phone. ABSENT otherwise, never `false` (alarmas D1). */
   readonly alarm?: true
+  /** The series and PATTERN date of an occurrence (calendario D1). ABSENT on a card that is not one. */
+  readonly occurrence?: Occurrence
 }
 
 export interface ClosedCycle {
@@ -201,6 +203,16 @@ export interface Tasks {
   readonly calendar: (raw: unknown) => Result<CalendarView>
   /** `POST /tasks/:id/reschedule`: `{ due }`; a pending reminder moves the same days. */
   readonly reschedule: (id: string, input: unknown) => Promise<Result<Task>>
+  /** `POST /tasks/:id/repeat`: the card becomes the first occurrence of a new series. */
+  readonly repeat: (id: string, input: unknown) => Promise<Result<{ readonly series: Series; readonly task: Task }>>
+  /** `GET /series/:id`. */
+  readonly series: (id: string) => Series | undefined
+  /** `POST /series/:id`: what is to come; no card is made or touched. */
+  readonly editSeries: (id: string, input: unknown) => Promise<Result<Series>>
+  /** `POST /series/:id/stop`: no occurrence after today. */
+  readonly stopSeries: (id: string) => Promise<Result<Series>>
+  /** `POST /series/:id/materialize`: `{ date }`, a future occurrence made a card (or the one there is). */
+  readonly materialize: (id: string, input: unknown) => Promise<Result<Task>>
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

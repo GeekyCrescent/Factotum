@@ -11,9 +11,9 @@
 
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
 import type { AlarmState, Phone } from './phone/types.ts'
-import type { CalendarView } from './types-calendar.ts'
+import type { CalendarView, Occurrence, Series } from './types-calendar.ts'
 
-export type { CalendarCard, CalendarItem, CalendarView } from './types-calendar.ts'
+export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesTemplate, Weekday } from './types-calendar.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]
@@ -90,6 +90,8 @@ export interface Task {
    * otherwise — never `false` — and only while there is a reminder and the card is not finished.
    */
   readonly alarm?: true
+  /** The series and PATTERN date of an occurrence (calendario D1). ABSENT on a card that is not one. */
+  readonly occurrence?: Occurrence
 }
 
 /** A closed cycle keeps COPIES of what was done and canceled in it; nothing is ever pruned (S9). */
@@ -120,6 +122,8 @@ export interface Board {
   /** sessionId → cards created (criterion 27). */
   readonly agentCounts: Readonly<Record<string, number>>
   readonly next: NextResult | null
+  /** The repeating cards (calendario D1). ABSENT until the first one. */
+  readonly series?: readonly Series[]
 }
 
 /** Monday and Sunday of a cycle, `YYYY-MM-DD`. */
@@ -313,6 +317,16 @@ export interface Tasks {
   readonly calendar: (raw: unknown) => Result<CalendarView>
   /** `POST /tasks/:id/reschedule`: `{ due }`; a pending reminder moves the same days (calendario D5). */
   readonly reschedule: (id: string, input: unknown) => Promise<Result<Task>>
+  /** `POST /tasks/:id/repeat`: the card becomes the first occurrence of a new series (calendario D4). */
+  readonly repeat: (id: string, input: unknown) => Promise<Result<{ readonly series: Series; readonly task: Task }>>
+  /** `GET /series/:id`. */
+  readonly series: (id: string) => Series | undefined
+  /** `POST /series/:id`: what is to come; no card is made or touched. */
+  readonly editSeries: (id: string, input: unknown) => Promise<Result<Series>>
+  /** `POST /series/:id/stop`: no occurrence after today. */
+  readonly stopSeries: (id: string) => Promise<Result<Series>>
+  /** `POST /series/:id/materialize`: `{ date }`, a future occurrence made a card (or the one there is). */
+  readonly materialize: (id: string, input: unknown) => Promise<Result<Task>>
   /** The cards in triage, oldest first. Not a column: they never show on the board (criterion 19). */
   readonly triage: () => readonly Task[]
   readonly capture: (input: unknown) => Promise<Result<Task>>

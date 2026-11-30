@@ -41,8 +41,8 @@ const VIEW: BoardView = {
   today: '2026-10-14', next: null,
 }
 
+const NOT_YET = { ok: false, error: { code: 'not-yet', reason: 'unused here' } } as const
 const CLOSED: ClosedCycle = { id: '2026-W41', closedAt: 'b', done: [], canceled: [], carried: [] }
-
 const AGENT: AgentToolImpl = { tools: () => [{ name: 'create_task', description: 'd', inputSchema: {} }], call: async () => ({ content: [] }) }
 
 interface Calls {
@@ -68,7 +68,7 @@ function fakeTasks(calls: Calls, over: Partial<Tasks> = {}): Tasks {
     linkSession: answer('linkSession', { ok: true, value: CARD }),
     closeCycles: async () => ({ ok: true, value: [CLOSED] }),
     cycles: () => [{ id: CLOSED.id, range: { start: 'x', end: 'y' }, closedAt: 'b', done: 0, canceled: 0, carried: 0 }],
-    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined), activity: () => ({ days: [], streak: 0 }), calendar: () => ({ ok: false, error: { code: 'not-yet', reason: 'unused here' } }), reschedule: async () => ({ ok: false, error: { code: 'not-yet', reason: 'unused here' } }),
+    cycle: (id) => (id === CLOSED.id ? CLOSED : undefined), activity: () => ({ days: [], streak: 0 }), calendar: () => NOT_YET, reschedule: async () => NOT_YET, repeat: async () => NOT_YET, series: () => undefined, editSeries: async () => NOT_YET, stopSeries: async () => NOT_YET, materialize: async () => NOT_YET,
     triage: () => [{ ...CARD, status: 'triage', cycle: null, source: { kind: 'capture', raw: 'card', parse: 'pending' } }],
     capture: answer('capture', { ok: true, value: { ...CARD, status: 'triage', cycle: null } }),
     runNext: () => {
