@@ -24,17 +24,32 @@ export interface CalendarCard {
   readonly alarm: boolean
   /** Snoozed past the month's `today`: shown on its `due`, marked. */
   readonly snoozed: boolean
+  /** The series of an occurrence. ABSENT on a card that is not one. */
+  readonly series?: string
+}
+
+/** What the month says of a series: no notes, no subtasks (requirements §5). */
+export interface SeriesRef {
+  readonly id: string
+  readonly title: string
+  readonly repeat: Repeat
+  readonly remindTime: string | null
 }
 
 /**
  * One thing on one day. `card`: open or in Triage, on its `due`, with `time` when its pending reminder
  * falls that same day. `done`: on the local day of `completedAt`. `reminder`: a pending reminder on
- * ANOTHER day than its `due`, or on a card with none.
+ * ANOTHER day than its `due`, or on a card with none. `occurrence` and `missed`: the series' virtual
+ * days, ahead and behind (calendario D3, steps 4 and 5).
  */
 export type CalendarItem =
   | { readonly kind: 'card'; readonly date: string; readonly time?: string; readonly card: CalendarCard }
   | { readonly kind: 'done'; readonly date: string; readonly card: CalendarCard }
   | { readonly kind: 'reminder'; readonly date: string; readonly time: string; readonly card: CalendarCard }
+  /** A future day of a series, still with no card (crit. 4.2). */
+  | { readonly kind: 'occurrence'; readonly date: string; readonly time?: string; readonly series: SeriesRef }
+  /** A past day of a series nobody did, since its pattern last changed (crit. 4.3). */
+  | { readonly kind: 'missed'; readonly date: string; readonly series: SeriesRef }
 
 /** What `GET /calendar` answers (design D3). */
 export interface CalendarView {

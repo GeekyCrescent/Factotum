@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { board, NOW, task, ZONE } from '../test-support.ts'
-import type { Board, CalendarItem, Task } from '../types.ts'
+import type { Board, CalendarCard, CalendarItem, Series, Task } from '../types.ts'
 import { calendarView } from './calendar.ts'
 
 function view(b: Board, month = '2026-10', now = NOW) {
@@ -17,8 +17,13 @@ function on(items: readonly CalendarItem[], date: string): readonly CalendarItem
   return items.filter((item) => item.date === date)
 }
 
+/** The card an item paints; a series' day has none. */
+function cardIn(item: CalendarItem | undefined): CalendarCard | undefined {
+  return item !== undefined && 'card' in item ? item.card : undefined
+}
+
 function summary(items: readonly CalendarItem[]): readonly string[] {
-  return items.map((item) => `${item.date} ${item.kind} ${item.card.id}${'time' in item && item.time !== undefined ? ` ${item.time}` : ''}`)
+  return items.map((item) => `${item.date} ${item.kind} ${cardIn(item)?.id ?? ''}${'time' in item && item.time !== undefined ? ` ${item.time}` : ''}`)
 }
 
 test('crit. 1.2: six weeks from the Monday on or before the 1st, today by the daemon in the board zone', () => {
@@ -91,9 +96,9 @@ test('crit. 1.5: a pending reminder on its due gives the card its hour; on anoth
     '2026-10-20 reminder nodue 09:30',
   ])
   const nodue = on(items, '2026-10-20')[0]
-  assert.equal(nodue?.card.alarm, true)
-  assert.equal(on(items, '2026-10-17')[0]?.card.reminded, true)
-  assert.equal(on(items, '2026-10-15')[0]?.card.alarm, false)
+  assert.equal(cardIn(nodue)?.alarm, true)
+  assert.equal(cardIn(on(items, '2026-10-17')[0])?.reminded, true)
+  assert.equal(cardIn(on(items, '2026-10-15')[0])?.alarm, false)
 })
 
 test('crit. 1.5: a reminder in Sydney summer time keeps its local hour, and the hour sorts the day', () => {
@@ -117,9 +122,9 @@ test('crit. 1.6: a Triage card with a due shows on its day with status triage; a
   const b = board([task({ id: 'cap', status: 'triage', due: '2026-10-23', source: { kind: 'capture', raw: 'SECRET RAW', parse: 'ok' } }), agent])
   const items = view(b).items
   assert.deepEqual(summary(items), ['2026-10-22 card agent 08:00', '2026-10-23 card cap'])
-  assert.equal(items[0]?.card.status, 'triage')
-  assert.equal(items[0]?.card.alarm, true)
-  assert.equal(items[1]?.card.status, 'triage')
+  assert.equal(cardIn(items[0])?.status, 'triage')
+  assert.equal(cardIn(items[0])?.alarm, true)
+  assert.equal(cardIn(items[1])?.status, 'triage')
 })
 
 test('crit. 1.8: a cell carries only what it paints: no notes, subtasks, sessions, source nor the raw text', () => {
@@ -137,7 +142,7 @@ test('crit. 1.8: a cell carries only what it paints: no notes, subtasks, session
     snoozedUntil: '2026-10-19',
   })
   const [item] = view(board([full])).items
-  assert.deepEqual(item?.card, {
+  assert.deepEqual(cardIn(item), {
     id: 'full',
     title: 'card full',
     status: 'todo',
@@ -171,7 +176,7 @@ test('a timestamp that is not one, written near the grid, is skipped without thr
 
 test('a snooze that ended by today is not marked snoozed', () => {
   const b = board([task({ id: 'woke', status: 'todo', cycle: '2026-W42', due: '2026-10-15', snoozedUntil: '2026-10-14' })])
-  assert.equal(view(b).items[0]?.card.snoozed, false)
+  assert.equal(cardIn(view(b).items[0])?.snoozed, false)
 })
 
 test('a done card without completedAt is not placed (a hand-edited file), and does not throw', () => {
@@ -221,5 +226,92 @@ test('crit. 1.9: 2 000 cards on the board and 5 000 in the history, the median o
   const times = Array.from({ length: 20 }, () => cpuMs(() => view(big))).sort((a, b) => a - b)
   const median = ((times[9] ?? 0) + (times[10] ?? 0)) / 2
   assert.ok(view(big).items.length > 0)
+  assert.ok(median < 50, `median ${median.toFixed(2)} ms`)
+})
+
+// --- repeating cards (calendario O6; crit. 3.3b, 3.11b, 3.11c, 4.2, 4.3) ---------------------------
+
+const PILLS: Series = {
+  id: 's1',
+  template: { title: 'Pills', notes: 'SECRET', area: null, project: null, priority: 0, labels: [], estimate: null, subtasks: [] },
+  repeat: { every: 'day', interval: 1 },
+  start: '2026-10-05',
+  since: '2026-10-05',
+  until: null,
+  remindTime: '08:00',
+  through: '2026-10-14',
+  createdAt: 'x',
+  updatedAt: 'x',
+}
+
+function occ(id: string, date: string, over: Partial<Task> = {}): Task {
+  return task({ id, status: 'todo', cycle: '2026-W42', due: date, occurrence: { series: 's1', date }, ...over })
+}
+
+function kinds(items: readonly CalendarItem[], from: string, to: string): readonly string[] {
+  return items.filter((item) => item.date >= from && item.date <= to).map((item) => `${item.date} ${item.kind}`)
+}
+
+test('crit. 4.2: future days of the pattern show the occurrence with its hour, from today on, after `through`', () => {
+  const b = board([occ('o14', '2026-10-14')], { series: [PILLS] })
+  const items = view(b).items
+  assert.deepEqual(kinds(items, '2026-10-14', '2026-10-17'), ['2026-10-14 card', '2026-10-15 occurrence', '2026-10-16 occurrence', '2026-10-17 occurrence'])
+  const future = items.find((item) => item.kind === 'occurrence')
+  assert.deepEqual(future, { kind: 'occurrence', date: '2026-10-15', time: '08:00', series: { id: 's1', title: 'Pills', repeat: PILLS.repeat, remindTime: '08:00' } })
+  assert.equal(cardIn(items.find((item) => item.kind === 'card'))?.series, 's1')
+  assert.ok(!JSON.stringify(items).includes('SECRET'))
+  // The grid ends on 2026-11-08: one occurrence a day up to there.
+  assert.equal(items.filter((item) => item.kind === 'occurrence').length, 25)
+})
+
+test('crit. 4.3: past pattern days with no card are missed, only from `since`; none in the future', () => {
+  const b = board([occ('o13', '2026-10-13'), occ('o14', '2026-10-14')], { series: [{ ...PILLS, since: '2026-10-08' }] })
+  assert.deepEqual(kinds(view(b).items, '2026-10-05', '2026-10-14'), [
+    '2026-10-08 missed',
+    '2026-10-09 missed',
+    '2026-10-10 missed',
+    '2026-10-11 missed',
+    '2026-10-12 missed',
+    '2026-10-13 card',
+    '2026-10-14 card',
+  ])
+})
+
+test('crit. 3.11b: a canceled occurrence, also archived, is neither a future nor a missed one', () => {
+  const canceledAhead = occ('c16', '2026-10-16', { status: 'canceled' })
+  const archived = occ('c12', '2026-10-12', { status: 'canceled', cycle: '2026-W41' })
+  const b = board([occ('o14', '2026-10-14'), canceledAhead], {
+    series: [{ ...PILLS, since: '2026-10-12', ahead: ['2026-10-16'] }],
+    cycles: [{ id: '2026-W41', closedAt: 'x', done: [], canceled: [archived], carried: [] }],
+  })
+  assert.deepEqual(kinds(view(b).items, '2026-10-12', '2026-10-17'), ['2026-10-13 missed', '2026-10-14 card', '2026-10-15 occurrence', '2026-10-17 occurrence'])
+})
+
+test('crit. 3.11c: one deleted is not a future one, also made ahead before its day; a past one is missed', () => {
+  const b = board([occ('o14', '2026-10-14')], { series: [{ ...PILLS, since: '2026-10-13', ahead: ['2026-10-16'] }] })
+  // The 13th was generated and deleted; the 16th was made ahead and deleted.
+  assert.deepEqual(kinds(view(b).items, '2026-10-13', '2026-10-17'), ['2026-10-13 missed', '2026-10-14 card', '2026-10-15 occurrence', '2026-10-17 occurrence'])
+})
+
+test('crit. 3.17b: no virtual over a moved occurrence: its pattern day holds, and its card shows on its new day', () => {
+  const moved = occ('m15', '2026-10-15', { due: '2026-10-17' })
+  const b = board([occ('o14', '2026-10-14'), moved], { series: [{ ...PILLS, ahead: ['2026-10-15'] }] })
+  assert.deepEqual(kinds(view(b).items, '2026-10-15', '2026-10-17'), ['2026-10-16 occurrence', '2026-10-17 occurrence', '2026-10-17 card'])
+})
+
+test('crit. 3.3b: the first card off the pattern is never missed, and the pattern days around it are counted', () => {
+  const s: Series = { ...PILLS, repeat: { every: 'week', interval: 1, days: [1, 3, 5] }, start: '2026-10-06', since: '2026-10-06', through: '2026-10-14' }
+  const b = board([occ('first', '2026-10-06'), occ('o14', '2026-10-14')], { series: [s] })
+  assert.deepEqual(kinds(view(b).items, '2026-10-06', '2026-10-16'), ['2026-10-06 card', '2026-10-07 missed', '2026-10-09 missed', '2026-10-12 missed', '2026-10-14 card', '2026-10-16 occurrence'])
+})
+
+test('crit. 1.9: with 50 daily series as well, the median of 20 runs stays under 50 ms', () => {
+  const big = bigBoard()
+  const series = Array.from({ length: 50 }, (_, i) => ({ ...PILLS, id: `s${i}` }))
+  const withSeries = { ...big, series }
+  for (let i = 0; i < 3; i++) view(withSeries)
+  const times = Array.from({ length: 20 }, () => cpuMs(() => view(withSeries))).sort((a, b) => a - b)
+  const median = ((times[9] ?? 0) + (times[10] ?? 0)) / 2
+  assert.ok(view(withSeries).items.some((item) => item.kind === 'occurrence'))
   assert.ok(median < 50, `median ${median.toFixed(2)} ms`)
 })

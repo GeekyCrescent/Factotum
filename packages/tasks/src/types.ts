@@ -13,7 +13,7 @@ import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
 import type { AlarmState, Phone } from './phone/types.ts'
 import type { CalendarView, Occurrence, Series } from './types-calendar.ts'
 
-export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesTemplate, Weekday } from './types-calendar.ts'
+export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesRef, SeriesTemplate, Weekday } from './types-calendar.ts'
 
 export const STATUSES = ['triage', 'backlog', 'todo', 'in_progress', 'blocked', 'done', 'canceled'] as const
 export type Status = (typeof STATUSES)[number]

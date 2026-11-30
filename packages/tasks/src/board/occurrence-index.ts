@@ -18,7 +18,8 @@ import { plusDays } from '../cycle.ts'
 import { datesOf, isPatternDate } from '../series.ts'
 import type { Board, Series, Task } from '../types.ts'
 
-function keyOf(series: string, date: string): string {
+/** The index's key: the only place it is spelled. */
+export function occurrenceKey(series: string, date: string): string {
   return `${series}|${date}`
 }
 
@@ -26,7 +27,7 @@ function keyOf(series: string, date: string): string {
 export function occurrenceIndex(board: Board): ReadonlySet<string> {
   const index = new Set<string>()
   const add = (card: Task): void => {
-    if (card.occurrence !== undefined) index.add(keyOf(card.occurrence.series, card.occurrence.date))
+    if (card.occurrence !== undefined) index.add(occurrenceKey(card.occurrence.series, card.occurrence.date))
   }
   for (const card of board.tasks) add(card)
   for (const cycle of board.cycles) {
@@ -37,7 +38,7 @@ export function occurrenceIndex(board: Board): ReadonlySet<string> {
 }
 
 export function hasCard(index: ReadonlySet<string>, series: string, date: string): boolean {
-  return index.has(keyOf(series, date))
+  return index.has(occurrenceKey(series, date))
 }
 
 /** The card of that (series, pattern date), on the board or `archived` in a closed cycle. */

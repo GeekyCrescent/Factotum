@@ -16,7 +16,7 @@
 import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
 import type { CalendarView, Occurrence, Series } from './types-calendar.ts'
 
-export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesTemplate, Weekday } from './types-calendar.ts'
+export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesRef, SeriesTemplate, Weekday } from './types-calendar.ts'
 
 export type Status = 'triage' | 'backlog' | 'todo' | 'in_progress' | 'blocked' | 'done' | 'canceled'
 export type Priority = 0 | 1 | 2 | 3 | 4

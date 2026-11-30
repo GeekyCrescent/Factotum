@@ -49,7 +49,7 @@ test('the month reads the board as it is now: a card created shows on its day', 
   const view = tasks.calendar('2026-10')
   assert.ok(view.ok)
   assert.deepEqual(
-    view.value.items.map((item) => [item.date, item.kind, item.card.id]),
+    view.value.items.map((item) => [item.date, item.kind, 'card' in item ? item.card.id : '']),
     [['2026-10-20', 'card', made.value.id]],
   )
 })

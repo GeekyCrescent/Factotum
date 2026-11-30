@@ -6,7 +6,11 @@
  * - open or in Triage, on its `due` (`card`), with its hour when the pending reminder falls that day;
  * - done, on the LOCAL day of `completedAt` (`done`), from the board and from every closed cycle;
  * - a pending reminder on another day than its `due`, or on a card with none (`reminder`).
- * Canceled cards are never shown, and neither is a card without a day.
+ * Canceled cards are never shown, and neither is a card without a day. Then, for each series:
+ * - its VIRTUAL days from today to the grid's end (`occurrence`), as `occurrence-index.ts` defines them;
+ * - its pattern days before today, since its pattern last changed (`since`) and already dealt with by
+ *   the generation (`≤ through`), that have no card anywhere (`missed`, crit. 4.3). A canceled one is
+ *   in the index: neither future nor missed (crit. 3.11b).
  *
  * THE DAY IS THE BOARD'S: `today` and every local day come from `now` and `timeZone`, as `boardView`.
  * The client computes none.
@@ -15,12 +19,15 @@
  * of a capture (requirements §5; crit. 1.8).
  *
  * CHEAP ON A BIG HISTORY (crit. 1.9): an instant's own date is within two days of its local date in
- * any zone, so one string comparison skips the `Intl` call for everything far from the grid.
+ * any zone, so one string comparison skips the `Intl` call for everything far from the grid; and the
+ * index of occurrences is filled in the same pass, not in another walk over the history.
  */
 
 import { localDate, plusDays } from '../cycle.ts'
-import type { Board, CalendarCard, CalendarItem, CalendarView, Task } from '../types.ts'
+import { datesOf } from '../series.ts'
+import type { Board, CalendarCard, CalendarItem, CalendarView, Series, SeriesRef, Task } from '../types.ts'
 import { localTime } from '../zone.ts'
+import { hasCard, occurrenceKey, virtualDates } from './occurrence-index.ts'
 
 /** The grid: six weeks, Monday to Sunday (crit. 1.2). */
 export const GRID_DAYS = 42
@@ -36,7 +43,7 @@ export function gridOf(month: string): { readonly start: string; readonly end: s
 }
 
 function cardOf(task: Task, today: string): CalendarCard {
-  return {
+  const card: CalendarCard = {
     id: task.id,
     title: task.title,
     status: task.status,
@@ -48,6 +55,33 @@ function cardOf(task: Task, today: string): CalendarCard {
     alarm: task.alarm === true,
     snoozed: task.snoozedUntil !== undefined && task.snoozedUntil > today,
   }
+  return task.occurrence === undefined ? card : { ...card, series: task.occurrence.series }
+}
+
+function refOf(s: Series): SeriesRef {
+  return { id: s.id, title: s.template.title, repeat: s.repeat, remindTime: s.remindTime }
+}
+
+function later(a: string, b: string): string {
+  return a > b ? a : b
+}
+
+function earlier(a: string, b: string): string {
+  return a < b ? a : b
+}
+
+/** Steps 4 and 5 of design D3: the series' virtual days ahead, and the ones missed behind. */
+function seriesItems(s: Series, index: ReadonlySet<string>, today: string, start: string, end: string): readonly CalendarItem[] {
+  const series = refOf(s)
+  const time = s.remindTime ?? undefined
+  const ahead = virtualDates(s, index, later(start, today), end).map((date): CalendarItem =>
+    time === undefined ? { kind: 'occurrence', date, series } : { kind: 'occurrence', date, time, series },
+  )
+  const missedTo = earlier(earlier(plusDays(today, -1), s.through), end)
+  const missed = datesOf(s, later(later(s.since, s.start), start), missedTo)
+    .filter((date) => !hasCard(index, s.id, date))
+    .map((date): CalendarItem => ({ kind: 'missed', date, series }))
+  return [...missed, ...ahead]
 }
 
 function hasTime(item: CalendarItem): item is CalendarItem & { readonly time: string } {
@@ -75,6 +109,11 @@ export function calendarView(board: Board, month: string, now: Date, timeZone: s
     return Number.isNaN(at.getTime()) ? undefined : localDate(at, timeZone)
   }
   const items: CalendarItem[] = []
+  // The index of occurrences, filled in this same pass (design D3, step 0).
+  const index = new Set<string>()
+  const note = (task: Task): void => {
+    if (task.occurrence !== undefined) index.add(occurrenceKey(task.occurrence.series, task.occurrence.date))
+  }
 
   const placeDone = (task: Task): void => {
     const day = task.completedAt === null ? undefined : dayOf(task.completedAt)
@@ -98,10 +137,18 @@ export function calendarView(board: Board, month: string, now: Date, timeZone: s
   }
 
   for (const task of board.tasks) {
+    note(task)
     if (task.status === 'done') placeDone(task)
     else if (task.status !== 'canceled') placeLive(task)
   }
-  for (const cycle of board.cycles) for (const task of cycle.done) placeDone(task)
+  for (const cycle of board.cycles) {
+    for (const task of cycle.done) {
+      note(task)
+      placeDone(task)
+    }
+    for (const task of cycle.canceled) note(task)
+  }
+  for (const s of board.series ?? []) items.push(...seriesItems(s, index, today, start, end))
 
   return { month, today, timeZone, start, end, items: items.sort(byDay) }
 }
