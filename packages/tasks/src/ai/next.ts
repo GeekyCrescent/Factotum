@@ -50,7 +50,13 @@ function byPriority(a: Task, b: Task): number {
 export function nextCandidates(board: Board, today: string): readonly Task[] {
   // A snoozed card is out of sight until its day: it is not proposed either (crit. 4.6).
   const asleep = (t: Task): boolean => t.snoozedUntil !== undefined && t.snoozedUntil > today
-  const live = board.tasks.filter((t) => !OUT.includes(t.status) && !asleep(t))
+  const awake = board.tasks.filter((t) => !OUT.includes(t.status) && !asleep(t))
+  // One occurrence per series, the latest by its PATTERN date: a daily is one candidate (calendario crit. 4.4).
+  const latest = new Map<string, string>()
+  for (const t of awake) {
+    if (t.occurrence !== undefined && t.occurrence.date > (latest.get(t.occurrence.series) ?? '')) latest.set(t.occurrence.series, t.occurrence.date)
+  }
+  const live = awake.filter((t) => t.occurrence === undefined || latest.get(t.occurrence.series) === t.occurrence.date)
   const soon = plusDays(today, SOON_DAYS)
   const groups = [
     live.filter((t) => UNFINISHED.includes(t.status) && t.cycle === board.openCycle),

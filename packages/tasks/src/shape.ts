@@ -17,7 +17,7 @@
 
 import { z } from 'zod'
 import { CYCLE_ID_PATTERN } from './cycle.ts'
-import type { CloseInput, LinkInput, MoveInput, NewTask, Priority, TaskPatch } from './types.ts'
+import type { CloseInput, LinkInput, MoveInput, NewTask, Priority, RepeatInput, SeriesPatch, TaskPatch } from './types.ts'
 
 export const MAX_TITLE_CHARS = 200
 export const MAX_NOTES_CHARS = 4000
@@ -28,6 +28,11 @@ export const MAX_SUBTASKS = 30
 export const MAX_SUBTASK_CHARS = 200
 /** Subtask ids are plumbing; bounded like everything that comes from outside. */
 export const MAX_ID_CHARS = 64
+/** Repeating cards (calendario D1; crit. 3.13): as many series, and dates made cards ahead, per series. */
+export const MAX_SERIES = 100
+export const MAX_AHEAD = 366
+/** `HH:MM`, 24-hour: a series' reminder time. */
+export const HHMM_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** A COPY of `SITE_ID_PATTERN` (`modules/sessions/config.ts`): this package cannot import a module. */
 export const SITE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
@@ -131,6 +136,8 @@ export const MAX_CAPTURE_PROJECTS = 100
 export const MAX_PROJECT_NAME_CHARS = 100
 const captureSchema = z.strictObject({
   text: z.string().trim().min(1).max(MAX_CAPTURE_CHARS),
+  // A capture made on a day of the month (spec 2026-11-28-calendario, D5): the parse keeps it.
+  due: due.optional(),
   projects: z
     .array(
       z.strictObject({
@@ -145,6 +152,7 @@ const captureSchema = z.strictObject({
 
 export interface CaptureRequest {
   readonly text: string
+  readonly due?: string
   readonly projects?: readonly { readonly host: string | null; readonly siteId: string; readonly name: string }[]
 }
 
@@ -160,6 +168,8 @@ const agentTaskSchema = z.strictObject({
   remindAt: remindAt.optional(),
   // Whether it can take one needs the card: `applyAlarm` checks it, as for the owner (design D1).
   alarm: z.boolean().optional(),
+  // Plain texts: the agent names the steps, and only the owner ticks them off.
+  subtasks: z.array(z.string().trim().min(1).max(MAX_SUBTASK_CHARS)).max(MAX_SUBTASKS).optional(),
 })
 
 export interface AgentTaskInput {
@@ -170,6 +180,7 @@ export interface AgentTaskInput {
   readonly priority?: Priority
   readonly remindAt?: string
   readonly alarm?: boolean
+  readonly subtasks?: readonly string[]
 }
 
 export const parseAgentTask = (raw: unknown): Shaped<AgentTaskInput> => shape(agentTaskSchema, raw)
@@ -190,3 +201,57 @@ export function parseAccept(raw: unknown): Shaped<'backlog' | 'todo'> {
   const shaped = shape<{ readonly to: 'backlog' | 'todo' }>(acceptSchema, raw)
   return shaped.ok ? { ok: true, value: shaped.value.to } : shaped
 }
+
+/** `?month=` of `GET /calendar` (design D3): absent is the daemon's month, decided by the facade. */
+export const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+
+export function parseMonth(raw: unknown): Shaped<string | undefined> {
+  if (raw === undefined) return { ok: true, value: undefined }
+  return typeof raw === 'string' && MONTH_PATTERN.test(raw) ? { ok: true, value: raw } : { ok: false, field: 'month', reason: 'a month is YYYY-MM' }
+}
+
+/** `POST /tasks/:id/reschedule` (design D5): the new day. How far from today needs the clock: the op checks it. */
+const rescheduleSchema = z.strictObject({ due })
+export const parseReschedule = (raw: unknown): Shaped<{ readonly due: string }> => shape(rescheduleSchema, raw)
+
+// --- repeating cards (calendario D1; crit. 3.13) ------------------------------------------------
+
+const weekday = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)], {
+  error: 'a weekday is 1 (Monday) to 7 (Sunday)',
+})
+const repeatShape = z.discriminatedUnion('every', [
+  z.strictObject({ every: z.literal('day'), interval: z.number().int().min(1).max(365) }),
+  z.strictObject({
+    every: z.literal('week'),
+    interval: z.number().int().min(1).max(52),
+    days: z
+      .array(weekday)
+      .min(1, 'pick at least one day')
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, 'a day is picked once')
+      // Sorted, as the series keeps them: the same week is always written the same way.
+      .transform((days) => [...days].sort((a, b) => a - b)),
+  }),
+  z.strictObject({ every: z.literal('month'), day: z.number().int().min(1).max(31) }),
+])
+const remindTime = z.string().regex(HHMM_PATTERN, 'a time is HH:MM, 24-hour')
+const until = z.string().refine(isCalendarDate, 'an end is a real day, YYYY-MM-DD')
+const repeatSchema = z.strictObject({
+  repeat: repeatShape,
+  remindTime: remindTime.nullable().optional(),
+  // Whether it can take one needs the time the series ends up with: the op checks it (crit. 3.15).
+  alarm: z.boolean().optional(),
+  until: until.nullable().optional(),
+})
+const seriesPatchSchema = z.strictObject({
+  repeat: repeatShape.optional(),
+  remindTime: remindTime.nullable().optional(),
+  alarm: z.boolean().optional(),
+  until: until.nullable().optional(),
+  templateFrom: z.string().min(1).max(MAX_ID_CHARS).optional(),
+})
+const materializeSchema = z.strictObject({ date: z.string().refine(isCalendarDate, 'a date is a real day, YYYY-MM-DD') })
+
+export const parseRepeat = (raw: unknown): Shaped<RepeatInput> => shape(repeatSchema, raw)
+export const parseSeriesPatch = (raw: unknown): Shaped<SeriesPatch> => shape(seriesPatchSchema, raw)
+export const parseMaterialize = (raw: unknown): Shaped<{ readonly date: string }> => shape(materializeSchema, raw)

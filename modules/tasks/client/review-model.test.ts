@@ -213,3 +213,12 @@ test('crit. 5.4: where the focus goes after a step: Close when none is left, the
   assert.equal(focusAfter(2, 'backlog'), 'backlog')
   assert.equal(focusAfter(2, 'other'), 'heading')
 })
+
+test('calendario crit. 4.5: an open occurrence is not on the stack — it goes on to the new cycle by itself', () => {
+  const view = viewOf([
+    card('pills', { occurrence: { series: 's1', date: TODAY } }),
+    card('gym', { status: 'in_progress', occurrence: { series: 's2', date: '2026-11-29' } }),
+    card('essay'),
+  ])
+  assert.deepEqual(ids(carriedOf(view, TODAY)), ['essay'])
+})

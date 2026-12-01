@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { board, captureLog, NOW, task } from '../test-support.ts'
+import { board, captureLog, ctx, NOW, task } from '../test-support.ts'
+import { repeatTask, stopSeries } from '../board/series-ops.ts'
 import type { Task } from '../types.ts'
-import { alarmKey } from './alarms.ts'
+import { alarmKey, seriesKey } from './alarms.ts'
 import { EMPTY_PHONE_FILE, MAX_OUTCOMES, openPhoneStore, PHONE_FILE, pruneFile, type PairedPhone, type PhoneFile } from './store.ts'
 
 const AT = '2026-10-14T09:00:00.000Z'
@@ -131,4 +132,33 @@ test('D3: at most 500 outcomes, the oldest go first', () => {
 test('D3: pruning what needs none gives the same file back, so nothing is written', () => {
   const file = withAck()
   assert.equal(pruneFile(file, board([alarm()])), file)
+})
+
+// --- a virtual key (spec 2026-11-28-calendario, D10; crit. 3.16) -----------------------------------
+
+test('crit. 3.16: a virtual confirmation is kept while it stands — also through another ack — and goes when the series stops', () => {
+  const card = task({ id: 'c', status: 'todo', cycle: '2026-W42', due: '2026-10-14', remindAt: '2026-10-14T08:00:00+11:00', alarm: true })
+  const made = repeatTask(board([card]), 'c', { repeat: { every: 'day', interval: 1 } }, ctx())
+  if (!made.ok) throw new Error('repeat')
+  const at = '2026-10-15T08:00:00+11:00'
+  const virtual = seriesKey(made.value.series.id, '2026-10-15', at)
+  const other = alarmKey('x', AT)
+  const file: PhoneFile = { ...EMPTY_PHONE_FILE, phone: PHONE, acks: { [virtual]: { at, receivedAt: NOW.toISOString() }, [other]: { at: AT, receivedAt: NOW.toISOString() } } }
+  const kept = pruneFile(file, made.value.board)
+  assert.deepEqual(Object.keys(kept.acks), [virtual])
+  assert.deepEqual(Object.keys(pruneFile(kept, made.value.board).acks), [virtual])
+  const stopped = stopSeries(made.value.board, made.value.series.id, ctx())
+  if (!stopped.ok) throw new Error('stop')
+  assert.deepEqual(pruneFile(kept, stopped.value.board).acks, {})
+})
+
+test('a virtual outcome is kept while the key resolves, and goes once its date is dealt with and has no card', () => {
+  const card = task({ id: 'c', status: 'todo', cycle: '2026-W42', due: '2026-10-14', remindAt: '2026-10-14T08:00:00+11:00', alarm: true })
+  const made = repeatTask(board([card]), 'c', { repeat: { every: 'day', interval: 1 } }, ctx())
+  if (!made.ok) throw new Error('repeat')
+  const today = seriesKey(made.value.series.id, '2026-10-14', '2026-10-14T08:00:00+11:00')
+  const file: PhoneFile = { ...EMPTY_PHONE_FILE, phone: PHONE, outcomes: { [today]: 'dismissed' } }
+  assert.deepEqual(pruneFile(file, made.value.board).outcomes, { [today]: 'dismissed' })
+  // Its card left the board (lost, or deleted): the 14th is dealt with, the key no longer resolves.
+  assert.deepEqual(pruneFile(file, { ...made.value.board, tasks: [] }).outcomes, {})
 })

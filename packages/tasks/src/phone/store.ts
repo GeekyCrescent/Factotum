@@ -10,7 +10,9 @@
  * to the push.
  *
  * THE PRUNING LOOKS AT THE CARD, NOT AT `alarmsAhead`: an alarm leaves that list at its hour, exactly
- * when the tick needs its confirmation (blocker 3 of the v1 audit).
+ * when the tick needs its confirmation (blocker 3 of the v1 audit). A virtual occurrence's confirmation
+ * (calendario D10) is kept while it stands — its series still rings that day at that hour — and goes
+ * when the series stops, loses the alarm or changes its hour.
  */
 
 import { copyFile, readFile } from 'node:fs/promises'
@@ -86,7 +88,9 @@ const phoneFileSchema = z.strictObject({
 export function pruneFile(file: PhoneFile, board: Board): PhoneFile {
   const acks = Object.entries(file.acks).filter(([k, ack]) => {
     const found = resolveAlarm(board, k)
-    return found !== undefined && ack.at === found.at && standsStill(board, k) && found.card.remindedAt === null && !found.card.reminderMissed
+    if (found === undefined || ack.at !== found.at || !standsStill(board, k)) return false
+    // A virtual occurrence has no card to answer it yet: standing is enough (calendario crit. 3.16).
+    return 'virtual' in found || (found.card.remindedAt === null && !found.card.reminderMissed)
   })
   const resolving = Object.entries(file.outcomes).filter(([k]) => resolveAlarm(board, k) !== undefined)
   const outcomes = resolving.slice(Math.max(0, resolving.length - MAX_OUTCOMES))

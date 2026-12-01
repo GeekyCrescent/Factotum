@@ -1,0 +1,146 @@
+/*
+ * «Repeat» (spec 2026-11-28-calendario, design D9): the sheet's fields and the day toggles, and the row of
+ * the view. Tokens by name only: no colour values here.
+ */
+
+.t-repeat {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.t-repeat-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.t-repeat-field select,
+.t-repeat-field input {
+  min-height: var(--hit);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-input);
+}
+
+.t-repeat-until {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.t-repeat-until input {
+  flex: 1;
+}
+
+.t-repeat-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.t-repeat-days legend {
+  width: 100%;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+/* A day picked is filled and says so (aria-pressed); not picked, only its outline. */
+.t-repeat-day {
+  min-width: var(--hit);
+  min-height: var(--hit);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.t-repeat-day[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.t-repeat-day:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.t-repeat-hint {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  font-size: var(--text-small);
+}
+
+.t-repeat-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--hit);
+}
+
+.btn.t-repeat-open {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+/* --- A series' days in the month (crit. 4.2, 4.3): `--text-3`, the repeat glyph, «missed» --------- */
+
+.t-cell-occurrence {
+  color: var(--text-3);
+}
+
+.t-cell-missed {
+  color: var(--text-3);
+}
+
+.t-cell-missed .t-cell-title {
+  opacity: 0.7;
+}
+
+.t-cell-tag {
+  flex: none;
+  font-size: var(--text-caption);
+  font-style: italic;
+}
+
+/* The phone's third dot: a square, so it reads apart from the open (filled) and done (ring) ones. */
+.t-dot-occurrence {
+  border-radius: 1px;
+  border: 1.5px solid var(--text-3);
+}
+
+.t-day-repeat {
+  flex: none;
+  color: var(--text-3);
+}
+
+.t-day-missed .t-day-row {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.t-occurrence-when,
+.t-occurrence-series {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  margin: 0 0 var(--space-2);
+}
+
+.t-occurrence-actions {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

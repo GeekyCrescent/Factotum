@@ -1,0 +1,62 @@
+/*
+ * «Move to day…» (spec 2026-11-28-calendario, design D7): the sheet of `day-move-sheet.tsx`, opened from
+ * the month and from the task view. Tokens by name only: no colour values here.
+ */
+
+.t-move-card {
+  margin: 0 0 var(--space-3);
+}
+
+.t-move-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.btn.t-move-choice {
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--hit);
+}
+
+.t-move-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.t-move-pick-label {
+  flex: 1;
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.t-move-pick-label input {
+  min-height: var(--hit);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.t-move-error {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--err-border);
+  border-radius: var(--radius-10);
+  background: var(--err-bg);
+  color: var(--err);
+  font-size: var(--text-small);
+}
+
+/* Busy, not disabled: it keeps the focus, and a second press is ignored. */
+.t-move-choices .btn[aria-disabled='true'],
+.t-move-pick .btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}

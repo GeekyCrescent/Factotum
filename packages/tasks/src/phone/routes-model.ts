@@ -7,22 +7,30 @@
  * THE ACK ORDER IS THE DESIGN (D3):
  * 1. already confirmed with the same `at` → `accepted`, `receivedAt` untouched. Every `Sync`
  *    re-confirms everything scheduled, also under two minutes from the hour, and that must never
- *    unconfirm (blocker 2 of the v1 audit);
+ *    unconfirm (blocker 2 of the v1 audit). «Already confirmed» is also ANOTHER key of the same card
+ *    (`keysOf`) confirmed with that `at`: the virtual one an occurrence was confirmed under before it
+ *    was born at midnight. The key is `accepted` with that confirmation's `receivedAt`, the one that
+ *    came in time (calendario D10, crit. 3.17c);
  * 2. unconfirmed, standing, `now < at − ACK_LEAD_MS` → `accepted`, and kept;
  * 3. unconfirmed, standing, no margin → `late`. ONLY AN UNCONFIRMED KEY CAN BE `late`, so the phone
  *    only unschedules what the board is about to push. AND ONLY IF THE BOARD CAN PUSH: with no device
  *    subscribed (`canPush` false) it is `accepted` and kept, or it would neither ring nor go (crit. 24);
- * 4. anything else → `unknown`.
+ * 4. anything else → `unknown`; so is any key whose `at` is beyond the horizon (`ALARM_HORIZON_MS`).
  *
  * THE ACTION ORDER makes a repeat idempotent even when the first time already changed the card
  * (`moved` to Done clears `remindAt`): finished or archived answers ok before `at` is compared.
+ *
+ * A VIRTUAL KEY (calendario D10): a check of one whose card is already confirmed under its own key says
+ * `ring: false`, so the two never both ring; an action on one still virtual makes the occurrence first
+ * (`materializeOne`) and then acts on that card, and one whose day is gone is `stale` (crit. 3.18).
  */
 
 import { z } from 'zod'
 import { moveTask, type OpContext } from '../board/ops.ts'
+import { materializeOne } from '../board/series-ops.ts'
 import { shape, type Shaped } from '../shape.ts'
-import type { Board } from '../types.ts'
-import { alarmsAhead, MAX_ALARMS, resolveAlarm, standsStill, type Alarm } from './alarms.ts'
+import type { Board, Task } from '../types.ts'
+import { ALARM_HORIZON_MS, alarmsAhead, keyOf, keysOf, MAX_ALARMS, resolveAlarm, standsStill, type Alarm } from './alarms.ts'
 import { MAX_PHONE_NAME_CHARS, pruneFile, type Outcome, type PairedPhone, type PhoneFile, type PhonePermissions } from './store.ts'
 
 /** A confirmation counts if it reached the daemon before `remindAt − 2 min` (design D4; crit. 20). */
@@ -146,7 +154,21 @@ export function decideAck(
       accepted.push(item.key)
       continue
     }
-    const standing = standsStill(board, item.key) && resolveAlarm(board, item.key)?.at === item.at
+    // Beyond the horizon nothing was handed out (`alarmsAhead`): such a key is unknown, and never kept.
+    if (Date.parse(item.at) > now.getTime() + ALARM_HORIZON_MS) {
+      unknown.push(item.key)
+      continue
+    }
+    const found = resolveAlarm(board, item.key)
+    const standing = standsStill(board, item.key) && found?.at === item.at
+    // Step 1, the other way in: the same card already confirmed under another of its keys.
+    const other = standing && found !== undefined && 'card' in found ? keysOf(found.card).find((k) => k !== item.key && acks[k]?.at === item.at) : undefined
+    const before = other === undefined ? undefined : acks[other]
+    if (before !== undefined) {
+      acks[item.key] = { at: item.at, receivedAt: before.receivedAt }
+      accepted.push(item.key)
+      continue
+    }
     if (!standing) unknown.push(item.key)
     else if (!canPush || now.getTime() < Date.parse(item.at) - ACK_LEAD_MS) {
       acks[item.key] = { at: item.at, receivedAt: now.toISOString() }
@@ -161,17 +183,36 @@ export function decideAck(
 export function decideCheck(board: Board, file: PhoneFile, input: CheckInput, now: Date): Decided<{ readonly body: { readonly ring: boolean }; readonly file: PhoneFile }> {
   const paired = requirePaired(file, input.deviceId)
   if (!paired.ok) return paired
-  const ring = standsStill(board, input.key) && resolveAlarm(board, input.key)?.at === input.at
-  return { ok: true, value: { body: { ring }, file: seen(file, paired.value, now) } }
+  const found = resolveAlarm(board, input.key)
+  const standing = standsStill(board, input.key) && found?.at === input.at
+  // A virtual key whose card is confirmed under its own key: that one rings, this one keeps quiet.
+  const own = found !== undefined && 'card' in found ? keyOf(found.card) : undefined
+  const quiet = own !== undefined && own !== input.key && file.acks[own]?.at === input.at
+  return { ok: true, value: { body: { ring: standing && !quiet }, file: seen(file, paired.value, now) } }
+}
+
+/** A virtual occurrence made a card first, so the action has one (crit. 3.18); nothing if it no longer stands or its day is gone. */
+function materialized(
+  board: Board,
+  input: ActionInput,
+  virtual: { readonly series: { readonly id: string }; readonly date: string },
+  ctx: OpContext,
+): { readonly board: Board; readonly found: { readonly card: Task; readonly at: string; readonly archived: boolean } } | undefined {
+  if (!standsStill(board, input.key) || resolveAlarm(board, input.key)?.at !== input.at) return undefined
+  const made = materializeOne(board, virtual.series.id, virtual.date, ctx)
+  return made.ok ? { board: made.value.board, found: { card: made.value.task, at: input.at, archived: false } } : undefined
 }
 
 /**
  * The board after the action, and the outcome to keep. `board` is the same object when there is
  * nothing to write (a repeat), so the store writes nothing. The pairing is asked before, by the facade.
  */
-export function decideAction(board: Board, input: ActionInput, ctx: OpContext): Decided<{ readonly board: Board; readonly outcome: Outcome | null }> {
-  const found = resolveAlarm(board, input.key)
-  if (found === undefined) return STALE
+export function decideAction(start: Board, input: ActionInput, ctx: OpContext): Decided<{ readonly board: Board; readonly outcome: Outcome | null }> {
+  const resolved = resolveAlarm(start, input.key)
+  if (resolved === undefined) return STALE
+  const made = 'virtual' in resolved ? materialized(start, input, resolved.virtual, ctx) : { board: start, found: resolved }
+  if (made === undefined) return STALE
+  const { board, found } = made
   const { card } = found
   if (found.archived || card.status === 'done' || card.status === 'canceled') return { ok: true, value: { board, outcome: null } }
   if (card.remindAt !== input.at || found.at !== input.at) return STALE

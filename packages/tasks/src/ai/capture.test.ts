@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { chmod, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acceptTask, patchTask } from '../board/ops.ts'
+import { acceptTask, createTask, patchTask } from '../board/ops.ts'
+import { rescheduleTask } from '../board/reschedule.ts'
 import { openBoardStore, type BoardStore } from '../board/store.ts'
 import { captureLog, counter, eventually, NOW, ZONE } from '../test-support.ts'
 import type { Board, Result, Task } from '../types.ts'
@@ -250,4 +251,34 @@ test('an answer whose write fails is logged with the card’s id; the card stays
   } finally {
     await chmod(dir, 0o700)
   }
+})
+
+test('crit. 2.2: a capture made on a day keeps that day when the parse says another, and takes the rest', async (t) => {
+  const { capturer, calls, card, change, opContext } = await rig(t)
+  // An area in use on the board, so the parse may give it.
+  ok(await change((board) => createTask(board, { title: 'seed', status: 'backlog', area: 'home' }, opContext())))
+  const created = ok(await capturer.capture({ text: 'comprar pan mañana', due: '2026-10-20', projects: [{ host: null, siteId: 'casa', name: 'Casa' }] }))
+  assert.equal(created.due, '2026-10-20')
+  assert.equal(created.status, 'triage')
+  await eventually(() => calls.length === 1, 'the run started')
+  calls[0]!.answer(parsed({ title: 'Comprar pan', area: 'home', project: 'p0', due: '2026-10-15', priority: 3 }))
+  await eventually(() => (card(created.id)?.source as { parse: string }).parse === 'ok', 'parsed')
+  const after = card(created.id)!
+  assert.equal(after.due, '2026-10-20')
+  assert.equal(after.title, 'Comprar pan')
+  assert.equal(after.area, 'home')
+  assert.deepEqual(after.project, { host: null, siteId: 'casa' })
+  assert.equal(after.priority, 3)
+})
+
+test('crit. 2.8b: moved to another day while claude reads it — the owner wins: raw title, the new day, parse skipped', async (t) => {
+  const { capturer, calls, card, change, opContext } = await rig(t)
+  const created = ok(await capturer.capture({ text: 'comprar pan mañana', due: '2026-10-20' }))
+  await eventually(() => calls.length === 1, 'the run started')
+  ok(await change((board) => rescheduleTask(board, created.id, { due: '2026-10-22' }, opContext())))
+  calls[0]!.answer(parsed({ title: 'should not land', due: '2026-10-15', priority: 1 }))
+  await eventually(() => (card(created.id)?.source as { parse: string }).parse === 'skipped', 'skipped')
+  assert.equal(card(created.id)?.title, 'comprar pan mañana')
+  assert.equal(card(created.id)?.due, '2026-10-22')
+  assert.equal(card(created.id)?.priority, 0)
 })

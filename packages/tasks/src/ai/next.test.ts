@@ -219,3 +219,19 @@ test('stop aborts a run in flight and writes nothing after', async (t) => {
   assert.equal(store.current().next, null)
   assert.equal(nexter.start().ok, false)
 })
+
+test('crit. 4.4: at most one occurrence of each series, its latest; cards of other series and plain cards as before', () => {
+  const occ = (id: string, series: string, date: string, over: Partial<Task> = {}): Task =>
+    task({ id, status: 'todo', cycle: '2026-W42', due: date, occurrence: { series, date }, ...over })
+  const b = board([
+    occ('a13', 'a', '2026-10-13'),
+    occ('a14', 'a', '2026-10-14'),
+    occ('a12', 'a', '2026-10-12', { status: 'in_progress' }),
+    occ('b14', 'b', '2026-10-14'),
+    // Moved: its pattern date says which is the latest, not its due.
+    occ('c10', 'c', '2026-10-10', { due: '2026-10-20' }),
+    occ('c11', 'c', '2026-10-11'),
+    task({ id: 'plain', status: 'todo', cycle: '2026-W42' }),
+  ])
+  assert.deepEqual(nextCandidates(b, '2026-10-14').map((t) => t.id).sort(), ['a14', 'b14', 'c11', 'plain'])
+})

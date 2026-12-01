@@ -35,3 +35,9 @@ test('Tab from outside the stops (the title, -1) goes to the first, Shift+Tab to
   assert.equal(tabTo(-1, 3, true), 2)
   assert.equal(tabTo(-1, 0, false), undefined)
 })
+
+test('calendario P8: the page itself (focus that had fallen to <body>) is no place to go back to', () => {
+  const body = { name: 'body', isConnected: true, tagName: 'BODY' }
+  assert.equal(returnTarget(body, () => root), root)
+  assert.equal(returnTarget(body, undefined), undefined)
+})

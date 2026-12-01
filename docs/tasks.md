@@ -45,7 +45,8 @@ edit it first, or discard it.
 - **What's next?** proposes up to seven cards for today, each with why, and only cards that are on the
   board. It runs when you press it, never on its own.
 - **Agents.** A session you run in factotum can call the tool `create_task`: the card lands in Triage
-  with the session and its project. **At most ten per session.**
+  with the session and its project, and with the steps it named as subtasks, not done. **At most thirty
+  per session.**
 - **Run agent.** A card with a project can launch a session on it, with the card as the prompt (editable).
   The card moves to In progress and remembers the session. When the session ends, the card stays where it
   is.
@@ -98,6 +99,8 @@ says how to build and install it) and talks to the board host's address. See
   phone, so an agent's alarm (§6) stays silent while it waits for you. If it is still in Triage at its
   hour, you get the ordinary push instead, once. Its card in Triage says **Alarm**, so you
   know it will ring before you accept it.
+- **A repeating card's alarm** is on the phone days before its occurrence exists as a card, so it rings
+  in airplane mode too; how, in §10.
 
 ## 5. The file, and that there is no backup
 
@@ -122,12 +125,17 @@ older) does not know that key, and its schema is strict:
 | a snoozed card | `tasks` switches off with the reason `tasks.N: Unrecognized key: "snoozedUntil"` (`N` is the card's place in the list); `board.json.bad-<date>` is written next to it; the original is left untouched | go forward again, or unsnooze every card before going back |
 | a card canceled from the Monday pile | it starts as usual: in the file it is one more `canceled` card | — |
 | a card marked **Alarm** (`alarm: true`; build `30bcec7` and older) | `tasks` switches off with `tasks.N: Unrecognized key: "alarm"`; `board.json.bad-<date>` is written; the original is left untouched | go forward again, or unmark every alarm before going back. Completing, canceling or removing the reminder also removes the key |
+| **a repeating card** — any series, or any occurrence, also only in the history (build `a641899` and older) | `tasks` switches off with an `Unrecognized key` naming `series` or `occurrence` (at the root, `tasks.N` or `cycles.N.done.M`, whichever the schema meets first); `board.json.bad-<date>` is written; the original is left untouched | go forward again: the newer build reads it whole. **Stopping the series does not undo this**: a stopped series stays in the file, and a done occurrence keeps its `occurrence` in its cycle for good |
+| a series with an alarm | the same as any series | go forward again |
+| a card moved with **Move to day…**, or a capture made on a day | it starts as usual: only `due` and `remindAt` changed | — |
+| `phone.json` with confirmations of a **future** occurrence (keys `<series>/<date>@<at>`) | the older build cannot resolve them and drops them at the next confirmation; those alarms fall back to the push | go forward again; the phone confirms again at its next sync |
 
 The phone's state is a file of its own, `phone.json`, next to the board: the paired phone, its
 confirmations and what it did with each alarm. An older build ignores it. Deleting it is unpairing.
 
 So before a rollback, open **N snoozed** and unsnooze them all; or, if it already happened, start the
-newer build again: it reads the untouched `board.json` as it was, with nothing lost.
+newer build again: it reads the untouched `board.json` as it was, with nothing lost. With repeating
+cards there is no way back but forward: copy `board.json` before you try (§10).
 
 ## 6. Who can create tasks
 
@@ -141,6 +149,8 @@ clear, and nothing reaches the board without you accepting it.
 only with it), and its card lands **in Triage like any other**. The tool tells the agent to set an alarm
 only when you explicitly ask for one («wake me up», «I cannot miss this»), never on its own; and the
 alarm does not ring until you accept the card (§4). A plain reminder is a push at its hour, Triage or not.
+It can also give the card **subtasks** — the steps, in order, up to 30 of 200 characters, as you could —
+and they start not done: only you tick them off.
 
 **The alarms phone** (`/modules/tasks/phone/…`) has no credential either. Anyone on the tailnet could
 pair a phone of theirs — replacing yours — and confirm alarms it will never ring, so that the fallback
@@ -163,8 +173,9 @@ warning in the log.
 ## 8. The board, and how it moves
 
 **The bar.** One bar for both widths: the cycle, a pill with **N overdue** (it opens the oldest overdue
-card, switching the phone to its tab first), **What's next?**, **N snoozed** while a card is (§9), the
-Triage chip on the phone, and the filter.
+card, switching the phone to its tab first), **What's next?**, the **calendar** button, which opens the
+month (§10), **N snoozed** while a card is (§9) — on the phone a moon and the number —, the Triage chip
+on the phone, and the filter.
 
 **A card is a page.** Tapping a card opens `/m/tasks/<id>` *in place of* the columns, not over them:
 the title, its properties in a list (column, priority, due date, reminder, estimate, area, labels,
@@ -303,3 +314,69 @@ decision in **one** request; cards you did not decide go on to the new cycle. Th
 new cycle. If the cycle was already closed on another device, the board is simply read again and
 opens, with nothing more said. Any other failure shows the notice and keeps the pile with your
 decisions, so **Close W48** tries again.
+
+## 10. The month, and repeating cards
+
+**The month.** The calendar button in the board's bar opens `/m/tasks/month`: six weeks, Monday to
+Sunday, the days outside the month dimmed and today's number in the accent — today by the board's clock,
+never your device's. Each day shows the open cards **due** that day, a Triage card with a due date (marked
+**Triage**; it opens in Triage), the cards **done** that day (by when they were completed, with a check
+and a line through), and a pending reminder at its hour — on its own line, «Reminder», when it falls on
+another day than the card's due date or the card has none. Cards with no due date are not in the month,
+and canceled ones never are. **‹ ›** go month by month and **Today** comes back. On a wide screen a day
+shows up to four titles and «+N», and its list sits beside the grid; on the phone a day shows dots and
+its list opens as a sheet. The list goes: what has an hour, by hour; open cards by priority; Triage;
+done. A card opened from the month says **‹ Month** and goes back to that month. The month is one read
+(`GET /calendar?month=YYYY-MM`), carrying nothing of a card's notes, subtasks or sessions.
+
+**Making a card on a day.** **Add to <day>**, under a day's list, makes a capture with that due date: it
+lands in Triage like any capture and shows on the day at once, marked Triage. When Claude reads it, it
+may change the title, priority, area and project, **never the day** — «tomorrow» in the text does not
+move it.
+
+**Moving a card to another day.** **Move to day…** — on each open row of a day's list, and in a card's
+view — offers **Tomorrow**, **Next week** (the same weekday a week after the card's day) and **Pick a
+date**, up to a year and a day either side of today. On a wide screen you can also **drag** a card from
+one day to another; with reduced motion there is no lift and no tilt, only the outline of the day it
+would land on. A pending reminder **moves with the card**, the same number of days at the same local
+hour, across a change of summer time too; one already sent or missed stays where it was, and so does
+one on a card that had no due date. Done and canceled cards keep their day. **Moving a capture while
+Claude is still reading it** is allowed, and you win: the reading is dropped, the card keeps your text as
+its title and its new day — the rule for any change you make to a card while it is being read.
+
+**Repeating cards.** **Repeat**, in a card's view, makes it the first occurrence of a series: daily,
+every N days, weekly on chosen days, every N weeks, or monthly on a day (the 31st falls on the last day
+of a shorter month). It can carry a **reminder time**, an **Alarm** (only with a time) and an **end**. A
+series takes the card's title, notes, area, project, priority, labels, estimate and subtasks as the
+template of the next ones. A card in Triage, Done or Canceled cannot start one.
+
+- **One card a day, not a pile.** Only today's occurrence and, if one was left undone, **the latest
+  overdue one** are cards. When the board's day turns (within a minute, with or without a phone
+  subscribed), today's appears in Todo of the open cycle, with its reminder at its hour. Three days
+  without doing a daily leave today's and **one** overdue: the older ones **leave the board** and the month
+  marks their days **missed**. A daemon that was down for days makes only today's.
+- **What is never lost:** an occurrence In progress or Blocked, or snoozed. Move it there (or snooze it)
+  if you want to keep one, notes and all. A card that is not an occurrence is never touched.
+- **An occurrence is a card.** Completing, canceling, snoozing, editing or moving one acts on that card
+  alone; the series goes on. To skip a day, cancel its occurrence.
+- **In the month**, future days show the occurrence with the repeat glyph; tapping one offers
+  **Complete**, **Move to day…**, **Open** and **Edit series**. The first three make it a card first. A
+  card made ahead and later deleted does not come back, ever: the day stays dealt with. Past days with
+  no card are **missed**, counted from the last time the pattern changed.
+- **Editing the series** (Repeat on any occurrence, or Edit series in the month) changes what is to
+  come — pattern, hour, alarm, end — and **makes and touches no card**. «Use this card for the next
+  ones» takes an occurrence's fields as the template. A new pattern starts from today: no day behind
+  is ever made. **Stop repeating** ends it today; the cards that exist stay. A series cannot be deleted,
+  only stopped, and there can be at most 100.
+- **Today and What's next** see one occurrence of a series at a time; the **Monday review** does not stack
+  open occurrences — they go on to the new cycle by themselves, and the summary's «carried» does not
+  count them (the cycle in the history does: it records everything that went on).
+- **Alarms.** An occurrence that is a card has its alarm like any card. A **future** one is on the phone
+  before it exists: the alarms ahead (14 days) include it, so with the phone in airplane mode from the
+  night before, tomorrow's 8:00 still rings. When it becomes a card at midnight, the confirmation the
+  phone gave the night before **counts for the card**, so no fallback push goes, and the two never both
+  ring. Moving an occurrence or changing its hour makes it a new alarm, as for any card. **Open** on a
+  future occurrence's alarm opens the month.
+- **Going back to an older build** with any series in the file switches `tasks` off (§5): copy
+  `board.json` before you update, and go forward again if it happens.
+

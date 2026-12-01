@@ -62,7 +62,7 @@ const NOT_SNOOZABLE: readonly Status[] = ['triage', 'done', 'canceled']
 /** The furthest a snooze reaches, from today (crit. 4.5). */
 export const MAX_SNOOZE_DAYS = 366
 
-function fail<T>(error: TaskError): Result<T> {
+export function fail<T>(error: TaskError): Result<T> {
   return { ok: false, error }
 }
 
@@ -85,7 +85,7 @@ function columnOf(tasks: readonly Task[], status: Status, without: string): read
  * `tasks` with `card` placed at `index` of its column: one new key, or the whole column with new
  * keys when the gap is spent (`order.ts`).
  */
-function place(tasks: readonly Task[], card: Task, index: number): readonly Task[] {
+export function place(tasks: readonly Task[], card: Task, index: number): readonly Task[] {
   const column = columnOf(tasks, card.status, card.id)
   const keys = insertAt(
     column.map((t) => t.order),
@@ -103,7 +103,7 @@ function place(tasks: readonly Task[], card: Task, index: number): readonly Task
   return [...others, placed]
 }
 
-function endOf(tasks: readonly Task[], status: Status, without: string): number {
+export function endOf(tasks: readonly Task[], status: Status, without: string): number {
   return columnOf(tasks, status, without).length
 }
 
@@ -123,7 +123,7 @@ function awake(card: Task): Task {
   return rest
 }
 
-function withTask(board: Board, tasks: readonly Task[], id: string): Changed {
+export function withTask(board: Board, tasks: readonly Task[], id: string): Changed {
   const next: Board = { ...board, tasks }
   return { board: next, task: tasks.find((t) => t.id === id) as Task }
 }
@@ -162,7 +162,7 @@ export function createTask(board: Board, input: NewTask, ctx: OpContext): Result
  * A capture lands in TRIAGE, never in a column (criterion 19): the AI proposes, the owner accepts.
  * Its title is the raw text on one line, cut to fit; the whole text stays in `source.raw`.
  */
-export function createCaptured(board: Board, raw: string, maxTitle: number, ctx: OpContext): Result<Changed> {
+export function createCaptured(board: Board, raw: string, maxTitle: number, ctx: OpContext, due: string | null = null): Result<Changed> {
   const at = ctx.now.toISOString()
   const card: Task = {
     id: ctx.newId(),
@@ -176,7 +176,7 @@ export function createCaptured(board: Board, raw: string, maxTitle: number, ctx:
     priority: 0,
     labels: [],
     estimate: null,
-    due: null,
+    due,
     remindAt: null,
     remindedAt: null,
     reminderMissed: false,
@@ -219,7 +219,7 @@ export function createFromAgent(
     remindAt: input.remindAt ?? null,
     remindedAt: null,
     reminderMissed: false,
-    subtasks: [],
+    subtasks: subtasksFrom((input.subtasks ?? []).map((text) => ({ text })), ctx.newId),
     source: { kind: 'agent', host: source.host, sessionId: source.sessionId, siteId: source.siteId },
     sessions: [],
     createdAt: at,

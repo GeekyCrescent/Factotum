@@ -26,9 +26,13 @@ export interface Review {
   readonly steps: readonly Step[]
 }
 
-/** The stack (crit. 5.4): unfinished cards of the open cycle, not snoozed (crit. 4.7), In progress → Todo → Blocked, each in its board order. */
+/**
+ * The stack (crit. 5.4): unfinished cards of the open cycle, not snoozed (crit. 4.7), In progress → Todo →
+ * Blocked, each in its board order. Not an occurrence of a repeating card: the close sends it on to the
+ * new cycle by itself (calendario decision 5, crit. 4.5), and the summary's «carried» does not count it.
+ */
 export function carriedOf(view: BoardView, today: string): readonly Task[] {
-  const columns = columnsOf(closeUnfinished(view.tasks, view.openCycle, today))
+  const columns = columnsOf(closeUnfinished(view.tasks.filter((task) => task.occurrence === undefined), view.openCycle, today))
   return [...columns.in_progress, ...columns.todo, ...columns.blocked]
 }
 

@@ -55,7 +55,7 @@ import {
 import { DismissibleError } from './notice.tsx'
 import { PhoneBoard } from './phone-board.tsx'
 import { Review } from './review.tsx'
-import { TaskView } from './task-view.tsx'
+import { TaskView, type Back } from './task-view.tsx'
 import { TodayLane } from './today-lane.tsx'
 import { useTodayReturn } from './use-today-return.ts'
 import { useBoard, useWide, type SendResult } from './use-board.ts'
@@ -74,6 +74,7 @@ export function Board({
   asking = false,
   focusing,
   reviewing = false,
+  back,
 }: {
   readonly props: ViewProps
   readonly openTask: string | undefined
@@ -83,6 +84,8 @@ export function Board({
   readonly focusing?: string
   /** `/m/tasks/review`: the Monday review, in place of the columns (crit. 5.1). */
   readonly reviewing?: boolean
+  /** The task view's way back: «‹ Month» from `month/<YYYY-MM>/<id>`; «‹ Board» without it. */
+  readonly back?: Back
 }) {
   const { api, navigate, openDrawer, pendingTotal, peerModule } = props
   // The microphone: the sessions module's dictation on the host serving the app (criterion 25).
@@ -203,9 +206,10 @@ export function Board({
           today={today}
           act={actAll}
           error={board.error}
-          back={{ label: 'Board', go: () => navigate('') }}
+          back={back ?? { label: 'Board', go: () => navigate('') }}
           onComplete={complete}
           onFocus={(task) => navigate(`focus/${encodeURIComponent(task.id)}`)}
+          onSeries={() => navigate('month', { replace: true })}
           pendingTotal={pendingTotal}
           onMenu={openDrawer}
           edge={edge}

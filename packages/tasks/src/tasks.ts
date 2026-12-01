@@ -18,12 +18,16 @@ import { createCapturer } from './ai/capture.ts'
 import { runClaude, type RunResult } from './ai/run.ts'
 import { createAgentTools, createPeerIntake } from './agent.ts'
 import { createRelay } from './relay.ts'
+import { createOccurrences } from './occurrences.ts'
 import { createReminders } from './reminders.ts'
 import { createNext } from './ai/next.ts'
 import { captureOutputSchema, CAPTURE_JSON_SCHEMA, NEXT_JSON_SCHEMA, nextOutputSchema } from './ai/schema.ts'
 import { activity } from './board/activity.ts'
+import { calendarView } from './board/calendar.ts'
 import { acceptTask, closeCycles, createTask, linkSession, moveTask, patchTask, removeTask, snoozeTask, type Changed, type OpContext } from './board/ops.ts'
 import { openBoardStore } from './board/store.ts'
+import { rescheduleTask } from './board/reschedule.ts'
+import { materializeOne, patchSeries, repeatTask, stopSeries } from './board/series-ops.ts'
 import { alarmStatesOf } from './phone/fallback.ts'
 import { createFcm, type Fcm } from './phone/fcm.ts'
 import { createNudge } from './phone/nudge.ts'
@@ -32,7 +36,8 @@ import { createPhone } from './phone/phone.ts'
 import { openPhoneStore } from './phone/store.ts'
 import { boardView, cycleSummaries } from './board/view.ts'
 import { parseTasksConfig } from './config.ts'
-import { parseAccept, parseCapture, parseClose, parseLink, parseMove, parseNewTask, parsePatch, parseSnooze, type Shaped } from './shape.ts'
+import { localDate } from './cycle.ts'
+import { parseAccept, parseCapture, parseClose, parseLink, parseMonth, parseMove, parseMaterialize, parseNewTask, parsePatch, parseRepeat, parseReschedule, parseSeriesPatch, parseSnooze, type Shaped } from './shape.ts'
 import type { Board, CreateTasksResult, Result, Task, Tasks, TasksDeps } from './types.ts'
 
 /** A capture is read within this, or it is `failed` and keeps its text (criterion 22). */
@@ -117,6 +122,9 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
       return cardOf(await store.change(op(input.value)))
     }
 
+  // The occurrences FIRST (calendario D4): today's must exist when the reminders first look at its hour.
+  const occurrences = createOccurrences({ store, now: deps.now, timeZone, timers: deps.timers, log: deps.log })
+  occurrences.start()
   // D12, step 2: the reminders' tick is armed, and its first pass is NOT awaited (design D6).
   const reminders = createReminders({ store, now: deps.now, timers: deps.timers, notify: deps.notify, log: deps.log, phone: phoneStore.current })
   reminders.start()
@@ -149,6 +157,30 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     move: (id, raw) => shaped(parseMove, (input) => (board) => moveTask(board, id, input, opContext()))(raw),
     accept: (id, raw) => shaped(parseAccept, (to) => (board) => acceptTask(board, id, to, opContext()))(raw),
     snooze: (id, raw) => shaped(parseSnooze, ({ until }) => (board) => snoozeTask(board, id, until, opContext()))(raw),
+    reschedule: (id, raw) => shaped(parseReschedule, (input) => (board) => rescheduleTask(board, id, input, opContext()))(raw),
+    // Repeating cards (calendario D4). The log says ids, never a title (crit. 5.3).
+    repeat: async (id, raw) => {
+      const input = parseRepeat(raw)
+      if (!input.ok) return invalid(input)
+      const made = await store.change((board) => repeatTask(board, id, input.value, opContext()))
+      if (!made.ok) return made
+      deps.log.info(`series ${made.value.series.id} made from card ${id}`)
+      return { ok: true, value: { series: made.value.series, task: made.value.task } }
+    },
+    series: (id) => store.current().series?.find((s) => s.id === id),
+    editSeries: async (id, raw) => {
+      const input = parseSeriesPatch(raw)
+      if (!input.ok) return invalid(input)
+      const edited = await store.change((board) => patchSeries(board, id, input.value, opContext()))
+      return edited.ok ? { ok: true, value: edited.value.series } : edited
+    },
+    stopSeries: async (id) => {
+      const stopped = await store.change((board) => stopSeries(board, id, opContext()))
+      if (!stopped.ok) return stopped
+      deps.log.info(`series ${id} stopped on ${stopped.value.series.until ?? ''}`)
+      return { ok: true, value: stopped.value.series }
+    },
+    materialize: (id, raw) => shaped(parseMaterialize, ({ date }) => (board) => materializeOne(board, id, date, opContext()))(raw),
     linkSession: (id, raw) => shaped(parseLink, (link) => (board) => linkSession(board, id, link, opContext()))(raw),
 
     remove: async (id) => {
@@ -166,6 +198,12 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     cycles: () => cycleSummaries(store.current()),
     cycle: (id) => store.current().cycles.find((c) => c.id === id),
     activity: () => activity(store.current(), deps.now(), timeZone),
+    calendar: (raw) => {
+      const month = parseMonth(raw)
+      if (!month.ok) return invalid(month)
+      const now = deps.now()
+      return { ok: true, value: calendarView(store.current(), month.value ?? localDate(now, timeZone).slice(0, 7), now, timeZone) }
+    },
     // UUIDv7: by id is by creation, oldest first.
     triage: () => store.current().tasks.filter((t) => t.status === 'triage').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
 
@@ -182,7 +220,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
 
     stop: async () => {
       // The runs first: what they would have written is decided by the next start (criterion 23c).
-      await Promise.all([capturer.stop(), nexter.stop(), reminders.stop(), nudge?.stop()])
+      await Promise.all([capturer.stop(), nexter.stop(), occurrences.stop(), reminders.stop(), nudge?.stop()])
       await Promise.all([store.idle(), phoneStore.idle()])
     },
   }

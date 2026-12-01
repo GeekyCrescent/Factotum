@@ -2,7 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { board, ctx, NOW, task } from '../test-support.ts'
 import type { Board, Task } from '../types.ts'
-import { alarmKey, MAX_ALARMS } from './alarms.ts'
+import { alarmKey, keyOf, MAX_ALARMS, seriesKey } from './alarms.ts'
+import { fallbackOf } from './fallback.ts'
+import { removeTask } from '../board/ops.ts'
+import { rescheduleTask } from '../board/reschedule.ts'
+import { generate, materializeOne, repeatTask } from '../board/series-ops.ts'
+import type { Series } from '../types.ts'
 import {
   ACK_LEAD_MS,
   decideAck,
@@ -223,4 +228,125 @@ test('the shapes: strict, bounded, naming the field', () => {
   assert.equal(fieldOf(parseCheck({ deviceId: DEVICE, key: '', at: iso(0) })), 'key')
   assert.equal(fieldOf(parseAction({ deviceId: DEVICE, key: 'k', at: iso(0), action: 'snooze' })), 'action')
   assert.equal(fieldOf(parseAction({ deviceId: DEVICE, key: 'k', at: iso(0), action: 'complete' })), 'ok')
+})
+
+// --- occurrences (spec 2026-11-28-calendario, D10; crit. 3.11c, 3.17b, 3.17c, 3.18) ------------------
+
+const AT8 = (date: string): string => `${date}T08:00:00+11:00`
+const local = (stamp: string): Date => new Date(stamp)
+
+function repeating(repeat: Series['repeat'] = { every: 'day', interval: 1 }): { readonly b: Board; readonly s: Series } {
+  const card = task({ id: 'c', title: 'Pills', status: 'todo', cycle: '2026-W42', due: '2026-10-14', remindAt: AT8('2026-10-14'), alarm: true })
+  const made = repeatTask(board([card]), 'c', { repeat }, ctx())
+  if (!made.ok) throw new Error('repeat')
+  return { b: made.value.board, s: made.value.series }
+}
+
+function act(b: Board, key: string, at: string, action: 'complete' | 'dismiss', now = NOW) {
+  return decideAction(b, { deviceId: DEVICE, key, at, action }, ctx(now))
+}
+
+test('crit. 3.18: complete or dismiss on a virtual key makes the occurrence first, then acts on it', () => {
+  const { b, s } = repeating()
+  const key = seriesKey(s.id, '2026-10-15', AT8('2026-10-15'))
+  const completed = value(act(b, key, AT8('2026-10-15'), 'complete'))
+  const card = completed.board.tasks.find((t) => t.occurrence?.date === '2026-10-15')
+  assert.equal(card?.status, 'done')
+  assert.equal(completed.outcome, 'completed')
+  const dismissed = value(act(b, key, AT8('2026-10-15'), 'dismiss'))
+  assert.notEqual(dismissed.board.tasks.find((t) => t.occurrence?.date === '2026-10-15')?.remindedAt, null)
+})
+
+test('crit. 3.18: a virtual key whose card was born already acts on that card, and makes no other', () => {
+  const { b, s } = repeating()
+  const born = generate(b, ctx(local('2026-10-15T00:00:30+11:00')))
+  assert.ok(born !== undefined)
+  const done = value(act(born.board, seriesKey(s.id, '2026-10-15', AT8('2026-10-15')), AT8('2026-10-15'), 'complete', local('2026-10-15T08:00:10+11:00')))
+  assert.equal(done.board.tasks.filter((t) => t.occurrence?.date === '2026-10-15').length, 1)
+  assert.equal(done.board.tasks.find((t) => t.occurrence?.date === '2026-10-15')?.status, 'done')
+})
+
+test('crit. 3.18, 3.12: a virtual day already gone (the daemon was down) is stale; a wrong hour too', () => {
+  const { b, s } = repeating()
+  const down = { ...b, series: [{ ...s, through: '2026-10-12' }] }
+  assert.equal(refusalOf(act(down, seriesKey(s.id, '2026-10-13', AT8('2026-10-13')), AT8('2026-10-13'), 'complete')), 'stale')
+  assert.equal(refusalOf(act(b, seriesKey(s.id, '2026-10-16', '2026-10-16T09:00:00+11:00'), '2026-10-16T09:00:00+11:00', 'complete')), 'stale')
+})
+
+test('crit. 3.17b: the moved occurrence answers by its own key: ack accepted, ring, and complete completes IT', () => {
+  const { b, s } = repeating()
+  const made = materializeOne(b, s.id, '2026-10-15', ctx())
+  if (!made.ok) throw new Error('materialize')
+  const moved = rescheduleTask(made.value.board, made.value.task.id, { due: '2026-10-16' }, ctx())
+  if (!moved.ok) throw new Error('move')
+  const key = keyOf(moved.value.task) as string
+  const ack = value(decideAck(moved.value.board, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: AT8('2026-10-16') }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.accepted, [key])
+  assert.equal(value(decideCheck(moved.value.board, ack.file, { deviceId: DEVICE, key, at: AT8('2026-10-16') }, NOW)).body.ring, true)
+  const done = value(act(moved.value.board, key, AT8('2026-10-16'), 'complete'))
+  assert.equal(done.board.tasks.length, moved.value.board.tasks.length)
+  assert.equal(done.board.tasks.find((t) => t.id === made.value.task.id)?.status, 'done')
+})
+
+test('crit. 3.17b: a weekly moved to a day off its pattern is not unknown', () => {
+  const { b, s } = repeating({ every: 'week', interval: 1, days: [3] })
+  const made = materializeOne(b, s.id, '2026-10-21', ctx())
+  if (!made.ok) throw new Error('materialize')
+  const moved = rescheduleTask(made.value.board, made.value.task.id, { due: '2026-10-22' }, ctx())
+  if (!moved.ok) throw new Error('move')
+  const key = keyOf(moved.value.task) as string
+  const ack = value(decideAck(moved.value.board, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: AT8('2026-10-22') }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [])
+  assert.deepEqual(ack.body.accepted, [key])
+})
+
+test('crit. 3.17c: confirmed as virtual, the card born at midnight, its ack at 07:58:30 is accepted, not late', () => {
+  const { b, s } = repeating()
+  const virtual = seriesKey(s.id, '2026-10-15', AT8('2026-10-15'))
+  const received = '2026-10-14T11:00:00.000Z'
+  const file = pairedFile({ acks: { [virtual]: { at: AT8('2026-10-15'), receivedAt: received } } })
+  const born = generate(b, ctx(local('2026-10-15T00:00:30+11:00')))
+  assert.ok(born !== undefined)
+  const card = born.board.tasks.find((t) => t.occurrence?.date === '2026-10-15') as Task
+  const key = keyOf(card) as string
+  const late = local('2026-10-15T07:58:30+11:00')
+  const ack = value(decideAck(born.board, file, { deviceId: DEVICE, scheduled: [{ key, at: AT8('2026-10-15') }], permissions: PERMS }, late))
+  assert.deepEqual(ack.body, { accepted: [key], late: [], unknown: [] })
+  assert.equal(ack.file.acks[key]?.receivedAt, received)
+  // At 07:59 both may be scheduled: the virtual keeps quiet, the card rings — once.
+  assert.equal(value(decideCheck(born.board, ack.file, { deviceId: DEVICE, key: virtual, at: AT8('2026-10-15') }, late)).body.ring, false)
+  assert.equal(value(decideCheck(born.board, ack.file, { deviceId: DEVICE, key, at: AT8('2026-10-15') }, late)).body.ring, true)
+  assert.equal(fallbackOf({ ...card, remindAt: AT8('2026-10-15') }, ack.file, local('2026-10-15T08:00:30+11:00')), 'wait')
+  // Without the virtual confirmation, the same ack is late, as before.
+  const alone = value(decideAck(born.board, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: AT8('2026-10-15') }], permissions: PERMS }, late))
+  assert.deepEqual(alone.body.late, [key])
+})
+
+test('crit. 3.11c: made a card ahead and deleted, its virtual key is unknown to an ack', () => {
+  const { b, s } = repeating()
+  const made = materializeOne(b, s.id, '2026-10-17', ctx())
+  if (!made.ok) throw new Error('materialize')
+  const gone = removeTask(made.value.board, made.value.task.id)
+  if (!gone.ok) throw new Error('remove')
+  const key = seriesKey(s.id, '2026-10-17', AT8('2026-10-17'))
+  const ack = value(decideAck(gone.value.board, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: AT8('2026-10-17') }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [key])
+  assert.equal(refusalOf(act(gone.value.board, key, AT8('2026-10-17'), 'complete')), 'stale')
+})
+
+test('O10: a forged virtual key (a day that is not one) is stale to an action and unknown to an ack: the board stays loadable', () => {
+  const { b, s } = repeating()
+  const key = seriesKey(s.id, '2027-02-30', '2027-03-02T08:00:00+11:00')
+  assert.equal(refusalOf(act(b, key, '2027-03-02T08:00:00+11:00', 'dismiss')), 'stale')
+  const ack = value(decideAck(b, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: '2027-03-02T08:00:00+11:00' }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [key])
+})
+
+test('O10: an ack beyond the 14-day horizon is unknown, card or virtual: phone.json does not grow with far keys', () => {
+  const { b, s } = repeating()
+  const far = AT8('2026-11-20')
+  const key = seriesKey(s.id, '2026-11-20', far)
+  const ack = value(decideAck(b, pairedFile(), { deviceId: DEVICE, scheduled: [{ key, at: far }], permissions: PERMS }, NOW))
+  assert.deepEqual(ack.body.unknown, [key])
+  assert.deepEqual(ack.file.acks, {})
 })
