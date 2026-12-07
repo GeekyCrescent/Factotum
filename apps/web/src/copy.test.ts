@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..', '..')
-const DIRS = [join(ROOT, 'apps', 'web', 'src'), join(ROOT, 'modules', 'sessions', 'client')]
+const DIRS = [join(ROOT, 'apps', 'web', 'src'), join(ROOT, 'modules', 'sessions', 'client'), join(ROOT, 'modules', 'projects', 'client')]
 
 async function tsxUnder(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true })

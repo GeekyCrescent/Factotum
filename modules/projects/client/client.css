@@ -1,0 +1,486 @@
+/*
+ * The «Proyectos» screen (spec 2026-12-07-pestana-proyectos, design D7): the rhythm of the
+ * «Hilo en la fila» mockup, in this app's tokens. Every class carries the `p-` prefix; colours only
+ * as var(--…). Shared pieces (.chip, .btn, .notice, .mono, .dim-2) come from components.css.
+ */
+
+.p-screen {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-6);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.p-area-trabajo { --p-area: var(--p2); }
+.p-area-uni { --p-area: var(--p4); }
+.p-area-personal { --p-area: var(--p5); }
+
+/* --- Filters ------------------------------------------------------------- */
+
+.p-filters,
+.p-fronts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.p-loading,
+.p-empty {
+  margin: var(--space-3) 0;
+}
+
+/* --- List ---------------------------------------------------------------- */
+
+.p-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.p-row {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--hit);
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--space-3) + 6px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.p-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--p-area, var(--line-strong));
+}
+
+.p-row:active {
+  background: var(--surface-2);
+}
+
+.p-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.p-row-name {
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.p-row-when {
+  flex: none;
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+
+.p-row-sub,
+.p-sub {
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+
+.p-area {
+  color: var(--p-area, var(--text-2));
+  font-weight: 500;
+}
+
+.p-row-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  margin-top: var(--space-1);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.p-node {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.p-row-text {
+  font-size: var(--text-small);
+  line-height: 20px;
+}
+
+.p-row.is-stale .p-row-label,
+.p-row.is-quiet .p-row-label {
+  color: var(--text-3);
+}
+
+.p-row.is-stale .p-node,
+.p-row.is-quiet .p-node {
+  background: var(--text-3);
+}
+
+.p-row.is-stale .p-row-when {
+  color: var(--ask);
+}
+
+.p-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1h);
+  margin-top: var(--space-1);
+}
+
+.p-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-6);
+  font-size: var(--text-caption);
+  line-height: 18px;
+}
+
+.p-pill-wait {
+  color: var(--text);
+  background: var(--ask-bg);
+  border: 1px solid var(--ask-border);
+}
+
+.p-pill-block {
+  color: var(--err);
+  background: var(--err-bg);
+}
+
+/* --- Waiting, by person -------------------------------------------------- */
+
+.p-wait-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.p-wait-person {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--ask);
+}
+
+.p-wait-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.p-wait-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--hit);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.p-wait-where {
+  font-size: var(--text-caption);
+}
+
+/* --- Detail -------------------------------------------------------------- */
+
+.p-back {
+  justify-self: start;
+  min-height: var(--hit);
+  padding: 0 var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.p-head {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.p-title {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.p-blocked {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-6);
+  color: var(--err);
+  background: var(--err-bg);
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+
+.p-notice {
+  padding: var(--space-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-10);
+}
+
+.p-notice-title {
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.p-notice p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-2);
+  font-size: var(--text-small);
+}
+
+/* The line: marks on a vertical thread. */
+.p-tl,
+.p-tl-inner {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.p-tl::before {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.p-tl-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-1h) 0;
+  font-size: var(--text-small);
+  line-height: 20px;
+}
+
+.p-tl-done {
+  grid-template-columns: 24px 52px 1fr;
+  color: var(--text-2);
+}
+
+.p-tl-date {
+  font-size: var(--text-caption);
+}
+
+.p-mark {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text-3);
+  font-size: var(--text-caption);
+}
+
+.p-tl-wait .p-mark,
+.p-tl-group .p-mark {
+  color: var(--ask);
+}
+
+.p-tl-now {
+  padding: var(--space-3) 0;
+  align-items: start;
+}
+
+.p-tl-now .p-mark {
+  margin-top: 14px;
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ring);
+}
+
+.p-tl-now.is-stale .p-mark {
+  background: var(--text-3);
+  box-shadow: 0 0 0 3px var(--bg);
+}
+
+.p-now-card {
+  padding: var(--space-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-10);
+  background: var(--surface);
+}
+
+.p-tl-now.is-stale .p-now-card {
+  border-color: var(--line-strong);
+}
+
+.p-now-kicker {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.p-tl-now.is-stale .p-now-kicker {
+  color: var(--text-3);
+}
+
+.p-now-text {
+  margin-top: var(--space-1);
+  font-size: var(--text-title);
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.p-tl-heading {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-caption);
+  color: var(--text-2);
+}
+
+.p-tl-group .p-tl-heading {
+  color: var(--ask);
+  font-weight: 600;
+}
+
+.p-bullets,
+.p-children {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.p-bullets li {
+  padding: 3px 0;
+}
+
+.p-children {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  list-style: circle;
+}
+
+.p-spec {
+  color: var(--text-2);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.p-tl-fold {
+  padding: 2px 0 var(--space-1h) 36px;
+}
+
+.p-tl-fold .p-tl-inner {
+  margin-left: -36px;
+}
+
+.p-fold-btn {
+  min-height: var(--hit);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.p-fold-body {
+  animation: p-open var(--dur-fade, 160ms) var(--ease-out, ease-out);
+}
+
+@keyframes p-open {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-fold-body { animation: none; }
+}
+
+.p-roadmap {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: var(--space-3);
+  align-items: baseline;
+  color: var(--text-3);
+}
+
+.p-roadmap .p-mark {
+  align-self: start;
+  margin-top: 12px;
+}
+
+.p-roadmap .p-fold-btn {
+  color: var(--text-2);
+}
+
+.p-roadmap-num,
+.p-roadmap-undated {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+
+.p-roadmap-num {
+  padding-left: 22px;
+  list-style: decimal;
+}
+
+.p-roadmap-undated {
+  padding-left: 0;
+  list-style: none;
+  font-style: italic;
+}
+
+.p-roadmap-num li,
+.p-roadmap-undated li {
+  padding: 3px 0;
+}
+
+.p-obsidian {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: var(--space-4);
+  text-decoration: none;
+}
