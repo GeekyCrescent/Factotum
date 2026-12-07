@@ -99,7 +99,7 @@ export function frontsNote(project: Project): string | null {
 
 export interface WaitEntry {
   readonly what: string
-  readonly front: string
+  readonly front: string | null
   readonly slug: string
   readonly project: string
 }
@@ -116,7 +116,9 @@ export function waitingByPerson(projects: readonly Project[]): readonly WaitGrou
     for (const f of p.fronts) {
       for (const w of f.waiting) {
         const person = w.person ?? COPY.noName
-        groups.set(person, [...(groups.get(person) ?? []), { what: w.what, front: f.label, slug: p.slug, project: p.name }])
+        // The front only says something when there is more than one.
+        const front = p.fronts.length > 1 ? f.label : null
+        groups.set(person, [...(groups.get(person) ?? []), { what: w.what, front, slug: p.slug, project: p.name }])
       }
     }
   }

@@ -20,7 +20,7 @@ export function Waiting({ projects, open }: { readonly projects: readonly Projec
                 <button type="button" class="p-wait-item" onClick={() => open(item.slug)}>
                   <span>{item.what}</span>
                   <span class="p-wait-where dim-2">
-                    {item.project} · {item.front}
+                    {item.front === null ? item.project : `${item.project} · ${item.front}`}
                   </span>
                 </button>
               </li>

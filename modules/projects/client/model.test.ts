@@ -127,11 +127,11 @@ test('frontsNote: the first front and «+N frentes» when there are more', () =>
 
 test('waitingByPerson: every wait of every project, the one who owes most first (criterion 28)', () => {
   const groups = waitingByPerson([
-    project({ slug: 'k', name: 'Kizuna', fronts: [front({ label: 'Caf', waiting: [{ person: 'Lalo', what: 'a', spec: null, children: [] }, { person: null, what: 'b', spec: null, children: [] }] })] }),
+    project({ slug: 'k', name: 'Kizuna', fronts: [front({ label: 'Caf', waiting: [{ person: 'Lalo', what: 'a', spec: null, children: [] }, { person: null, what: 'b', spec: null, children: [] }] }), front({ label: 'Otro' })] }),
     project({ slug: 'm', name: 'Mi', fronts: [front({ waiting: [{ person: 'Lalo', what: 'c', spec: null, children: [] }] })] }),
   ])
   assert.deepEqual(groups.map((g) => [g.person, g.items.map((i) => `${i.slug}/${i.front}/${i.what}`)]), [
-    ['Lalo', ['k/Caf/a', 'm/General/c']],
+    ['Lalo', ['k/Caf/a', 'm/null/c']],
     ['Sin nombre', ['k/Caf/b']],
   ])
 })

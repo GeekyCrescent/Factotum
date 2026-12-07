@@ -89,7 +89,7 @@ export function Detail({ view, slug }: { readonly view: ViewProps; readonly slug
   const { load, retry } = useProjects(view.api)
   const project = load.kind === 'ok' ? load.view.projects.find((p) => p.slug === slug) : undefined
   return (
-    <div class="p-screen">
+    <div class={`p-screen${project === undefined ? '' : ` p-area-${project.area}`}`}>
       <button type="button" class="p-back" onClick={() => view.navigate('')}>
         {COPY.back}
       </button>
