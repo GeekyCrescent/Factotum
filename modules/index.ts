@@ -8,13 +8,17 @@
 
 import type { AnyModule } from '@factotum/core'
 import { LOCAL } from './local.ts'
+import { projectsModule } from './projects/server.ts'
 
 /**
  * `modules/example/` is NOT here: it is the template `docs/writing-a-module.md` tells you to copy,
  * kept compiling and tested, and never loaded (2026-09-30). The daemon ships with `sessions` alone,
  * which the composition root appends because it is built by a factory.
  */
-export const BUNDLED: readonly AnyModule[] = []
+export const BUNDLED: readonly AnyModule[] = [
+  // The «Proyectos» tab (spec 2026-12-07-pestana-proyectos): reads the vault, needs nothing from the root.
+  projectsModule,
+]
 
 export const ALL_MODULES: readonly AnyModule[] = [...BUNDLED, ...LOCAL]
 

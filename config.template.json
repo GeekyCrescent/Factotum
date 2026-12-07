@@ -162,6 +162,10 @@
       "workRoot": "~/Work/Projects",
       "crossWritesAllowed": false
     },
+    "projects": {
+      "enabled": false,
+      "vault": "~/Obsidian/Personal"
+    },
     "jobs": {
       "enabled": false,
       "mode": "host",
