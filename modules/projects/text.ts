@@ -49,6 +49,7 @@ export function clean(line: string): string {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/(^|[\s(])[*_](\S(?:[^*_\n]*\S)?)[*_](?=$|[\s).,;:])/g, '$1$2')
     .replace(/(^|\s)#espera\b/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()

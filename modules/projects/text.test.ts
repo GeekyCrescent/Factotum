@@ -30,6 +30,8 @@ test('clean takes the markdown out of a line (criterion 17)', () => {
   assert.equal(clean('**negrita** `código` ~~tachado~~'), 'negrita código tachado')
   assert.equal(clean('Lalo — algo   #espera  '), 'Lalo — algo')
   assert.equal(clean('[[#Referencia — Citas|referencia]]'), 'referencia')
+  assert.equal(clean('el libro (*Systematic Trading* de Carver) y _otro_.'), 'el libro (Systematic Trading de Carver) y otro.')
+  assert.equal(clean('2 * 3 * 4 y snake_case_name'), '2 * 3 * 4 y snake_case_name')
 })
 
 test('slugOf folds accents and falls back to general', () => {
