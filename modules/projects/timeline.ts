@@ -10,7 +10,7 @@
  */
 
 import type { Done, Front, Group, Item, Waiting } from './types.ts'
-import { clean, uniqueSlugs } from './text.ts'
+import { clean, LINE_MAX, uniqueSlugs } from './text.ts'
 
 export type ResolveSpec = (rawLine: string) => string | null
 
@@ -54,8 +54,8 @@ interface State {
 }
 
 /** The lines of the section, without its heading; `null` when the hub has none. Fences are respected. */
-function sectionLines(markdown: string): readonly string[] | null {
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+export function sectionLines(markdown: string): readonly string[] | null {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n').map((line) => line.slice(0, LINE_MAX))
   let inCode = false
   let start = -1
   for (let i = 0; i < lines.length; i++) {
@@ -137,6 +137,8 @@ function addOpen(state: State, raw: string, resolveSpec: ResolveSpec): Child {
 }
 
 function addTask(state: State, mark: string, raw: string, resolveSpec: ResolveSpec): void {
+  // An empty box is what Obsidian leaves after Enter: a blank line, not a blank NOW (review, MEDIUM).
+  if (clean(raw) === '') return
   if (mark.toLowerCase() !== 'x') {
     state.last = addOpen(state, raw, resolveSpec)
     return
@@ -189,15 +191,25 @@ export function parseTimeline(markdown: string, resolveSpec: ResolveSpec): reado
   const lines = sectionLines(markdown)
   if (lines === null) return null
   const state: State = { fronts: [], front: null, zone: { kind: 'main' }, last: null }
+  // A `%%` that never closes hides nothing: only matched pairs are comments (nothing dropped in silence).
+  const marks = lines.flatMap((line, i) => (line.trim() === '%%' ? [i] : []))
+  const lastPaired = marks.length % 2 === 0 ? Infinity : (marks[marks.length - 1] ?? Infinity)
   let inComment = false
-  for (const line of lines) {
-    if (line.trim() === '%%') {
+  let inCode = false
+  lines.forEach((line, i) => {
+    if (line.trim() === '%%' && i !== lastPaired) {
       inComment = !inComment
-      continue
+      return
     }
-    if (inComment || line.trim() === '' || /^\s*%%.*%%\s*$/.test(line) || FENCE.test(line)) continue
-    addLine(state, line, resolveSpec)
-  }
+    if (FENCE.test(line)) {
+      inCode = !inCode
+      return
+    }
+    if (inComment || line.trim() === '' || /^\s*%%.*%%\s*$/.test(line)) return
+    // Inside a code block nothing is format: each line is shown as it is.
+    if (inCode) addLoose(state, line)
+    else addLine(state, line, resolveSpec)
+  })
   const ids = uniqueSlugs(state.fronts.map((f) => f.label))
   return state.fronts.map((front, i) => freeze(front, ids[i] ?? 'general'))
 }

@@ -11,7 +11,14 @@ export interface Split {
   readonly markdown: string
 }
 
-const unquote = (value: string): string => value.replace(/^(["'])(.*)\1$/, '$2')
+/** Longest line any regex here looks at: past it, a hub line is cut, so no pattern can go quadratic. */
+export const LINE_MAX = 4000
+
+/** A quoted value loses its quotes; an unquoted one loses a YAML comment (`active # note`). */
+const unquote = (value: string): string => {
+  const quoted = /^(["'])(.*)\1$/.exec(value)
+  return quoted === null ? value.replace(/\s+#.*$/, '') : (quoted[2] ?? '')
+}
 
 /** The `key: value` lines between a leading `---` and the next; without both fences, none. */
 export function splitFrontmatter(raw: string): Split {
@@ -45,7 +52,8 @@ function linkText(inner: string): string {
 /** The markdown taken out of one line (criterion 17), `#espera` included. */
 export function clean(line: string): string {
   return line
-    .replace(/\[\[([^\]]*)\]\]/g, (_, inner: string) => linkText(inner))
+    .slice(0, LINE_MAX)
+    .replace(/\[\[([^\][]*)\]\]/g, (_, inner: string) => linkText(inner))
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/~~([^~]+)~~/g, '$1')
@@ -68,11 +76,12 @@ export function slugOf(label: string): string {
 
 /** One slug per label, repeats numbered `-2`, `-3`… in order. */
 export function uniqueSlugs(labels: readonly string[]): readonly string[] {
-  const seen = new Map<string, number>()
+  const used = new Set<string>()
   return labels.map((label) => {
     const base = slugOf(label)
-    const n = (seen.get(base) ?? 0) + 1
-    seen.set(base, n)
-    return n === 1 ? base : `${base}-${n}`
+    let id = base
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    return id
   })
 }

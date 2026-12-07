@@ -13,12 +13,12 @@ const timers: Timers = {
   setTimeout: () => ({ [Symbol.dispose]: () => undefined }),
 }
 
-function ctxOf(raw: unknown, errors: string[] = []): ModuleContext<ProjectsConfig> {
+function ctxOf(raw: unknown, errors: string[] = [], warns: string[] = []): ModuleContext<ProjectsConfig> {
   return {
     config: projectsConfigSchema.parse(raw),
     stateDir: tmpdir(),
     env: 'dev',
-    log: { info: () => undefined, warn: () => undefined, error: (m: string) => void errors.push(m) },
+    log: { info: () => undefined, warn: (m: string) => void warns.push(m), error: (m: string) => void errors.push(m) },
     now: () => new Date('2026-12-07T00:00:00Z'),
     timers,
     notify: { canReach: () => false, send: async () => undefined },
@@ -104,10 +104,12 @@ test('obsidianVault from the config wins', async () => {
 test('a projects folder that disappears is a 500 with words, not a crash', async () => {
   const { root, vault } = await home()
   const module = createProjectsModule({ home: root })
-  const ctx = ctxOf({ vault })
+  const warns: string[] = []
+  const ctx = ctxOf({ vault }, [], warns)
   await module.start!(ctx)
   await rm(join(vault, '01-projects'), { recursive: true })
   const response = await module.routes!(ctx)['GET /projects']!(req)
   assert.equal(response.status, 500)
   assert.deepEqual(response.body, { error: { code: 'module-error', message: 'no se pudo leer la carpeta de proyectos' } })
+  assert.match(warns[0] ?? '', /projects folder could not be read/)
 })

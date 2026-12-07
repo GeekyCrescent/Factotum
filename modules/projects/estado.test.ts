@@ -49,10 +49,13 @@ test('the FIRST «Dónde retomo» wins, continuation lines and bullets are joine
   assert.equal(e.retomo, 'las dos tareas del tablero. Medir en el teléfono. Probar desde la Mac.')
 })
 
-test('a long retomo is cut to 280 characters', () => {
+test('a long retomo is kept whole: the screen clamps it', () => {
   const e = parseEstado(block('> [!info] Estado — 2026-12-01', `> **Dónde retomo:** ${'a'.repeat(400)}`))
-  assert.equal(e.retomo?.length, 280)
-  assert.ok(e.retomo?.endsWith('…'))
+  assert.equal(e.retomo?.length, 400)
+})
+
+test('«Bloqueado porque…» is not the block label', () => {
+  assert.equal(parseEstado(block('> [!info] Estado — 2026-12-01', '> **Bloqueado porque falta:** x')).blocked, null)
 })
 
 test('no status block at all', () => {

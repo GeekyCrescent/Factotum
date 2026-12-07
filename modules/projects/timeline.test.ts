@@ -161,3 +161,26 @@ test('the real kizuna shape: NOW, waits, a group and a roadmap in one front', ()
   assert.equal(front?.groups[0]?.items[0]?.text, 'Confirmar las comandas')
   assert.equal(front?.roadmap[0]?.text, 'Cobros')
 })
+
+test('an empty box is a blank line, not a blank NOW', () => {
+  const [front] = parseTimeline(hub('- [ ] ', '- [x] ', '- [ ] real'), none) ?? []
+  assert.equal(front?.now?.text, 'real')
+  assert.equal(front?.done.length, 0)
+})
+
+test('a %% that never closes hides nothing', () => {
+  const [front] = parseTimeline(hub('- [ ] uno', '%%', '- [ ] dos'), none) ?? []
+  assert.deepEqual([front?.now?.text, ...(front?.next.map((i) => i.text) ?? [])], ['uno', '%%', 'dos'])
+})
+
+test('inside a code block within the section nothing is format', () => {
+  const [front] = parseTimeline(hub('- [ ] ahora', '```', '### no es frente', '- [ ] no es tarea', '```'), none) ?? []
+  assert.equal(parseTimeline(hub('- [ ] ahora', '```', '### no es frente', '```'), none)?.length, 1)
+  assert.deepEqual(front?.next.map((i) => i.text), ['### no es frente', '- [ ] no es tarea'])
+})
+
+test('a pathological line stays fast (no quadratic regex)', () => {
+  const started = performance.now()
+  parseTimeline(hub(`- [ ] ${'[['.repeat(40_000)}`, `- [ ] ${'summary.md '.repeat(20_000)}`), none)
+  assert.ok(performance.now() - started < 500, `took ${Math.round(performance.now() - started)} ms`)
+})

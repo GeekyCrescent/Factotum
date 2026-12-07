@@ -21,14 +21,12 @@ export interface Estado {
 const HEADER = /^>\s*\[![\w-]+(?:\|[^\]]*)?\]\s*Estado\s+—\s*(.*)$/
 const LABEL = /^\*\*([^*]+?):\*\*\s*(.*)$/
 const RETOMO = /^Dónde retomo$/i
-const BLOCKED = /^Bloqueado por(.*)$/i
+const BLOCKED = /^Bloqueado por(?:\s+(.*))?$/i
 const NOTHING = /^nada\.?$/i
-const MAX = 280
-
+/** Whole: the screen clamps it, the text is never cut here (review, MEDIUM). */
 function cut(text: string): string | null {
   const line = clean(text)
-  if (line === '') return null
-  return line.length > MAX ? `${line.slice(0, MAX - 1).trimEnd()}…` : line
+  return line === '' ? null : line
 }
 
 /** The lines of the first state callout, without their `>`; `null` when there is none. */

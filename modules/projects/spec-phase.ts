@@ -12,8 +12,9 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CASE_INSENSITIVE, inside } from './paths.ts'
+import { LINE_MAX } from './text.ts'
 
-const LINK = /\[\[([^\]]+)\]\]/g
+const LINK = /\[\[([^\][]+)\]\]/g
 const SPEC_FILE = /\/(requirements|design|tasks|summary|brief)(\.md)?$/
 const BOX = /^\s*[-*+] \[( |x|X)\]\s*(.*)$/
 const ID = /^\*{0,2}([A-Z]?)\d+[a-z]?\.\*{0,2}\s*/
@@ -35,16 +36,19 @@ export interface Count {
 
 /** The folder of the first link into `specs/`, as written; `null` when the line links to none. */
 export function specTarget(raw: string): string | null {
-  for (const match of raw.matchAll(LINK)) {
+  for (const match of raw.slice(0, LINE_MAX).matchAll(LINK)) {
     const target = (match[1] ?? '').split('|')[0]?.split('#')[0]?.trim() ?? ''
     if (!/(^|\/)specs\//.test(target)) continue
-    return target.replace(/\.md$/, '').replace(SPEC_FILE, '').replace(/\/+$/, '')
+    let folder = target.replace(/\.md$/, '').replace(SPEC_FILE, '')
+    while (folder.endsWith('/')) folder = folder.slice(0, -1)
+    return folder
   }
   return null
 }
 
 /** A box that writes or closes the spec rather than doing its work (criterion 22, S9). */
-export function isSpecWriting(text: string): boolean {
+export function isSpecWriting(raw: string): boolean {
+  const text = raw.slice(0, LINE_MAX)
   const id = ID.exec(text)
   const isClosingBlock = id?.[1] === 'Z'
   if ((isClosingBlock && CLOSING.test(text)) || SUMMARY_CLOSE.test(text)) return true
@@ -67,6 +71,8 @@ export function countTasks(text: string): Count {
 export function phaseOf(tasks: Count | null, hasSummary: boolean): string {
   if (tasks === null) return hasSummary ? 'cerrado' : 'en escritura'
   const { done, total } = tasks
+  // A tasks.md with nothing to count is still being written.
+  if (total === 0) return hasSummary ? 'cerrado' : 'en escritura'
   if (hasSummary) return done > 0 && done < total ? `cerrado · ${total - done} sueltas` : 'cerrado'
   if (done === 0) return `listo · 0/${total}`
   return `en curso · ${done}/${total}`

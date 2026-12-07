@@ -122,6 +122,31 @@
 .p-row-text {
   font-size: var(--text-small);
   line-height: 20px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  overflow: hidden;
+}
+
+.p-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.p-fronts .chip {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+
+.p-title:focus {
+  outline: none;
 }
 
 .p-row.is-stale .p-row-label,
@@ -285,7 +310,7 @@
 .p-tl-item {
   position: relative;
   display: grid;
-  grid-template-columns: 24px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   column-gap: var(--space-3);
   align-items: baseline;
   padding: var(--space-1h) 0;
@@ -294,7 +319,7 @@
 }
 
 .p-tl-done {
-  grid-template-columns: 24px 52px 1fr;
+  grid-template-columns: 24px 52px minmax(0, 1fr);
   color: var(--text-2);
 }
 
@@ -401,7 +426,6 @@
 .p-spec {
   color: var(--text-2);
   font-size: var(--text-caption);
-  white-space: nowrap;
 }
 
 .p-tl-fold {
@@ -439,7 +463,7 @@
 
 .p-roadmap {
   display: grid;
-  grid-template-columns: 24px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   column-gap: var(--space-3);
   align-items: baseline;
   color: var(--text-3);

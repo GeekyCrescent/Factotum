@@ -4,7 +4,7 @@ import type { Project } from '../types.ts'
 import { COPY } from './copy.ts'
 import { waitingByPerson } from './model.ts'
 
-export function Waiting({ projects, open }: { readonly projects: readonly Project[]; readonly open: (slug: string) => void }) {
+export function Waiting({ projects, onOpen }: { readonly projects: readonly Project[]; readonly onOpen: (slug: string) => void }) {
   const groups = waitingByPerson(projects)
   if (groups.length === 0) return <p class="dim-2 p-empty">{COPY.waitingEmpty}</p>
   return (
@@ -12,12 +12,13 @@ export function Waiting({ projects, open }: { readonly projects: readonly Projec
       {groups.map((group) => (
         <section key={group.person} class="p-wait-group">
           <h2 class="p-wait-person">
-            ◐ {group.person} <span class="dim-2">· {group.items.length}</span>
+            <span aria-hidden="true">◐ </span>
+            {group.person} <span class="dim-2">· {group.items.length}</span>
           </h2>
           <ul>
             {group.items.map((item, i) => (
               <li key={`${item.slug}-${i}`}>
-                <button type="button" class="p-wait-item" onClick={() => open(item.slug)}>
+                <button type="button" class="p-wait-item" onClick={() => onOpen(item.slug)}>
                   <span>{item.what}</span>
                   <span class="p-wait-where dim-2">
                     {item.front === null ? item.project : `${item.project} · ${item.front}`}

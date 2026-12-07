@@ -27,6 +27,7 @@ interface Ready extends VaultPaths {
 
 interface Holder {
   ready?: Ready
+  warn?: (message: string) => void
 }
 
 export interface ProjectsModuleOptions {
@@ -78,9 +79,11 @@ export function createProjectsModule(options: ProjectsModuleOptions = {}): Facto
         const ready = holder.ready
         if (ready === undefined) return error(503, 'starting', 'los proyectos todavía no están listos')
         try {
-          const view: ProjectsView = { obsidianVault: ready.obsidianVault, projects: await readProjects(ready) }
+          const projects = await readProjects(holder.warn === undefined ? ready : { ...ready, warn: holder.warn })
+          const view: ProjectsView = { obsidianVault: ready.obsidianVault, projects }
           return { status: 200, headers: NO_STORE, body: view }
-        } catch {
+        } catch (failure) {
+          holder.warn?.(`the projects folder could not be read (${failure instanceof Error ? failure.message : String(failure)})`)
           return error(500, 'module-error', 'no se pudo leer la carpeta de proyectos')
         }
       },
@@ -89,6 +92,7 @@ export function createProjectsModule(options: ProjectsModuleOptions = {}): Facto
     start: async (ctx: ModuleContext<ProjectsConfig>) => {
       try {
         holder.ready = await resolve(ctx.config, home)
+        holder.warn = (message) => ctx.log.warn(message)
       } catch (failure) {
         // The kernel keeps a failed start's reason but does not log it (as `inbox` notes): said here.
         const reason = failure instanceof Error ? failure.message : String(failure)

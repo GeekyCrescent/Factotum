@@ -50,7 +50,8 @@ test('phaseOf: the contract table plus the pilot rule (criterion 21)', () => {
   assert.equal(phaseOf({ done: 0, total: 39 }, true), 'cerrado')
   assert.equal(phaseOf({ done: 39, total: 39 }, true), 'cerrado')
   assert.equal(phaseOf({ done: 30, total: 39 }, true), 'cerrado · 9 sueltas')
-  assert.equal(phaseOf({ done: 0, total: 0 }, false), 'listo · 0/0')
+  assert.equal(phaseOf({ done: 0, total: 0 }, false), 'en escritura')
+  assert.equal(phaseOf({ done: 0, total: 0 }, true), 'cerrado')
 })
 
 async function vault() {
@@ -108,4 +109,11 @@ test('readSpecPhase: a tasks.md that links out of the vault, or is over 1 MiB, h
   await mkdir(join(project, 'specs', 'big'), { recursive: true })
   await writeFile(join(project, 'specs', 'big', 'tasks.md'), '- [ ] x\n'.repeat(200_000))
   assert.equal(await readSpecPhase(paths, 'specs/big'), null)
+})
+
+test('specTarget and isSpecWriting stay fast on pathological lines', () => {
+  const started = performance.now()
+  specTarget(`[[specs/${'/'.repeat(40_000)}]] ${'[['.repeat(40_000)}`)
+  isSpecWriting(`Z1. ${'summary.md '.repeat(40_000)}`)
+  assert.ok(performance.now() - started < 300)
 })

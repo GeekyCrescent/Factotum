@@ -11,6 +11,8 @@ export const COPY = {
   loadError: 'No se pudieron leer los proyectos',
   retry: 'Reintentar',
   empty: 'No hay proyectos activos en el vault.',
+  emptyFilter: 'Ningún proyecto en esta área.',
+  done: 'Hecho',
   notFoundTitle: 'Ese proyecto no está en el vault',
   notFoundBody: 'Puede que lo hayan archivado o renombrado.',
   now: 'Ahora',

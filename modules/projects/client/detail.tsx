@@ -1,7 +1,7 @@
 /** One project's timeline (criterion 29), or why there is none to show. */
 
 import type { ComponentChildren } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Project } from '../types.ts'
 import type { ViewProps } from './contract.ts'
 import { AREA_LABEL, COPY } from './copy.ts'
@@ -13,7 +13,7 @@ import { useProjects } from './use-projects.ts'
 
 function Notice({ title, children }: { readonly title: string; readonly children: ComponentChildren }) {
   return (
-    <div class="p-notice" role="note">
+    <div class="p-notice">
       <div class="p-notice-title">{title}</div>
       {children}
     </div>
@@ -24,10 +24,15 @@ function Body({ project, vault }: { readonly project: Project; readonly vault: s
   const [frontId, setFrontId] = useState<string | undefined>(undefined)
   const today = todayIso(new Date())
   const front = frontById(project, frontId)
+  const title = useRef<HTMLHeadingElement>(null)
+  // The row that was tapped is gone: the focus goes to what replaced it, not to the page.
+  useEffect(() => title.current?.focus(), [])
   return (
     <>
       <header class="p-head">
-        <h1 class="p-title">{project.name}</h1>
+        <h1 class="p-title" tabIndex={-1} ref={title}>
+          {project.name}
+        </h1>
         <div class="p-sub">
           <span class="p-area">{AREA_LABEL[project.area]}</span>
           <span class="mono"> · {touchedLabel(project, today)}</span>

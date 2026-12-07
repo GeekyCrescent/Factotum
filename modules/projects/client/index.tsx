@@ -12,10 +12,20 @@ import type { ViewProps } from './contract.ts'
 import { Detail } from './detail.tsx'
 import { List } from './list.tsx'
 
-const SLUG = /^[a-z0-9][a-z0-9._-]*$/i
+/** A project folder's name: anything but a path separator or a leading dot. */
+const SLUG = /^[^/.][^/]*$/
+
+function decoded(rest: string): string {
+  try {
+    return decodeURIComponent(rest)
+  } catch {
+    return rest
+  }
+}
 
 function ProjectsView(view: ViewProps) {
-  const { rest, navigate } = view
+  const { navigate } = view
+  const rest = decoded(view.rest)
   const known = rest === '' || SLUG.test(rest)
 
   useEffect(() => {

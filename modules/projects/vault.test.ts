@@ -110,9 +110,35 @@ test('an unreadable projects folder throws: the route turns it into a 500', asyn
 test('an exception while interpreting one hub shows it with its problem and keeps the rest', async () => {
   const { paths } = await vault({ a: fm({ ...ACTIVE, title: 'A' }), b: fm(ACTIVE) })
   const { interpret } = await import('./vault.ts')
-  const projects = await readProjects(paths, async (slug, text, p) => {
+  const warned: string[] = []
+  const projects = await readProjects({ ...paths, warn: (m) => void warned.push(m) }, async (slug, text, p) => {
     if (slug === 'a') throw new Error('boom')
     return await interpret(slug, text, p)
   })
   assert.deepEqual(projects.map((p) => [p.slug, p.name, p.problem]), [['a', 'A', 'no se pudo interpretar'], ['b', 'b', null]])
+  assert.deepEqual(warned, ['a: could not be interpreted (boom)'])
+})
+
+test('a domain named like an Object property is still personal', async () => {
+  const { paths } = await vault({ c: fm({ ...ACTIVE, domain: 'constructor' }), t: fm({ ...ACTIVE, domain: 'toString' }) })
+  assert.deepEqual((await readProjects(paths)).map((p) => p.area), ['personal', 'personal'])
+})
+
+test('a folder that is a link to a file, or a link loop, is not a project', async () => {
+  const { root, dir, paths } = await vault({ ok: fm(ACTIVE) })
+  await writeFile(join(root, 'file.md'), 'x')
+  await symlink(join(root, 'file.md'), join(dir, 'filelink'))
+  await symlink(join(dir, 'loop'), join(dir, 'loop'))
+  assert.deepEqual((await readProjects(paths)).map((p) => p.slug), ['ok'])
+})
+
+test('only the timeline\'s spec links are read', async () => {
+  const text = `${fm(ACTIVE)}Ver [[specs/fuera/requirements]].\n\n## Línea del tiempo\n- [ ] [[specs/dentro/requirements|D]]\n`
+  const { dir, paths } = await vault({ k: text })
+  for (const s of ['fuera', 'dentro']) {
+    await mkdir(join(dir, 'k', 'specs', s), { recursive: true })
+    await writeFile(join(dir, 'k', 'specs', s, 'requirements.md'), '# r')
+  }
+  const [k] = await readProjects(paths)
+  assert.equal(k?.fronts[0]?.now?.spec, 'en escritura')
 })

@@ -42,4 +42,17 @@ test('slugOf folds accents and falls back to general', () => {
 
 test('uniqueSlugs numbers repeats', () => {
   assert.deepEqual(uniqueSlugs(['Varios', 'varios', 'Otro']), ['varios', 'varios-2', 'otro'])
+  assert.deepEqual(uniqueSlugs(['Ventas', 'Ventas', 'Ventas 2']), ['ventas', 'ventas-2', 'ventas-2-2'])
+})
+
+test('an unquoted YAML value loses its comment, a quoted one keeps its #', () => {
+  const { frontmatter } = splitFrontmatter('---\nstatus: active # nota\ntitle: "A #1"\n---\n')
+  assert.equal(frontmatter['status'], 'active')
+  assert.equal(frontmatter['title'], 'A #1')
+})
+
+test('clean stays fast on an unclosed [[ flood', () => {
+  const started = performance.now()
+  clean('[['.repeat(40_000))
+  assert.ok(performance.now() - started < 200)
 })

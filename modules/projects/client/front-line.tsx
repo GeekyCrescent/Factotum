@@ -24,6 +24,7 @@ function DoneItems({ items, today }: { readonly items: readonly Done[]; readonly
           <span class="p-mark" aria-hidden="true">
             ✓
           </span>
+          <span class="p-sr-only">{COPY.done}: </span>
           <span class="p-tl-date mono">{d.date === null ? '' : shortDate(d.date, today)}</span>
           <span>
             {d.text}

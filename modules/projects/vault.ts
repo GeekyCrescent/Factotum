@@ -14,18 +14,25 @@ import { parseEstado } from './estado.ts'
 import { CASE_INSENSITIVE, inside } from './paths.ts'
 import { readSpecPhase, specTarget, type SpecPaths } from './spec-phase.ts'
 import { splitFrontmatter } from './text.ts'
-import { parseTimeline } from './timeline.ts'
+import { parseTimeline, sectionLines } from './timeline.ts'
 import type { Area, Project } from './types.ts'
 
 export const HUB_MAX_BYTES = 1024 * 1024
 const HEAD_BYTES = 64 * 1024
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
-const AREAS: Readonly<Record<string, Area>> = { 'day-job': 'trabajo', university: 'uni' }
+const AREAS: ReadonlyMap<string, Area> = new Map([
+  ['day-job', 'trabajo'],
+  ['university', 'uni'],
+])
+/** `realpath` codes that mean «there is no hub here», not «a hub we could not read». */
+const NO_HUB = new Set(['ENOENT', 'ENOTDIR', 'ELOOP'])
 
 export interface VaultPaths {
   readonly vaultReal: string
   readonly projectsReal: string
   readonly projectsDir: string
+  /** Where an unexpected failure on one hub is said, with its slug; silent without it. */
+  readonly warn?: (message: string) => void
 }
 
 /** What turns one hub's text into a project; a seam for the test of criterion 4's last rule. */
@@ -40,7 +47,7 @@ function base(slug: string, file: string, fields: Readonly<Record<string, string
   return {
     slug,
     name: title.split(' — ')[0]?.trim() || slug,
-    area: (domain !== null && AREAS[domain]) || 'personal',
+    area: (domain !== null && AREAS.get(domain)) || 'personal',
     domain,
     statusDate: ISO_DAY.test(fields['estado'] ?? '') ? (fields['estado'] ?? null) : null,
     retomo: null,
@@ -54,9 +61,10 @@ function base(slug: string, file: string, fields: Readonly<Record<string, string
 
 const isActiveProject = (fields: Readonly<Record<string, string>>): boolean => fields['type'] === 'project' && fields['status'] === 'active'
 
-/** Every spec step's phase, read up front so the parser stays pure. */
+/** Every spec step's phase, read up front so the parser stays pure; only links of the timeline. */
 async function phases(markdown: string, paths: SpecPaths): Promise<ReadonlyMap<string, string | null>> {
-  const targets = [...new Set(markdown.split('\n').map(specTarget).filter((t): t is string => t !== null))]
+  const lines = sectionLines(markdown) ?? []
+  const targets = [...new Set(lines.map(specTarget).filter((t): t is string => t !== null))]
   const read = await Promise.all(targets.map(async (t) => [t, await readSpecPhase(paths, t)] as const))
   return new Map(read)
 }
@@ -101,7 +109,7 @@ async function readOne(slug: string, paths: VaultPaths, run: Interpret): Promise
   try {
     hub = await realpath(join(paths.projectsReal, slug, `${slug}.md`))
   } catch (error) {
-    if (codeOf(error) === 'ENOENT') return null
+    if (NO_HUB.has(codeOf(error))) return null
     return unread(`no se pudo leer (${codeOf(error)})`)
   }
   if (!inside(paths.vaultReal, hub, CASE_INSENSITIVE)) return null
@@ -113,7 +121,8 @@ async function readOne(slug: string, paths: VaultPaths, run: Interpret): Promise
     const projectReal = join(paths.projectsReal, slug)
     try {
       return await run(slug, text, { vaultReal: paths.vaultReal, projectReal, projectsDir: paths.projectsDir, file })
-    } catch {
+    } catch (failure) {
+      paths.warn?.(`${slug}: could not be interpreted (${failure instanceof Error ? failure.message : String(failure)})`)
       const { frontmatter } = splitFrontmatter(text)
       return { ...base(slug, file, frontmatter), problem: 'no se pudo interpretar' }
     }
