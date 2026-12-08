@@ -11,6 +11,11 @@ import { STAGE_IDS, type RunKind, type StageId } from './types.ts'
 export const NAME_MAX_CHARS = 80
 export const COMMENT_MAX_CHARS = 4_000
 export const NOTE_MAX_CHARS = 200_000
+/**
+ * What the owner writes when asking for changes (a «redo» comment, a change request). As roomy as a
+ * note: the owner pastes long feedback here. The kernel's 1 MiB body cap is the real ceiling.
+ */
+export const FEEDBACK_MAX_CHARS = NOTE_MAX_CHARS
 export const SUMMARY_MAX_CHARS = 600
 export const INPUTS_MAX = 60
 export const UPLOAD_MAX_BYTES = 50 * 1024 * 1024
@@ -124,11 +129,11 @@ const decisionSchema = z.strictObject({
   step: z.union([z.enum(STAGE_IDS), z.strictObject({ changeId })], { error: 'step is a stage, or { changeId }' }),
   action: z.enum(['approve', 'choose', 'redo'], { error: 'action is approve, choose or redo' }),
   optionId: z.string().min(1).max(64).optional(),
-  comment: text(COMMENT_MAX_CHARS).optional(),
+  comment: text(FEEDBACK_MAX_CHARS).optional(),
 })
 
 const noteSchema = z.strictObject({ text: text(NOTE_MAX_CHARS) })
-const changeSchema = z.strictObject({ text: text(COMMENT_MAX_CHARS) })
+const changeSchema = z.strictObject({ text: text(FEEDBACK_MAX_CHARS) })
 
 const siteMatchSchema = z.strictObject({
   projects: z.array(z.strictObject({ id: siteId, path: z.string().min(1).max(MAX_PATH_CHARS) })).max(MAX_PROJECTS),

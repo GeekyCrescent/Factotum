@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   COMMENT_MAX_CHARS,
+  FEEDBACK_MAX_CHARS,
   NAME_MAX_CHARS,
   NOTE_MAX_CHARS,
   parseAbandon,
@@ -56,8 +57,10 @@ test('a run names its kind; a decision needs a stage and an action of the closed
     ok: true,
     value: { step: 'brief', action: 'redo', comment: 'more on QR' },
   })
-  const long = parseDecision({ step: 'brief', action: 'redo', comment: 'x'.repeat(COMMENT_MAX_CHARS + 1) })
-  assert.equal(long.ok ? null : long.field, 'comment')
+  const longFeedback = parseDecision({ step: 'brief', action: 'redo', comment: 'x'.repeat(COMMENT_MAX_CHARS + 1) })
+  assert.equal(longFeedback.ok, true)
+  const tooLong = parseDecision({ step: 'brief', action: 'redo', comment: 'x'.repeat(FEEDBACK_MAX_CHARS + 1) })
+  assert.equal(tooLong.ok ? null : tooLong.field, 'comment')
   assert.equal(parseDecision({ step: 'brief', action: 'shrug' }).ok, false)
 })
 
@@ -111,4 +114,6 @@ test('crit. 36: a run of the changes track names its change; a stage run does no
   assert.equal(parseDecision({ step: { changeId: '' }, action: 'approve' }).ok, false)
   assert.deepEqual(parseChange({ text: '  logo  ' }), { ok: true, value: { text: 'logo' } })
   assert.equal(parseChange({ text: '' }).ok, false)
+  assert.equal(parseChange({ text: 'x'.repeat(COMMENT_MAX_CHARS + 1) }).ok, true)
+  assert.equal(parseChange({ text: 'x'.repeat(FEEDBACK_MAX_CHARS + 1) }).ok, false)
 })
