@@ -17,6 +17,12 @@
   margin: 0;
 }
 
+/* A grid item is never narrower than its content: without this, a <pre> inside a
+   blockquote or a list widens the whole page on a phone instead of scrolling. */
+.s-md > * {
+  min-width: 0;
+}
+
 .s-md p,
 .s-md li {
   white-space: pre-line;
