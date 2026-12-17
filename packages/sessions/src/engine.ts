@@ -12,7 +12,7 @@
 
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
+import { DEFAULT_DRIVER, MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
 import { checkProjectSettings } from './context/project-settings.ts'
 import { createHubContext } from './context/session-context.ts'
@@ -39,7 +39,8 @@ import { createAskTable, type AnswerResult as TableAnswer } from './permissions/
 import { decide as decidePure, isWritingTool, resolveTarget } from './permissions/decide.ts'
 import { previewOf, type AskPreview } from './permissions/preview.ts'
 import { agentOf, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
-import { ASK_TIMEOUT_SECONDS, hookSettings, serializeSettings } from './permissions/settings.ts'
+import { ASK_TIMEOUT_SECONDS } from './permissions/settings.ts'
+import { driverFor } from './drivers/index.ts'
 import { PAGE_SIZE } from './history.ts'
 import { createCallers } from './callers.ts'
 import { mcpConfig, serializeMcpConfig } from './questions/config.ts'
@@ -165,6 +166,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   const locks = new SiteLocks(paths)
   const freshness = deps.freshness ?? checkFreshness
   const pull = deps.pull ?? pullIfSafe
+  // The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D1). Claude until block C hands the
+  // host's choice in through `EngineSetup`.
+  const driver = driverFor(DEFAULT_DRIVER)
   await store.ensureRoots()
 
   // What the CLI announces it can invoke (spec 2026-10-03-skills-a-mano, D2): read once here, and
@@ -372,7 +376,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const base = setup.hookUrl()
     const settings = store.settingsFile(sessionId)
     const mcp = store.mcpConfigFile(sessionId)
-    await writeFile(settings, serializeSettings(hookSettings(base)), 'utf8')
+    await writeFile(settings, driver.gateFiles({ hookUrl: base }).settings, 'utf8')
     await writeFile(mcp, serializeMcpConfig(mcpConfig(base, sessionId)), 'utf8')
     const { hub, text } = await hubContext.forFolder(site.path)
     if (resume || text === undefined) return { settings, mcp, context: undefined, hub }
@@ -484,14 +488,17 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     turnWrites.begin(sessionId, files.hub)
 
     const run = runAgent({
-      sessionId,
-      invoke,
-      input: text,
-      settingsPath: files.settings,
-      mcpConfigPath: files.mcp,
-      contextPath: files.context,
-      resume,
-      model,
+      driver,
+      session: {
+        sessionId,
+        invoke,
+        input: text,
+        settingsPath: files.settings,
+        mcpConfigPath: files.mcp,
+        contextPath: files.context,
+        resume,
+        model,
+      },
       cwd: site.path,
       onInit: announced.take,
       onEvent: async (event) => {

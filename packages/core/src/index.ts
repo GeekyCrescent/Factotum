@@ -39,6 +39,8 @@ export {
 } from './http.ts'
 export type { RasterType } from './sniff.ts'
 export { rasterTypeOf, SNIFF_BYTES } from './sniff.ts'
+export type { DriverChoice, DriverName } from './driver.ts'
+export { DEFAULT_DRIVER, DRIVER_NAMES, driverChoiceSchema, driverNameSchema } from './driver.ts'
 export type { Environment } from './env.ts'
 export { DEFAULT_ENVIRONMENT, ENVIRONMENTS, isEnvironment } from './env.ts'
 export type { ListenConfig, ModuleEntry, PeerConfig, RootConfig } from './config.ts'

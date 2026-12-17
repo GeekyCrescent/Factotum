@@ -8,6 +8,8 @@
  * the owner's own words — goes by stdin, where `ps` cannot see it.
  */
 
+import { claudeOneShotArgs } from '@factotum/sessions'
+
 export interface ClaudeArgsInput {
   readonly model: string
   readonly effort: string | undefined
@@ -16,21 +18,7 @@ export interface ClaudeArgsInput {
 }
 
 export function buildClaudeArgs(input: ClaudeArgsInput): readonly string[] {
-  return [
-    '-p',
-    '--model',
-    input.model,
-    ...(input.effort === undefined ? [] : ['--effort', input.effort]),
-    // No tools: a task that gives orders has nothing to carry them out with (guardrail 2).
-    '--tools',
-    '',
-    '--no-session-persistence',
-    '--strict-mcp-config',
-    '--setting-sources',
-    '',
-    '--output-format',
-    'json',
-    '--json-schema',
-    input.schema,
-  ]
+  // Claude's one-shot argv (`@factotum/sessions`, design D6), by stdin with a schema. No tools: a task
+  // that gives orders has nothing to carry them out with (guardrail 2).
+  return claudeOneShotArgs({ ...input, prompt: '', promptVia: 'stdin', output: { kind: 'schema', schema: input.schema } })
 }

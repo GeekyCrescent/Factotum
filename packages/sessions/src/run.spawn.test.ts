@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { claudeDriver } from './drivers/claude/index.ts'
 import { runAgent } from './run.ts'
 import type { EventInput } from './types.ts'
 
@@ -23,14 +24,17 @@ function collector(): { events: EventInput[]; onEvent: (e: EventInput) => Promis
  */
 function startWithScript(prompt: string, onEvent: (e: EventInput) => Promise<void>, onInit?: (line: unknown) => void) {
   return runAgent({
-    sessionId: 'sid-1',
-    invoke: { kind: 'none' },
-    input: prompt,
-    settingsPath: FAKE,
-    mcpConfigPath: FAKE,
-    contextPath: undefined,
-    resume: false,
-    model: undefined,
+    driver: claudeDriver,
+    session: {
+      sessionId: 'sid-1',
+      invoke: { kind: 'none' },
+      input: prompt,
+      settingsPath: FAKE,
+      mcpConfigPath: FAKE,
+      contextPath: undefined,
+      resume: false,
+      model: undefined,
+    },
     cwd: tmpdir(),
     onEvent,
     ...(onInit === undefined ? {} : { onInit }),
@@ -81,14 +85,17 @@ test('a binary that does not exist resolves instead of taking the daemon down', 
   // and the whole process dies.
   const { onEvent } = collector()
   const agent = runAgent({
-    sessionId: 'sid-1',
-    invoke: { kind: 'none' },
-    input: 'x',
-    settingsPath: '/dev/null',
-    mcpConfigPath: '/dev/null',
-    contextPath: undefined,
-    resume: false,
-    model: undefined,
+    driver: claudeDriver,
+    session: {
+      sessionId: 'sid-1',
+      invoke: { kind: 'none' },
+      input: 'x',
+      settingsPath: '/dev/null',
+      mcpConfigPath: '/dev/null',
+      contextPath: undefined,
+      resume: false,
+      model: undefined,
+    },
     cwd: tmpdir(),
     onEvent,
     bin: '/definitely/not/a/binary',
@@ -160,14 +167,17 @@ test('killing a run that already finished is not an error', async () => {
 test('killing a run that never spawned is not an error', async () => {
   const { onEvent } = collector()
   const agent = runAgent({
-    sessionId: 'sid-1',
-    invoke: { kind: 'none' },
-    input: 'x',
-    settingsPath: '/dev/null',
-    mcpConfigPath: '/dev/null',
-    contextPath: undefined,
-    resume: false,
-    model: undefined,
+    driver: claudeDriver,
+    session: {
+      sessionId: 'sid-1',
+      invoke: { kind: 'none' },
+      input: 'x',
+      settingsPath: '/dev/null',
+      mcpConfigPath: '/dev/null',
+      contextPath: undefined,
+      resume: false,
+      model: undefined,
+    },
     cwd: tmpdir(),
     onEvent,
     bin: '/definitely/not/a/binary',

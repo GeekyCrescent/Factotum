@@ -8,6 +8,8 @@
  * `--session-id` or `--resume`: this is not a session.
  */
 
+import { claudeOneShotArgs } from '../drivers/claude/oneshot.ts'
+
 export interface TitlerArgsInput {
   readonly prompt: string
   readonly model: string
@@ -15,23 +17,7 @@ export interface TitlerArgsInput {
 }
 
 export function buildTitlerArgs(input: TitlerArgsInput): readonly string[] {
-  return [
-    '-p',
-    input.prompt,
-    '--model',
-    input.model,
-    '--effort',
-    input.effort,
-    // No tools. Measured: the model then WRITES a tool call as text, and nothing runs.
-    '--tools',
-    '',
-    // Otherwise every title would leave a conversation in the owner's own history.
-    '--no-session-persistence',
-    // None of the owner's machinery: slower, and nothing a titler has any business near.
-    '--strict-mcp-config',
-    '--setting-sources',
-    '',
-    '--output-format',
-    'text',
-  ]
+  // Claude's one-shot argv (`drivers/claude/oneshot.ts`), the titler's way: the prompt in argv and the
+  // answer as plain text. No tools, no session persistence, none of the owner's machinery.
+  return claudeOneShotArgs({ ...input, promptVia: 'argv', output: { kind: 'text' } })
 }

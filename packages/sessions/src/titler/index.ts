@@ -19,9 +19,9 @@
  * titler holds no lock.
  */
 
-import { spawn } from 'node:child_process'
 import type { Logger, Timers } from '@factotum/core'
-import { CLAUDE_BIN, killGroup } from '../run.ts'
+import { CLAUDE_BIN } from '../drivers/claude/bin.ts'
+import { startOneShot, type OneShotRun, type RawOutcome } from '../drivers/oneshot-run.ts'
 import type { SessionMeta } from '../store.ts'
 import type { TitlesConfig } from '../types.ts'
 import { buildTitlerArgs } from './args.ts'
@@ -58,36 +58,20 @@ export interface Titler {
   readonly stop: () => void
 }
 
-/**
- * The only way this file kills anything. `killGroup` is `process.kill(-pid)`, which THROWS when the
- * group is already gone — and here it runs inside a timer's callback. The same guard as
- * `AgentRun.kill` (`run.ts`).
- */
-export function killQuietly(pid: number | undefined): void {
-  if (pid === undefined) return
-  try {
-    killGroup(pid)
-  } catch {
-    // Already gone between deciding to kill it and doing so: the outcome that was wanted.
-  }
-}
-
-interface InFlight {
-  readonly pid: number | undefined
-  readonly timer: Disposable
-}
+/** `killGroup` without the throw, for the mail digest and anything else that imported it from here. */
+export { killQuietly } from '../run.ts'
 
 export function createTitler(deps: TitlerDeps): Titler {
   const { config, log } = deps
   const timeoutMs = deps.timeoutMs ?? TITLER_TIMEOUT_MS
-  const inFlight = new Set<InFlight>()
+  const inFlight = new Set<OneShotRun>()
   let stopped = false
 
   /** What one run came to, decided ONCE per process. */
   async function conclude(
     sessionId: string,
     startedAt: number,
-    outcome: { timedOut: boolean; code: number | null; stdout: string; stderr: string; spawnError: Error | undefined },
+    outcome: RawOutcome,
   ): Promise<void> {
     if (stopped) return
     if (outcome.timedOut) {
@@ -116,55 +100,32 @@ export function createTitler(deps: TitlerDeps): Titler {
 
   function run(sessionId: string, text: string): void {
     const startedAt = Date.now()
-    const child = spawn(
-      deps.bin ?? CLAUDE_BIN,
-      [...buildTitlerArgs({ prompt: buildTitlePrompt(text), model: config.model, effort: config.effort })],
-      // stdin CLOSED: left open, the CLI waits three seconds for it (spec §0.7). Its own group, so
-      // the timeout kills the whole of it.
-      { cwd: deps.cwd, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
+    const args = buildTitlerArgs({ prompt: buildTitlePrompt(text), model: config.model, effort: config.effort })
+    // Through the shared runner (design D6). stdin CLOSED (`stdin: undefined`): left open, the CLI waits
+    // three seconds for it (spec §0.7). Its own group, so the timeout kills the whole of it — SIGTERM
+    // only, no grace: a stuck titler costs nothing but its process. `startOneShot` THROWS when `spawn`
+    // does, and `start` below logs it.
+    const flight = startOneShot(
+      { files: [], args: () => args, stdin: undefined },
+      {
+        bin: deps.bin ?? CLAUDE_BIN,
+        cwd: deps.cwd,
+        timers: deps.timers,
+        timeoutMs,
+        stdoutMax: STDOUT_MAX,
+        stderr: { keep: 'head', max: STDERR_MAX * 2 },
+      },
     )
-
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    let spawnError: Error | undefined
-    let settled = false
-
-    const flight: InFlight = {
-      pid: child.pid,
-      timer: deps.timers.setTimeout(() => {
-        timedOut = true
-        killQuietly(child.pid)
-      }, timeoutMs),
-    }
     inFlight.add(flight)
-
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (stdout.length < STDOUT_MAX) stdout += chunk.toString('utf8')
-    })
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderr.length < STDERR_MAX * 2) stderr += chunk.toString('utf8')
-    })
-
-    // ONE DECISION PER PROCESS. A binary that is not there emits `error` AND `close` (measured,
-    // spec §0.5); deciding on both would warn twice and drop the flight twice.
-    const settle = (code: number | null): void => {
-      if (settled) return
-      settled = true
-      flight.timer[Symbol.dispose]()
-      inFlight.delete(flight)
-      void conclude(sessionId, startedAt, { timedOut, code, stdout, stderr, spawnError }).catch((error: unknown) =>
+    // ONE DECISION PER PROCESS: the runner settles once, whether `error`, `close` or both arrive.
+    void flight.done
+      .then(async (outcome) => {
+        inFlight.delete(flight)
+        await conclude(sessionId, startedAt, outcome)
+      })
+      .catch((error: unknown) =>
         log.warn(`titler could not finish session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`),
       )
-    }
-
-    // Registered with the rest, before any event can fire: an `error` with no listener on a
-    // ChildProcess is an unhandled 'error' event, which ends the process (`run.ts`).
-    child.on('error', (error: Error) => {
-      spawnError = error
-      if (child.pid === undefined) settle(null)
-    })
-    child.on('close', (code: number | null) => settle(code))
   }
 
   return {
@@ -182,10 +143,7 @@ export function createTitler(deps: TitlerDeps): Titler {
     stop: () => {
       try {
         stopped = true
-        for (const flight of inFlight) {
-          flight.timer[Symbol.dispose]()
-          killQuietly(flight.pid)
-        }
+        for (const flight of inFlight) flight.kill()
         inFlight.clear()
       } catch (error) {
         log.warn(`titler did not stop cleanly: ${error instanceof Error ? error.message : String(error)}`)
