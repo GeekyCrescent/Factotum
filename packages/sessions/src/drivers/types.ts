@@ -6,9 +6,9 @@
  * lives behind this interface; the engine, the runner and the packages ask it.
  *
  * MEMBERS ARRIVE WITH THEIR CONSUMER. Design D1 lists the whole interface; this file holds the part
- * something calls today. `normalize` (E2), `probe` (G3), the ask window (`hookWindowSeconds`,
- * `askMarginSeconds`, E5b) and `handoff` (G2) are added by the block that first reads them, so no
- * member exists that nothing exercises.
+ * something calls today. `normalize` (the engine calls `normalizeCodex` for the host's driver), `probe`
+ * (G3) and `handoff` (G2) are added by the block that first reads them, so no member exists that nothing
+ * exercises.
  */
 
 import type { DriverName } from '@factotum/core'
@@ -30,7 +30,14 @@ export interface SessionArgsInput extends BuildArgsInput {
   readonly threadId: string | undefined
   /** The effort, already resolved for the driver; `undefined` for the owner's default. */
   readonly effort: string | undefined
+  /** What `preflight` said the turn must carry to be gated (Codex: the hooks and their trust, `-c`). */
+  readonly gate: readonly string[]
 }
+
+export type PreflightResult =
+  /** `gate`: flags for `SessionArgsInput.gate`; Claude has none (its gate is a file). */
+  | { readonly ok: true; readonly gate?: readonly string[] }
+  | { readonly ok: false; readonly reason: string }
 
 /** One turn's process: argv, extra environment over `process.env`, and stdin when there is one. */
 export interface SessionLaunch {
@@ -112,6 +119,10 @@ export interface Driver {
    * Codex RELEASES it at once and gets the answer as a new turn (it re-runs the model while it waits, A7).
    */
   readonly asks: 'hold' | 'release'
+  /** The ask window `W`, in seconds: the CLI's hook timeout (D5, table). Claude and Codex: 3600. */
+  readonly hookWindowSeconds: number
+  /** How long before `W` the daemon gives up on the owner, so it answers first (Claude 30, Codex 60). */
+  readonly askMarginSeconds: number
   /** Argv, environment and stdin of one turn. Pure. */
   session(input: SessionArgsInput): SessionLaunch
   /** `threadUsage`: what the thread had used before this turn (Codex reports running totals, A7b). */
@@ -122,7 +133,7 @@ export interface Driver {
    * Before a launch or a reply, what the gate needs and argv does not show (D4). Claude: ok. Codex: its
    * hooks must be trusted, or they would be skipped in silence and the session run with no gate (A6).
    */
-  preflight(input: PreflightInput): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }>
+  preflight(input: PreflightInput): Promise<PreflightResult>
   /** A failed turn in the owner's words, when the driver recognises it (§11); `undefined` otherwise. */
   describeExit(exit: AgentExit): string | undefined
 }

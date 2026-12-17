@@ -517,6 +517,9 @@ function routeTable(holder: EngineHolder, home: string): RouteTable {
               target: found.target,
               preview: found.preview,
               deadlineAt: found.deadlineAt,
+              // A Codex patch (spec 2026-12-15, D5): the other paths, and what happens to `target`.
+              ...(found.also === undefined ? {} : { also: found.also }),
+              ...(found.op === undefined ? {} : { op: found.op }),
             },
           }
         case 'settled':
@@ -825,6 +828,7 @@ export function sessionsModule(
         notify: ctx.notify,
         titles: ctx.config.titles,
         allowOutside: ctx.config.allowOutside,
+        ...(ctx.config.denyCommands === undefined ? {} : { denyCommands: ctx.config.denyCommands }),
         driver: ctx.driver ?? DEFAULT_DRIVER,
         models: ctx.config.models,
         uploadMaxBytes: UPLOAD_MAX_BYTES,

@@ -22,6 +22,7 @@ const SESSION: SessionArgsInput = {
   contextText: undefined,
   threadId: undefined,
   effort: undefined,
+  gate: [],
 }
 
 test('driverFor: claude is the Claude driver, codex the Codex one (block D)', () => {
@@ -94,4 +95,19 @@ test('a one-shot with a system file and no effort (jobs): the file before the ou
   const file = args.indexOf('--append-system-prompt-file')
   assert.equal(args[file + 1], '/state/prompts/master.txt')
   assert.ok(file < args.indexOf('--output-format'))
+})
+
+test('the ask window with Claude is today’s, number for number: 3600 s, and the daemon waits 3570 s (E5b)', async () => {
+  const { ASK_TIMEOUT_SECONDS, HOOK_TIMEOUT_SECONDS } = await import('../../permissions/settings.ts')
+  assert.equal(claudeDriver.hookWindowSeconds, 3600)
+  assert.equal(claudeDriver.hookWindowSeconds, HOOK_TIMEOUT_SECONDS)
+  assert.equal(claudeDriver.hookWindowSeconds - claudeDriver.askMarginSeconds, ASK_TIMEOUT_SECONDS)
+  assert.equal(ASK_TIMEOUT_SECONDS, 3570)
+  assert.equal(claudeDriver.asks, 'hold')
+})
+
+test('Codex’s window: the same W, a 60 s margin, and its bridge between the two (D5, table)', () => {
+  assert.equal(codexDriver.hookWindowSeconds, 3600)
+  assert.equal(codexDriver.hookWindowSeconds - codexDriver.askMarginSeconds, 3540)
+  assert.equal(codexDriver.asks, 'release')
 })

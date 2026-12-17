@@ -219,6 +219,11 @@ export interface EngineSetup {
   /** `allowOutside` from the config: writes outside the boundary go through unasked. Absent is false. */
   readonly allowOutside?: boolean
   /**
+   * The owner's `deny` rules for commands, from the config (spec 2026-12-15, D5b). Applied by the gate with
+   * CODEX only (Claude applies `~/.claude`'s itself). Absent: the four of `DEFAULT_DENY_COMMANDS`; `[]`: none.
+   */
+  readonly denyCommands?: readonly string[]
+  /**
    * The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
    * REQUIRED on both sides: a field missing on the module's side is dropped in silence (header of the
    * module's `types.ts`), and here that would run Claude on a Codex host without a word.
@@ -571,6 +576,9 @@ export interface AskPreview {
  * One ask, as seen by someone who HOLDS ITS TOKEN — never a list. `settled` covers answered and
  * expired alike: reading cannot tell them apart and does not need to.
  */
+/** What one file of a Codex patch does (spec 2026-12-15-codex-como-motor, D5). Claude's calls have none. */
+export type PatchOp = 'add' | 'update' | 'delete' | 'move'
+
 export type InspectResult =
   | {
       readonly kind: 'pending'
@@ -579,6 +587,10 @@ export type InspectResult =
       readonly target: string
       readonly preview: AskPreview | null
       readonly deadlineAt: string
+      /** The other paths of the same patch (Codex): the owner approves it whole. Absent: just `target`. */
+      readonly also?: readonly string[]
+      /** What happens to `target`; `delete` has no preview. Absent: a write, as before. */
+      readonly op?: PatchOp
     }
   | { readonly kind: 'settled' }
   | { readonly kind: 'unknown' }

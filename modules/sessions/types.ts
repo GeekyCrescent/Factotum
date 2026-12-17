@@ -204,6 +204,8 @@ export interface EngineSetup {
   readonly titles: TitlesConfig
   /** `allowOutside` from the config: writes outside the boundary go through unasked. */
   readonly allowOutside?: boolean
+  /** The owner's `deny` rules, applied with Codex (D5b); absent = the four defaults, `[]` = none. */
+  readonly denyCommands?: readonly string[]
   /**
    * The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
    * REQUIRED on both sides: a field missing on the module's side is dropped in silence (header of the
@@ -564,6 +566,10 @@ export type InspectResult =
       readonly target: string
       readonly preview: AskPreview | null
       readonly deadlineAt: string
+      /** The other paths of the same patch (Codex): the owner approves it whole. */
+      readonly also?: readonly string[]
+      /** What happens to `target`; `delete` has no preview. */
+      readonly op?: 'add' | 'update' | 'delete' | 'move'
     }
   | { readonly kind: 'settled' }
   | { readonly kind: 'unknown' }

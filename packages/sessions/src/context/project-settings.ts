@@ -144,7 +144,7 @@ export const CODEX_PROJECT_FILES: readonly string[] = [
 /** The verdict on what was found, `<folder>/<entry>` each. Pure. */
 export function judgeCodexProjectFiles(found: readonly string[]): ProjectSettingsVerdict {
   if (found.length === 0) return OK
-  return refused(`has Codex configuration of its own (${found.map(shownPath).join(', ')}), which Codex loads`)
+  return refused(`has Codex configuration of its own (${found.map(shownPath).join(', ')})`)
 }
 
 /**

@@ -14,6 +14,7 @@ const FIRST: SessionArgsInput = {
   resume: false,
   model: 'gpt-6.1-sol',
   effort: undefined,
+  gate: [],
   threadId: undefined,
   hookUrl: 'http://127.0.0.1:7877/',
 }

@@ -708,6 +708,14 @@
   overflow-wrap: anywhere;
 }
 
+.s-also {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+
 .s-preview-wrap {
   display: grid;
   gap: var(--space-1h);

@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { DriverChoice, Timers } from '@factotum/core'
-import { codexDriver, NO_GATE_YET } from './drivers/codex/index.ts'
+import { codexDriver, createCodexDriver, NOT_INSTALLED } from './drivers/codex/index.ts'
 import type { Driver } from './drivers/types.ts'
 import { createEngine } from './engine.ts'
+import { SiteLocks } from './locks.ts'
 import { sessionPaths } from './paths.ts'
 import { SessionStore } from './store.ts'
 import { memoryRegistry } from './test-registry.ts'
@@ -37,7 +38,7 @@ const timers: Timers = {
 
 const CATALOG: readonly CatalogEntry[] = [{ id: 'free', label: 'Free prompt', invoke: { kind: 'none' } }]
 const CODEX: DriverChoice = { name: 'codex', models: { sonnet: 'gpt-6.1-sol' } }
-const OPEN_GATE: Driver = { ...codexDriver, preflight: async () => ({ ok: true }) as const }
+const OPEN_GATE: Driver = { ...codexDriver, preflight: async () => ({ ok: true, gate: ['-c', 'hooks.test=1'] }) as const }
 
 interface Options {
   readonly driver?: Driver
@@ -71,6 +72,7 @@ async function world(options: Options = {}) {
     bin: options.bin ?? FAKE_CODEX,
     ...(options.driver === undefined ? {} : { driver: options.driver }),
   })
+  stateDirOf.set(engine, stateDir)
   return { engine, site, stateDir, infos, store: new SessionStore(sessionPaths(stateDir), () => new Date()) }
 }
 
@@ -79,15 +81,25 @@ function idOf(result: LaunchResult): string {
   return result.outcome === 'started' ? result.sessionId : ''
 }
 
+/**
+ * The turn OVER, not just its log: the state is written before `finalize` has finished its own meta writes,
+ * and a test that writes the meta through a second store must wait for the lock to come back first.
+ */
 async function settled(engine: SessionEngine, id: string): Promise<EventPage> {
   const deadline = Date.now() + 15_000
   for (;;) {
     const page = (await engine.read(id, 0)) as EventPage
-    if (page.state !== 'running') return page
+    const meta = await new SessionStore(sessionPaths(stateDirOf.get(engine)!), () => new Date()).readMeta(id)
+    if (page.state !== 'running' && meta?.state !== 'running' && meta?.agentPid === undefined) {
+      const locks = new SiteLocks(sessionPaths(stateDirOf.get(engine)!))
+      if ((await locks.heldBy('work')) === undefined) return page
+    }
     if (Date.now() > deadline) throw new Error('never settled')
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
+
+const stateDirOf = new WeakMap<SessionEngine, string>()
 
 async function calls(site: string): Promise<{ argv: string[]; stdin: string; env: Record<string, string> }[]> {
   return (await readFile(join(site, '.fake-codex.calls'), 'utf8'))
@@ -96,10 +108,11 @@ async function calls(site: string): Promise<{ argv: string[]; stdin: string; env
     .map((l) => JSON.parse(l) as { argv: string[]; stdin: string; env: Record<string, string> })
 }
 
-test('without the gate, a Codex launch is refused with the reason, and nothing is spawned (guardrail 4)', async () => {
-  const { engine, site } = await world()
+test('a preflight that fails refuses the launch with its reason, and nothing is spawned (guardrail 4)', async () => {
+  const noCodex = createCodexDriver({ bin: '/nonexistent/codex', node: process.execPath, bridge: '/nonexistent/bridge.js' })
+  const { engine, site } = await world({ driver: noCodex })
   const result = await engine.launch({ siteId: 'work', entryId: 'free', text: 'hola', force: false })
-  assert.deepEqual(result, { outcome: 'rejected', reason: NO_GATE_YET })
+  assert.deepEqual(result, { outcome: 'rejected', reason: NOT_INSTALLED })
   await assert.rejects(readFile(join(site, '.fake-codex.calls'), 'utf8'))
   await engine.stop()
 })
@@ -198,6 +211,16 @@ test('a project with its own .codex/config.toml is refused on Codex, naming it, 
   const result = await engine.launch({ siteId: 'work', entryId: 'free', text: 'x', force: false })
   assert.equal(result.outcome, 'rejected')
   assert.match(result.outcome === 'rejected' ? result.reason : '', /\.codex\/config\.toml/)
+  await assert.rejects(readFile(join(site, '.fake-codex.calls'), 'utf8'))
+  await engine.stop()
+})
+
+test('a Codex preflight that says ok but hands NO gate flags is refused all the same (review of block E)', async () => {
+  const bare: Driver = { ...codexDriver, preflight: async () => ({ ok: true }) as const }
+  const { engine, site } = await world({ driver: bare })
+  const result = await engine.launch({ siteId: 'work', entryId: 'free', text: 'x', force: false })
+  assert.equal(result.outcome, 'rejected')
+  assert.match(result.outcome === 'rejected' ? result.reason : '', /without factotum’s gate/)
   await assert.rejects(readFile(join(site, '.fake-codex.calls'), 'utf8'))
   await engine.stop()
 })

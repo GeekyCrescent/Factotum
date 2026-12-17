@@ -21,7 +21,7 @@ import { memoryRegistry } from './test-registry.ts'
 import type { EventPage, McpReply, SessionEngine, SessionEvent } from './types.ts'
 
 const FAKE_CODEX = join(dirname(fileURLToPath(import.meta.url)), '..', 'test', 'fixtures', 'fake-codex.mjs')
-const OPEN_GATE: Driver = { ...codexDriver, preflight: async () => ({ ok: true }) as const }
+const OPEN_GATE: Driver = { ...codexDriver, preflight: async () => ({ ok: true, gate: ['-c', 'hooks.test=1'] }) as const }
 
 const timers: Timers = {
   setInterval: (fn, ms) => {

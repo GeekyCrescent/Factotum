@@ -38,10 +38,11 @@ import { sessionPaths } from './paths.ts'
 import { createAskTable, type AnswerResult as TableAnswer } from './permissions/asks.ts'
 import { decide as decidePure, isWritingTool, resolveTarget } from './permissions/decide.ts'
 import { previewOf, type AskPreview } from './permissions/preview.ts'
-import { agentOf, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
-import { ASK_TIMEOUT_SECONDS } from './permissions/settings.ts'
+import { agentOf, denyBody, preToolUsePayloadSchema, type PreToolUsePayload } from './permissions/payload.ts'
+import { normalizeCodex, type PatchOp } from './drivers/codex/normalize.ts'
+import { DEFAULT_DENY_COMMANDS, deniedBy, denyReason } from './drivers/deny-rules.ts'
 import { driverFor } from './drivers/index.ts'
-import type { Driver } from './drivers/types.ts'
+import type { Driver, PreflightResult } from './drivers/types.ts'
 import { checkModels, resolveModel } from './drivers/models.ts'
 import { PAGE_SIZE } from './history.ts'
 import { createCallers } from './callers.ts'
@@ -141,6 +142,15 @@ export interface EngineDeps {
   readonly pull?: (deps: PullDeps) => Promise<PullOutcome>
 }
 
+/** One call of a hook, judged (`judgeCall`), before any effect. */
+interface Judgment {
+  readonly body: PreToolUsePayload
+  readonly op: PatchOp | undefined
+  readonly task: string | undefined
+  readonly target: string | undefined
+  readonly result: { readonly decision: 'allow' | 'deny' | 'ask'; readonly reason: string; readonly quiet?: true }
+}
+
 /** The per-session files the CLI is launched with. */
 interface SessionFiles {
   readonly settings: string
@@ -191,6 +201,14 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   ])
   if (!checked.ok) throw new Error(checked.reason)
   const driver = deps.driver ?? driverFor(setup.driver)
+  /** The owner's `deny` rules, applied by the gate with Codex only (D5b): absent in the config = the four. */
+  const denyCommands = setup.denyCommands ?? DEFAULT_DENY_COMMANDS
+  /**
+   * How long an ask or a question waits for the owner (D5, table): `W − margin` of the driver, so the daemon
+   * answers before the bridge and the bridge before the CLI. Claude: 3600 − 30 = 3570 s, today's number. The
+   * dev knob (`FACTOTUM_ASK_TIMEOUT_SECONDS`, through `deps.askTimeoutMs`) can only shorten it.
+   */
+  const askTimeoutMs = Math.min(deps.askTimeoutMs ?? Infinity, (driver.hookWindowSeconds - driver.askMarginSeconds) * 1000)
   /**
    * Codex's first-turn instructions (`developer_instructions`): the hub pointers, and how a released
    * `ask_owner` works (D5c; measured: without the line the model waited by itself before closing).
@@ -198,6 +216,14 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    */
   const codexInstructions = (hub: string | undefined): string | undefined =>
     driver.asks === 'release' ? [hub, RELEASE_INSTRUCTION].filter((part) => part !== undefined).join('\n\n') : hub
+  /**
+   * A Codex turn NEVER runs without its gate (review of block E): with no sandbox the hooks are the only
+   * control, so a preflight that says ok but hands no gate flags is refused here, whatever driver said it.
+   */
+  const gated = (ready: PreflightResult): PreflightResult =>
+    ready.ok && driver.name === 'codex' && (ready.gate === undefined || ready.gate.length === 0)
+      ? { ok: false, reason: 'Codex would run without factotum’s gate, so the session does not start' }
+      : ready
   /** A model of the config (or none) in the driver's name; `undefined` stays the owner's default. */
   const resolveModelFor = (model: string | undefined): { ok: true; model: string | undefined } | { ok: false; reason: string } =>
     model === undefined ? { ok: true, model: undefined } : resolveModel(setup.driver, model)
@@ -331,7 +357,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   const asks = createAskTable({
     now: setup.now,
     timers: setup.timers,
-    timeoutMs: deps.askTimeoutMs ?? ASK_TIMEOUT_SECONDS * 1000,
+    timeoutMs: askTimeoutMs,
   })
   // Who made a call, by tool_use_id: the gate notes, `ask_owner` and `start_service` take (spec 2026-10-02, D8).
   const callers = createCallers()
@@ -345,7 +371,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     log,
     now: setup.now,
     timers: setup.timers,
-    timeoutMs: deps.askTimeoutMs ?? ASK_TIMEOUT_SECONDS * 1000,
+    timeoutMs: askTimeoutMs,
     callers,
     mode: driver.asks,
     onAnswered: (sessionId, text) => deliverAnswer(sessionId, text),
@@ -544,6 +570,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     model: string | undefined,
     /** The CLI's thread and what it had used, from `meta.json`; both `undefined` on a first turn and with Claude. */
     thread: { readonly id: string | undefined; readonly usage: TokenCount | undefined },
+    /** The flags `preflight` returned for this turn's gate (Codex: hooks and trust); Claude: none. */
+    gate: readonly string[],
   ): Live {
     /**
      * FINALIZE IS THE ONLY THING THAT WRITES A TERMINAL STATE, and this is where that
@@ -576,6 +604,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         hookUrl: files.base,
         threadId: thread.id,
         effort: undefined,
+        gate,
         resume,
         model,
       },
@@ -738,7 +767,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const resolved = resolveModelFor(input.model)
     if (!resolved.ok) return { outcome: 'rejected', reason: resolved.reason }
     // BEFORE THE LOCK: what the driver's gate needs and argv does not show (Codex: trusted hooks, A6).
-    const ready = await driver.preflight({ cwd: site.path })
+    const ready = gated(await driver.preflight({ cwd: site.path }))
     if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     const sessionId = uuidv7(setup.now().getTime())
@@ -815,7 +844,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A catalog entry can launch with no text, and an empty bubble says nothing.
       if (input.text.trim() !== '') await store.append(sessionId, { kind: 'message', role: 'user', text: input.text })
 
-      const running = spawnFor(sessionId, site, invoke, input.text, files, false, resolved.model, { id: undefined, usage: undefined })
+      const running = spawnFor(sessionId, site, invoke, input.text, files, false, resolved.model, { id: undefined, usage: undefined }, ready.gate ?? [])
       await store.patchMeta(sessionId, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(sessionId, { kind: 'state', state: 'running', reason: undefined })
 
@@ -877,7 +906,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const entry = findInvokable(catalog, meta.entryId)
     if (!entry.ok) return { outcome: 'rejected', reason: entry.reason }
 
-    const ready = await driver.preflight({ cwd: site.path })
+    const ready = gated(await driver.preflight({ cwd: site.path }))
     if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     // The lock is ASKED FOR AGAIN. Holding it across a finished session would block the
@@ -932,7 +961,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       if (!fromAnswer && driver.asks === 'release') await closeQuestions(id)
 
       // The model it launched on, not today's list: a conversation keeps answering on the model it began with.
-      const running = spawnFor(id, site, entry.invoke, text, files, true, resolved.model, { id: meta.threadId, usage: meta.threadUsage })
+      const running = spawnFor(id, site, entry.invoke, text, files, true, resolved.model, { id: meta.threadId, usage: meta.threadUsage }, ready.gate ?? [])
       await store.patchMeta(id, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(id, { kind: 'state', state: 'running', reason: undefined })
 
@@ -1004,28 +1033,71 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    * whose boundary is being checked. An id that matches no session is DENIED and never
    * resolved against some default — there is no default site, and inventing one would
    * be choosing where somebody unrecognised gets to write.
+   *
+   * WHICH PAYLOAD is the HOST's driver's, never a field of the body (spec 2026-12-15, D5): Claude sends one
+   * call; Codex's bridge sends `{ driver, sessionId, raw }`, which `normalize` turns into one call per file.
+   * Either way each call is JUDGED without effects (`judgeCall`) and the effects happen ONCE (`settle`).
    */
   async function decide(payload: unknown): Promise<HookDecision> {
     if (stopped) throw new Error(STOPPED)
+    if (driver.name === 'codex') return await decideCodex(payload)
 
     const parsed = preToolUsePayloadSchema.safeParse(payload)
     if (!parsed.success) {
       return denyBody(`factotum could not read the hook payload: ${parsed.error.issues[0]?.message ?? 'invalid'}`)
     }
-
     const body = parsed.data
-    const meta = await store.readMeta(body.session_id)
-    if (meta === undefined) {
-      return denyBody(`factotum does not recognise session ${body.session_id}`)
-    }
+    const owner = await gateOwner(body.session_id)
+    if ('deny' in owner) return owner.deny
+    return await settle(body.session_id, owner.siteId, [judgeCall(body, owner.site, undefined)])
+  }
 
+  /** The session and its LAST GOOD site, or the deny that says why there is none. */
+  async function gateOwner(sessionId: string): Promise<{ siteId: string; site: Site } | { deny: HookDecision }> {
+    const meta = await store.readMeta(sessionId)
+    if (meta === undefined) return { deny: denyBody(`factotum does not recognise session ${sessionId}`) }
     // THE LAST CHECK THAT WAS OK, never a fresh one: a live session keeps the boundary it started
     // with when its folder goes missing (criterion 23), and the gate does no I/O it can avoid.
     const site = table.lastSite(meta.siteId)
-    if (site === undefined) {
-      return denyBody(`session ${body.session_id} belongs to site "${meta.siteId}", which is no longer declared`)
-    }
+    if (site === undefined) return { deny: denyBody(`session ${sessionId} belongs to site "${meta.siteId}", which is no longer declared`) }
+    return { siteId: meta.siteId, site }
+  }
 
+  /** Codex's bridge: `{ driver: 'codex', sessionId, raw }` (D5). Anything it cannot place is denied, and said. */
+  async function decideCodex(payload: unknown): Promise<HookDecision> {
+    const body = typeof payload === 'object' && payload !== null ? (payload as { sessionId?: unknown; raw?: unknown }) : {}
+    const sessionId = body.sessionId
+    if (typeof sessionId !== 'string' || !isSessionId(sessionId)) return denyBody('factotum could not read the hook payload: no session')
+    const owner = await gateOwner(sessionId)
+    if ('deny' in owner) return owner.deny
+    const normalized = normalizeCodex(body.raw, sessionId)
+    if (!normalized.ok) {
+      const tool = typeof (body.raw as { tool_name?: unknown } | null)?.tool_name === 'string' ? String((body.raw as { tool_name: string }).tool_name) : 'tool'
+      await store.append(sessionId, gateResult(tool, false, `denied: ${normalized.reason}`, undefined, undefined))
+      return denyBody(normalized.reason)
+    }
+    const judgments: Judgment[] = []
+    for (const call of normalized.calls) {
+      const parsed = preToolUsePayloadSchema.safeParse(call.payload)
+      if (!parsed.success) return denyBody(`factotum could not read the hook payload: ${parsed.error.issues[0]?.message ?? 'invalid'}`)
+      judgments.push(judgeCall(parsed.data, owner.site, call.op))
+    }
+    return await settle(sessionId, owner.siteId, judgments)
+  }
+
+  /**
+   * ONE CALL, JUDGED, WITHOUT EFFECTS: nothing noted, logged or asked. With Codex the owner's `deny` rules
+   * come FIRST and always win — a deny, never an ask, and `allowOutside` does not skip them (D5b, crit. 11c).
+   * With Claude they are Claude's own to apply, and applying them twice would change what the log says.
+   */
+  function judgeCall(body: PreToolUsePayload, site: Site, op: PatchOp | undefined): Judgment {
+    const task = agentOf(body)
+    const target = resolveTarget(body.tool_input, body.cwd)
+    if (driver.name === 'codex' && body.tool_name === 'Bash') {
+      const command = (body.tool_input as { command?: unknown } | null)?.command
+      const rule = typeof command === 'string' ? deniedBy(command, denyCommands) : undefined
+      if (rule !== undefined) return { body, op, task, target, result: { decision: 'deny', reason: denyReason(rule) } }
+    }
     const result = decidePure({
       toolName: body.tool_name,
       toolInput: body.tool_input,
@@ -1037,35 +1109,54 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       canAsk: setup.notify.canReach(),
       allowOutside: setup.allowOutside === true,
     })
+    return { body, op, task, target, result }
+  }
 
-    // Whose call this was. Only for the log — `decidePure` never sees it, so a subagent is held to
-    // exactly the boundary the main agent is (spec 2026-10-01-subagentes-visibles, guardrail 6).
-    const task = agentOf(body)
-    const target = resolveTarget(body.tool_input, body.cwd)
+  /** A write `turnWrites` keeps for the Stop check: a document, written (a delete is not «writing documents»). */
+  const notesWrite = (j: Judgment): boolean => j.op !== 'delete' && isWritingTool(j.body.tool_name) && j.target !== undefined && isDocumentPath(j.target)
+
+  /**
+   * THE EFFECTS, ONCE, on the worst of the calls (deny > ask > allow). With one call — Claude's, always —
+   * they are exactly today's, in today's order: who called, then the write noted, then the ask or the deny's
+   * log line. With a patch of several files: ONE ask naming them all, ONE log line, and nothing noted for a
+   * patch that was not let through.
+   */
+  async function settle(sessionId: string, siteId: string, judgments: readonly Judgment[]): Promise<HookDecision> {
     // Who is about to call `ask_owner`, by tool_use_id: the MCP call does not say (requirements §0.3).
-    callers.note({ toolName: body.tool_name, toolUseId: body.tool_use_id, agentId: task, sessionId: body.session_id })
+    for (const j of judgments) callers.note({ toolName: j.body.tool_name, toolUseId: j.body.tool_use_id, agentId: j.task, sessionId })
 
-    // A write the gate let through, for the Stop check. ONLY `isWritingTool`: `resolveTarget` places a
-    // `Read` too, and a read of a document must never send a turn back (spec 2026-11-27, D5; crit. 11).
-    // Documents only: code writes never decide the check, and kept they could push a document out of the cap.
-    if (result.decision === 'allow' && isWritingTool(body.tool_name) && target !== undefined && isDocumentPath(target)) {
-      turnWrites.note(body.session_id, target)
+    const denied = judgments.filter((j) => j.result.decision === 'deny')
+    if (denied.length > 0) {
+      const reason = denied.map((j) => j.result.reason).join('; ')
+      // A `quiet` deny is a redirect, not a boundary hit: the agent is told, the log is not (spec 2026-10-02, D9).
+      if (denied.some((j) => j.result.quiet !== true)) {
+        // The reason goes into the log as well as back to the agent, so the owner finds
+        // out at the time rather than from the diff. An ALLOW writes nothing: a gate
+        // that narrates its successes is a gate nobody reads (criterion 2).
+        const first = denied[0]!
+        await store.append(sessionId, gateResult(first.body.tool_name, false, `denied: ${reason}`, first.task, first.target))
+      }
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
     }
 
-    if (result.decision === 'ask') {
-      const preview = previewOf(body.tool_name, body.tool_input)
-      return await askTheOwner(body.session_id, meta.siteId, body.tool_name, target, preview, result.reason, task)
+    const asking = judgments.filter((j) => j.result.decision === 'ask')
+    if (asking.length === 0) {
+      // A write the gate let through, for the Stop check (spec 2026-11-27, D5; crit. 11).
+      for (const j of judgments) if (notesWrite(j)) turnWrites.note(sessionId, j.target!)
+      const only = judgments.length === 1 ? judgments[0]!.result.reason : 'every file of the patch is where it belongs'
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: only } }
     }
 
-    // A `quiet` deny is a redirect, not a boundary hit: the agent is told, the log is not (spec 2026-10-02, D9).
-    if (result.decision === 'deny' && result.quiet !== true) {
-      // The reason goes into the log as well as back to the agent, so the owner finds
-      // out at the time rather than from the diff. An ALLOW writes nothing: a gate
-      // that narrates its successes is a gate nobody reads (criterion 2).
-      await store.append(body.session_id, gateResult(body.tool_name, false, `denied: ${result.reason}`, task, target))
-    }
-
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: result.decision, permissionDecisionReason: result.reason } }
+    // ONE ask for the whole call. Its target: the first path that asks and is not a delete (a delete has
+    // nothing to preview); `also`: every other path of the patch, asking or not, so the owner sees it whole.
+    const lead = asking.find((j) => j.op !== 'delete') ?? asking[0]!
+    const also = judgments.filter((j) => j !== lead && j.target !== undefined).map((j) => j.target!)
+    const preview = lead.op === 'delete' ? null : previewOf(lead.body.tool_name, lead.body.tool_input)
+    const reason = asking.map((j) => j.result.reason).join('; ')
+    const decision = await askTheOwner(sessionId, siteId, lead.body.tool_name, lead.target, preview, reason, lead.task, also, lead.op)
+    // An ask the owner approved is a write like any other (spec 2026-11-27, D5; crit. 11) — every file of it.
+    if (decision.hookSpecificOutput.permissionDecision === 'allow') for (const j of judgments) if (notesWrite(j)) turnWrites.note(sessionId, j.target!)
+    return decision
   }
 
   /**
@@ -1090,15 +1181,21 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     preview: AskPreview | null,
     boundaryReason: string,
     task: string | undefined,
+    /** The patch's other paths (Codex, D5): listed on the screen, counted in the notice. */
+    also: readonly string[],
+    /** The lead path's operation; `delete` is said as such, with no preview. */
+    op: PatchOp | undefined,
   ): Promise<HookDecision> {
-    const { id, outcome, deadlineAt } = asks.open({ sessionId, toolName, target: target ?? '', preview })
+    const { id, outcome, deadlineAt } = asks.open({ sessionId, toolName, target: target ?? '', preview, also, op })
     const file = target === undefined ? 'a file' : basename(target)
+    const action = op === 'delete' ? 'delete' : toolName
+    const more = also.length === 0 ? '' : ` +${also.length}`
 
     const notice: NotificationMessage = {
       title: 'approval',
       // The FILE NAME, never the path: this leaves the tailnet (spec §5). The full path is on the
       // screen, which does not.
-      body: `${siteId} · ${toolName} · ${file}`,
+      body: `${siteId} · ${action} · ${file}${more}`,
       // The SESSION, not the token: a tag reaches OS surfaces nothing here controls.
       tag: `ask:${sessionId}`,
       // The token in the URL is what makes answering possible without notification buttons: the
@@ -1107,7 +1204,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       path: `/m/sessions/${sessionId}?ask=${id}`,
       // What the client's drawer shows without parsing `body`. The file NAME again, never the
       // path, and never the preview: all of this leaves the tailnet.
-      data: { askId: id, sessionId, siteId, toolName, file },
+      data: { askId: id, sessionId, siteId, toolName: action, file },
       // Pending until then: the client counts it and can answer it without the notification.
       until: deadlineAt,
     }
@@ -1133,8 +1230,6 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     })()
 
     await store.append(sessionId, gateResult(toolName, ok, summary, task, target))
-    // An ask the owner approved is a write like any other (spec 2026-11-27, D5; crit. 11).
-    if (decision === 'allow' && isWritingTool(toolName) && target !== undefined && isDocumentPath(target)) turnWrites.note(sessionId, target)
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } }
   }
 
@@ -1147,7 +1242,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    * throws, and every doubt is `{}`: a check that failed must not hold a turn (crit. 16).
    */
   async function stopCheck(payload: unknown): Promise<StopHookReply> {
-    const parsed = parseStopPayload(payload)
+    // Codex's bridge sends `{ driver, sessionId, raw }` (D5): the session is factotum's, the flag is Codex's
+    // (A4: the second Stop of a turn says `stop_hook_active: true`). Chosen by the HOST's driver.
+    const parsed = parseStopPayload(driver.name === 'codex' ? fromCodexStop(payload) : payload)
     if (parsed === undefined || stopped) return {}
     try {
       const snapshot = turnWrites.snapshot(parsed.sessionId)
@@ -1171,6 +1268,14 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       log.warn(`the Stop check of session ${parsed.sessionId} failed, so the turn ends as usual: ${error instanceof Error ? error.name : 'error'}`)
       return {}
     }
+  }
+
+  /** The bridge's Stop body, in the shape `parseStopPayload` reads; anything else reads as nothing. */
+  function fromCodexStop(payload: unknown): unknown {
+    if (typeof payload !== 'object' || payload === null) return undefined
+    const { sessionId, raw } = payload as { sessionId?: unknown; raw?: unknown }
+    const active = typeof raw === 'object' && raw !== null ? (raw as { stop_hook_active?: unknown }).stop_hook_active : undefined
+    return { session_id: sessionId, stop_hook_active: active === true }
   }
 
   /**
@@ -1205,6 +1310,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       target: found.target,
       preview: found.preview,
       deadlineAt: found.deadlineAt,
+      ...(found.also.length === 0 ? {} : { also: found.also }),
+      ...(found.op === undefined ? {} : { op: found.op }),
     }
   }
 

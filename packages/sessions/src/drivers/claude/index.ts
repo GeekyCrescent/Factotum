@@ -2,6 +2,7 @@
  * The Claude driver: today's behaviour behind the interface of design D1, and nothing more.
  */
 
+import { ASK_ANSWER_MARGIN_SECONDS, HOOK_TIMEOUT_SECONDS } from '../../permissions/settings.ts'
 import type { Driver } from '../types.ts'
 import { CLAUDE_BIN } from './bin.ts'
 import { claudeGateFiles } from './gate.ts'
@@ -12,6 +13,9 @@ export const claudeDriver: Driver = Object.freeze({
   name: 'claude',
   bin: CLAUDE_BIN,
   asks: 'hold',
+  // Today's numbers, unchanged: the hook's 3600 s and the 30 s margin (`permissions/settings.ts`).
+  hookWindowSeconds: HOOK_TIMEOUT_SECONDS,
+  askMarginSeconds: ASK_ANSWER_MARGIN_SECONDS,
   session: claudeSession,
   translator: claudeTranslator,
   gateFiles: claudeGateFiles,

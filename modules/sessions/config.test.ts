@@ -41,3 +41,11 @@ test('sessions.vault passes through WHOLE, uninterpreted: a bad value must not t
   }
   assert.equal(sessionsConfigSchema.parse({}).vault, undefined)
 })
+
+test('denyCommands: absent stays absent (the four defaults), [] and a list validate, a blank rule does not (D5b)', () => {
+  assert.equal(sessionsConfigSchema.parse({}).denyCommands, undefined)
+  assert.deepEqual(sessionsConfigSchema.parse({ denyCommands: [] }).denyCommands, [])
+  assert.deepEqual(sessionsConfigSchema.parse({ denyCommands: ['git push -f'] }).denyCommands, ['git push -f'])
+  assert.equal(sessionsConfigSchema.safeParse({ denyCommands: [''] }).success, false)
+  assert.equal(sessionsConfigSchema.safeParse({ denyCommands: 'git push -f' }).success, false)
+})

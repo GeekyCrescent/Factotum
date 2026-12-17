@@ -64,6 +64,19 @@ export function fileName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
+/**
+ * What an ask is about to do, as its heading's verb (spec 2026-12-15-codex-como-motor, D5): a Codex patch
+ * that DELETES the file says so, instead of «Write» with an empty preview. Anything else: the tool's name.
+ */
+export function askVerb(toolName: string, op: string | undefined): string {
+  return op === 'delete' ? 'Delete' : toolName
+}
+
+/** «and 2 more files» under the path of an ask that is one patch of several files. */
+export function alsoLabel(count: number): string {
+  return `and ${count} more file${count === 1 ? '' : 's'}`
+}
+
 export function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }

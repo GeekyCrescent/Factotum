@@ -19,6 +19,7 @@ const SESSION: SessionArgsInput = {
   contextText: undefined,
   threadId: undefined,
   effort: undefined,
+  gate: [],
 }
 
 const quiet = async (): Promise<void> => {}

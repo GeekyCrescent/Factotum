@@ -679,6 +679,19 @@ test('a pending ask reads as EXACTLY five fields, a null preview included, and i
   assert.deepEqual(response.headers, NO_STORE)
 })
 
+test('a Codex patch ask adds `also` and `op` to the body, and only when present (spec 2026-12-15, D5)', async () => {
+  const pending = { kind: 'pending' as const, sessionId: 's1', toolName: 'Write', target: '/etc/new.md', preview: null, deadlineAt: '2026-12-17T11:00:00.000Z' }
+  const { table } = await started(fakeEngine({ inspect: async () => ({ ...pending, also: ['/etc/gone', '/w/in.md'], op: 'add' }) }))
+  const body = JSON.parse(JSON.stringify((await call(table, readRoute, reading('tok'))).body)) as Record<string, unknown>
+  assert.deepEqual(body['also'], ['/etc/gone', '/w/in.md'])
+  assert.equal(body['op'], 'add')
+  // A delete as the lead: said, with no preview.
+  const del = await started(fakeEngine({ inspect: async () => ({ ...pending, op: 'delete' }) }))
+  const delBody = JSON.parse(JSON.stringify((await call(del.table, readRoute, reading('tok'))).body)) as Record<string, unknown>
+  assert.equal(delBody['op'], 'delete')
+  assert.equal('also' in delBody, false)
+})
+
 test('a settled ask is 409 conflict, and an unknown token 404 — both uncached', async () => {
   const settled = await started(fakeEngine({ inspect: async () => ({ kind: 'settled' }) }))
   const unknown = await started(fakeEngine({ inspect: async () => ({ kind: 'unknown' }) }))
