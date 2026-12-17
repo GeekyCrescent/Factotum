@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import type { AgentExit } from '../../run.ts'
 import type { Driver, PreflightResult } from '../types.ts'
 import { bridgePath, GATE_HOOKS, gateFlags, HOOK_WINDOW_SECONDS } from './gate.ts'
+import { codexOneShot } from './oneshot.ts'
 import { codexSession } from './session.ts'
 import { CodexTranslator } from './translate.ts'
 import { askHooksList, createTrust } from './trust.ts'
@@ -75,9 +76,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
     translator: (threadUsage) => new CodexTranslator(threadUsage),
     // Codex's gate goes entirely by `-c`: no file (D5).
     gateFiles: () => ({ settings: undefined }),
-    oneShot: () => {
-      throw new Error('Codex one-shot calls arrive in spec block F')
-    },
+    oneShot: codexOneShot,
     preflight,
     describeExit: describeCodexExit,
   })

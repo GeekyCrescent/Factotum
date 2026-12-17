@@ -51,7 +51,8 @@ export interface RunUsage {
   readonly failedBatches: number
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: no cost per call (spec 2026-12-15, D6). Never shown as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string
   readonly effort?: string

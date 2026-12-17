@@ -13,6 +13,7 @@
 
 import type { DriverName } from '@factotum/core'
 import type { AgentExit, BuildArgsInput } from '../run.ts'
+import type { RawOutcome } from './oneshot-run.ts'
 import type { TokenCount } from '../store.ts'
 import type { EventInput } from '../types.ts'
 
@@ -109,7 +110,32 @@ export interface OneShotSpec {
   args(dir: string): readonly string[]
   /** `undefined`: stdin is `ignore` (closed), as the titler needs. */
   readonly stdin: string | undefined
+  /**
+   * What the raw outcome means (design D6). Codex's: its JSONL read here. ABSENT with Claude: each package
+   * still reads Claude's `--output-format json` with its own reasons, as before this existed (block B).
+   */
+  readonly classify?: (raw: RawOutcome) => OneShotOutcome
 }
+
+/** What the four `RunUsage`s have in common (design D6). No cost with Codex on Plus: there is none per call. */
+export interface OneShotUsage {
+  readonly inputTokens: number
+  readonly cachedInputTokens: number
+  readonly outputTokens: number
+  readonly costUsd?: number
+  readonly ms: number
+  readonly model: string | undefined
+}
+
+/**
+ * A call's verdict: jobs' `RunFailure` plus `usage` (design D6). NO REASON CARRIES A WORD OF THE PROMPT, OF THE
+ * ANSWER OR OF THE CLI'S OWN TEXT — the packages' rule (criterion 41): reasons end up in logs and digests.
+ */
+export type OneShotOutcome =
+  | { readonly ok: true; readonly value: unknown; readonly usage: OneShotUsage }
+  | { readonly ok: false; readonly kind: 'failed'; readonly reason: string }
+  | { readonly ok: false; readonly kind: 'limit'; readonly reason: string; readonly resetsAt?: string }
+  | { readonly ok: false; readonly kind: 'auth'; readonly reason: string }
 
 export interface Driver {
   readonly name: DriverName

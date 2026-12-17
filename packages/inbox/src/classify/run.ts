@@ -14,8 +14,8 @@
  * the prompt — reasons end up in the log and in the digest file (criterion 27).
  */
 
-import type { Timers } from '@factotum/core'
-import { CLAUDE_BIN, runOneShot, type RawOutcome } from '@factotum/sessions'
+import type { DriverChoice, Timers } from '@factotum/core'
+import { CLAUDE_BIN, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import { buildDigestArgs } from './args.ts'
 import { buildBatchPrompt, type PromptMail } from './prompt.ts'
 import { BATCH_JSON_SCHEMA, verdictSchema, type Verdict } from './schema.ts'
@@ -35,7 +35,8 @@ const STDERR_MAX = 200
 export interface BatchUsage {
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: no cost per call (spec 2026-12-15, D6). Never shown as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string | undefined
 }
@@ -58,10 +59,33 @@ export interface BatchInput {
   readonly bin?: string
   /** A test cannot wait three minutes. */
   readonly timeoutMs?: number
+  /** The host's driver (spec 2026-12-15, D6). Codex: the shared call. Absent or Claude: the path below, unchanged. */
+  readonly driver?: DriverChoice
+}
+
+/** On Codex: the shared call with the minimal prompt; its items read PER ITEM, as Claude's are. */
+async function classifyOnCodex(input: BatchInput, driver: DriverChoice, timeoutMs: number): Promise<BatchResult> {
+  const outcome = await runOneShotCall(
+    driver,
+    {
+      model: input.model,
+      effort: input.effort,
+      prompt: buildBatchPrompt({ mails: input.mails, today: input.today }),
+      promptVia: 'stdin',
+      output: { kind: 'schema', schema: BATCH_JSON_SCHEMA },
+    },
+    { cwd: input.cwd, timers: input.timers, timeoutMs, signal: input.signal, ...(input.bin === undefined ? {} : { bin: input.bin }) },
+  )
+  if (!outcome.ok) return { ok: false, reason: outcome.reason }
+  const items = (outcome.value as { items?: unknown } | null)?.items
+  if (!Array.isArray(items)) return { ok: false, reason: 'codex answered without the structured output' }
+  const { inputTokens, outputTokens, ms, model } = outcome.usage
+  return { ok: true, verdicts: verdictsOf(items, input), usage: { inputTokens, outputTokens, ms, model } }
 }
 
 export async function classifyBatch(input: BatchInput): Promise<BatchResult> {
   const timeoutMs = input.timeoutMs ?? BATCH_TIMEOUT_MS
+  if (input.driver?.name === 'codex') return await classifyOnCodex(input, input.driver, timeoutMs)
   // Through the shared runner (`@factotum/sessions`, design D6): its own group, the timeout on the
   // kernel's clock and SIGKILL after a grace, one decision per process, and stdin's listener BEFORE the
   // first byte (criterion 11b). Only the start of stderr is kept, for a refusal.
@@ -110,9 +134,14 @@ function conclude(outcome: RawOutcome, input: BatchInput, timeoutMs: number): Ba
   }
   const items = parsed.structured_output?.items
   if (!Array.isArray(items)) return { ok: false, reason: 'claude answered without the structured output' }
+  return { ok: true, verdicts: verdictsOf(items, input), usage: usageOf(parsed) }
+}
 
-  // PER ITEM: one `why` over its limit leaves that ONE mail unclassified, not the forty (criterion 12).
-  // An id that was not in the batch is ignored.
+/**
+ * PER ITEM: one `why` over its limit leaves that ONE mail unclassified, not the forty (criterion 12). An id
+ * that was not in the batch is ignored. The same for both drivers.
+ */
+function verdictsOf(items: readonly unknown[], input: BatchInput): ReadonlyMap<string, Verdict> {
   const wanted = new Set(input.mails.map((mail) => mail.id))
   const verdicts = new Map<string, Verdict>()
   for (const item of items) {
@@ -121,7 +150,7 @@ function conclude(outcome: RawOutcome, input: BatchInput, timeoutMs: number): Ba
     const { id, ...verdict } = checked.data
     verdicts.set(id, verdict)
   }
-  return { ok: true, verdicts, usage: usageOf(parsed) }
+  return verdicts
 }
 
 interface CliResult {

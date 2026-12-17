@@ -19,8 +19,9 @@
  * titler holds no lock.
  */
 
-import type { Logger, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
 import { CLAUDE_BIN } from '../drivers/claude/bin.ts'
+import { runOneShotCall } from '../drivers/oneshot-call.ts'
 import { startOneShot, type OneShotRun, type RawOutcome } from '../drivers/oneshot-run.ts'
 import type { SessionMeta } from '../store.ts'
 import type { TitlesConfig } from '../types.ts'
@@ -49,6 +50,11 @@ export interface TitlerDeps {
   readonly bin?: string
   /** A test cannot wait thirty seconds. */
   readonly timeoutMs?: number
+  /**
+   * The host's driver (spec 2026-12-15-codex-como-motor, D6). Codex: the shared call with the minimal prompt,
+   * its text read the same way. Absent or Claude: the path below, unchanged.
+   */
+  readonly driver?: DriverChoice
 }
 
 export interface Titler {
@@ -64,8 +70,51 @@ export { killQuietly } from '../run.ts'
 export function createTitler(deps: TitlerDeps): Titler {
   const { config, log } = deps
   const timeoutMs = deps.timeoutMs ?? TITLER_TIMEOUT_MS
-  const inFlight = new Set<OneShotRun>()
+  /** What `stop` kills: a Claude run, or a Codex call's abort. */
+  const inFlight = new Set<Pick<OneShotRun, 'kill'>>()
   let stopped = false
+
+  /** The title, written: the end both drivers share. */
+  async function writeTitle(sessionId: string, startedAt: number, answer: string): Promise<void> {
+    const title = extractTitle(answer)
+    if (title === null) {
+      log.info(`no title for session ${sessionId}: its first message does not say what it is about`)
+      return
+    }
+    const written = await deps.write(sessionId, title)
+    if (written === undefined) {
+      log.info(`session ${sessionId} was deleted before its title`)
+      return
+    }
+    // The happy path leaves its line, and it is not decoration: it is how the time is measured in
+    // production (criterion 2). The title, never the prompt (guardrail 8).
+    log.info(`session ${sessionId} titled in ${Date.now() - startedAt} ms: ${title}`)
+  }
+
+  /** On Codex: the shared call (its own temporary folder, removed), aborted by `stop`. Never throws. */
+  function runOnCodex(sessionId: string, text: string, driver: DriverChoice): void {
+    const startedAt = Date.now()
+    const abort = new AbortController()
+    const flight = { kill: () => abort.abort() }
+    inFlight.add(flight)
+    void runOneShotCall(
+      driver,
+      { model: config.model, effort: config.effort, prompt: buildTitlePrompt(text), promptVia: 'argv', output: { kind: 'text' } },
+      { cwd: deps.cwd, timers: deps.timers, timeoutMs, signal: abort.signal, log, ...(deps.bin === undefined ? {} : { bin: deps.bin }) },
+    )
+      .then(async (outcome) => {
+        inFlight.delete(flight)
+        if (stopped) return
+        if (!outcome.ok) {
+          log.warn(`titler failed with ${outcome.reason} (session ${sessionId})`)
+          return
+        }
+        await writeTitle(sessionId, startedAt, typeof outcome.value === 'string' ? outcome.value : '')
+      })
+      .catch((error: unknown) =>
+        log.warn(`titler could not finish session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`),
+      )
+  }
 
   /** What one run came to, decided ONCE per process. */
   async function conclude(
@@ -83,22 +132,11 @@ export function createTitler(deps: TitlerDeps): Titler {
       log.warn(`titler failed with ${why} (session ${sessionId}): ${outcome.stderr.trim().slice(0, STDERR_MAX)}`)
       return
     }
-    const title = extractTitle(outcome.stdout)
-    if (title === null) {
-      log.info(`no title for session ${sessionId}: its first message does not say what it is about`)
-      return
-    }
-    const written = await deps.write(sessionId, title)
-    if (written === undefined) {
-      log.info(`session ${sessionId} was deleted before its title`)
-      return
-    }
-    // The happy path leaves its line, and it is not decoration: it is how the time is measured in
-    // production (criterion 2). The title, never the prompt (guardrail 8).
-    log.info(`session ${sessionId} titled in ${Date.now() - startedAt} ms: ${title}`)
+    await writeTitle(sessionId, startedAt, outcome.stdout)
   }
 
   function run(sessionId: string, text: string): void {
+    if (deps.driver?.name === 'codex') return runOnCodex(sessionId, text, deps.driver)
     const startedAt = Date.now()
     const args = buildTitlerArgs({ prompt: buildTitlePrompt(text), model: config.model, effort: config.effort })
     // Through the shared runner (design D6). stdin CLOSED (`stdin: undefined`): left open, the CLI waits

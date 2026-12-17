@@ -30,6 +30,23 @@ process.stdin.on('end', () => {
     process.stderr.write('Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n')
     process.exit(1)
   }
+  // A ONE-SHOT call (`--ephemeral`): the answer IS stdin, and what the call's files held is recorded.
+  if (args.includes('--ephemeral')) {
+    const fileArg = (prefix) => args.find((arg) => arg.startsWith(prefix))?.slice(prefix.length).replace(/^"|"$/g, '')
+    const instructions = fileArg('model_instructions_file=')
+    const schemaAt = args[args.indexOf('--output-schema') + 1]
+    appendFileSync(
+      process.env.FAKE_CODEX_LOG ?? '.fake-codex.oneshot',
+      `${JSON.stringify({ instructions: instructions && existsSync(instructions) ? readFileSync(instructions, 'utf8') : null, schema: args.includes('--output-schema') && existsSync(schemaAt) ? readFileSync(schemaAt, 'utf8') : null, cwd: process.cwd() })}\n`,
+    )
+    if (stdin === 'limit') {
+      process.stdout.write(`${JSON.stringify({ type: 'turn.failed', error: { message: "You've hit your usage limit." } })}\n`)
+      process.exit(1)
+    }
+    process.stdout.write(`${JSON.stringify({ type: 'item.completed', item: { id: 'a', type: 'agent_message', text: process.env.FAKE_CODEX_ANSWER ?? stdin, phase: 'final_answer' } })}\n`)
+    process.stdout.write(`${JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 4127, cached_input_tokens: 3000, output_tokens: 12 } })}\n`)
+    return
+  }
   const resume = args[0] === 'exec' && args[1] === 'resume'
   const thread = resume ? args[2] : randomUUID()
   const turns = before + 1

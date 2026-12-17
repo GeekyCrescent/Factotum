@@ -28,7 +28,7 @@ import type { ArtifactsPatch, JobContext, JobHandler, JobResult } from '../ai/qu
 import { writeSystemFile } from '../ai/prompts/fixed.ts'
 import { buildRewritePrompt, REMOVE_PORTFOLIO_INSTRUCTION, REWRITE_JSON_SCHEMA, REWRITE_OUTPUT, type RewriteOutput, type RewritePromptInput } from '../ai/prompts/rewrite.ts'
 import { isPause, runClaude, type RunFailure, type RunResult } from '../ai/run.ts'
-import { addUsage, UNCHECKED_PREFIX, type VerifyFn } from '../build/cv.ts'
+import { addUsage, UNCHECKED_PREFIX, type ClaudeSettings, type VerifyFn } from '../build/cv.ts'
 import { slotsPreserved, type SlotFields, type SlotName } from '../build/slots.ts'
 import type { Db, Queries } from '../store/db.ts'
 import * as repo from '../store/repo.ts'
@@ -64,8 +64,8 @@ export interface RewriteDeps {
   readonly stateDir: string
   /** `<stateDir>/run`, existing: the CLI's empty cwd. */
   readonly runDir: string
-  /** `claude.models.write`, the effort, and the `fake-claude` seam (tests only). */
-  readonly claude: { readonly model: string; readonly effort: string | undefined; readonly bin?: string }
+  /** `claude.models.write`, the effort, the host's driver, and the `fake-claude` seam (tests only): a CV's settings. */
+  readonly claude: ClaudeSettings
   /** `cv-maestro.md` and `guia-para-el-agente.md`, whole. */
   readonly readFixed: () => Result<{ readonly master: string; readonly guide: string }>
   readonly print: PrintFn
@@ -165,6 +165,7 @@ async function ask(deps: RewriteDeps, context: Context, ctx: JobContext): Promis
     signal: ctx.signal,
     timeoutMs: ctx.timeoutMs,
     log: deps.log,
+    driver: deps.claude.driver,
     ...(deps.claude.bin === undefined ? {} : { bin: deps.claude.bin }),
   })
 }

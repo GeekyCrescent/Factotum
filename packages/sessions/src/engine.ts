@@ -343,6 +343,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     write: async (id, title) => await store.patchMeta(id, (meta) => (meta.autoTitle !== undefined ? meta : { ...meta, autoTitle: title })),
     ...(deps.bin !== undefined ? { bin: deps.bin } : {}),
     ...(deps.titlerTimeoutMs !== undefined ? { timeoutMs: deps.titlerTimeoutMs } : {}),
+    // Its model and effort are checked against the driver above, at the start (`checkModels`).
+    driver: setup.driver,
   })
 
   const catalog: readonly ResolvedEntry[] = resolveCatalog(setup.catalog)

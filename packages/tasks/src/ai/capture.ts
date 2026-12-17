@@ -26,7 +26,7 @@ import type { BoardStore } from '../board/store.ts'
 import { MAX_TITLE_CHARS, type CaptureRequest } from '../shape.ts'
 import type { Board, ProjectRef, Result, Task } from '../types.ts'
 import { buildCapturePrompt, todayOf, type PromptProject } from './prompt.ts'
-import type { RunResult } from './run.ts'
+import { costOf, type RunResult } from './run.ts'
 import type { CaptureOutput } from './schema.ts'
 
 export const MAX_PARALLEL_PARSES = 2
@@ -136,7 +136,7 @@ export function createCapturer(deps: CaptureDeps): Capturer {
     if (abort.signal.aborted) return
     if (result.ok) {
       const u = result.usage
-      deps.log.info(`capture ${job.id} parsed in ${u.ms} ms, ${u.inputTokens} in / ${u.outputTokens} out, $${u.costUsd.toFixed(4)}`)
+      deps.log.info(`capture ${job.id} parsed in ${u.ms} ms, ${u.inputTokens} in / ${u.outputTokens} out${costOf(u)}`)
     } else {
       deps.log.warn(`capture ${job.id} could not be parsed: ${result.reason}`)
     }

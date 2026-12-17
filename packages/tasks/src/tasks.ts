@@ -112,6 +112,7 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
         timers: deps.timers,
         signal,
         timeoutMs,
+        driver: deps.driver,
         ...(deps.claudeBin === undefined ? {} : { bin: deps.claudeBin }),
       })
   const capturer = createCapturer({ store, opContext, log: deps.log, run: runner(CAPTURE_JSON_SCHEMA, captureOutputSchema, PARSE_TIMEOUT_MS) })

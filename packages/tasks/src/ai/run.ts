@@ -14,8 +14,8 @@
  * (criterion 41), and what the CLI prints on stderr is not ours to vouch for.
  */
 
-import type { Timers } from '@factotum/core'
-import { CLAUDE_BIN, runOneShot, type RawOutcome } from '@factotum/sessions'
+import type { DriverChoice, Timers } from '@factotum/core'
+import { CLAUDE_BIN, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import type { z } from 'zod'
 import { buildClaudeArgs } from './args.ts'
 
@@ -28,10 +28,14 @@ const STDOUT_MAX = 256 * 1024
 export interface RunUsage {
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: there is no cost per call (spec 2026-12-15, D6). Never logged as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string | undefined
 }
+
+/** `, $0.0123` for the log line, or nothing when the driver reports no cost. */
+export const costOf = (usage: RunUsage): string => (usage.costUsd === undefined ? '' : `, $${usage.costUsd.toFixed(4)}`)
 
 export type RunResult<T> = { readonly ok: true; readonly value: T; readonly usage: RunUsage } | { readonly ok: false; readonly reason: string }
 
@@ -51,9 +55,30 @@ export interface RunInput<T> {
   readonly timeoutMs: number
   /** The seam for `fake-claude`. Never from the configuration. */
   readonly bin?: string
+  /**
+   * The host's driver (spec 2026-12-15-codex-como-motor, D6). Codex: the call goes through `runOneShotCall`
+   * with the minimal prompt. Absent or Claude: the path below, unchanged.
+   */
+  readonly driver?: DriverChoice
 }
 
+/** On Codex: the shared call, its value checked here against the same schema, the reasons in our words. */
+async function runCodex<T>(input: RunInput<T>, driver: DriverChoice): Promise<RunResult<T>> {
+  const outcome = await runOneShotCall(
+    driver,
+    { model: input.model, effort: input.effort, prompt: input.prompt, promptVia: 'stdin', output: { kind: 'schema', schema: input.jsonSchema } },
+    { cwd: input.cwd, timers: input.timers, timeoutMs: input.timeoutMs, signal: input.signal, ...(input.bin === undefined ? {} : { bin: input.bin }) },
+  )
+  if (!outcome.ok) return { ok: false, reason: outcome.reason }
+  const checked = input.output.safeParse(outcome.value)
+  if (!checked.success) return { ok: false, reason: 'codex answered outside the schema' }
+  const { inputTokens, outputTokens, ms, model } = outcome.usage
+  return { ok: true, value: checked.data, usage: { inputTokens, outputTokens, ms, model } }
+}
+
+/** One call, on the host's driver: `runClaude` keeps its name, and Claude its path, byte for byte. */
 export async function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
+  if (input.driver?.name === 'codex') return await runCodex(input, input.driver)
   // Through the shared runner (`@factotum/sessions`, design D6): its own group, the timeout on the
   // kernel's clock, SIGKILL after a grace, one decision per process, stdin's listener before the first
   // byte. Stderr is drained and dropped: its text never reaches a reason.

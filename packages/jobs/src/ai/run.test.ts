@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { capturedLog, eventually, manualTimers, PROCESS_GONE_MS, realTimers } from '../test-support.ts'
-import { AUTH_REASON, isAuth, isLimit, KILL_GRACE_MS, LIMIT_REASON, modelOf, resetsAtOf, runClaude, SETTLE_GRACE_MS, type RunInput } from './run.ts'
+import { AUTH_REASON, isAuth, isLimit, KILL_GRACE_MS, LIMIT_REASON, modelOf, resetsAtOf, isPause, runClaude, SETTLE_GRACE_MS, type RunInput } from './run.ts'
 
 const FAKE = fileURLToPath(new URL('../../test/fixtures/fake-claude.mjs', import.meta.url))
 const OUTPUT = z.object({ title: z.string() })
@@ -312,4 +312,33 @@ test('resetsAtOf: no match, a bad hour or a zone Intl does not know → undefine
   assert.equal(resetsAtOf('resets 10:75am (Australia/Sydney)', NOW), undefined)
   assert.equal(resetsAtOf('resets 10am (Mars/Olympus_Mons)', NOW), undefined)
   assert.equal(resetsAtOf(undefined, NOW), undefined)
+})
+
+// ── On Codex (spec 2026-12-15-codex-como-motor, F2) ─────────────────────────────────────────────────────
+
+const FAKE_CODEX = fileURLToPath(new URL('../../../sessions/test/fixtures/fake-codex.mjs', import.meta.url))
+const CODEX = { name: 'codex' as const, models: { sonnet: 'gpt-6.1-sol' } }
+
+test('codex: the value checked by the same schema; the cache counted apart as Claude’s; no cost', async () => {
+  const { input } = await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: '{"title":"CV"}' })
+  const result = await runClaude(input)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  if (result.ok) {
+    assert.deepEqual(result.value, { title: 'CV' })
+    // The fake reports 4127 in, 3000 of them cached: Codex counts the cache INSIDE the input.
+    assert.deepEqual([result.usage.inputTokens, result.usage.cacheReadTokens, result.usage.costUsd, result.usage.model], [1127, 3000, undefined, 'gpt-6.1-sol'])
+  }
+})
+
+test('codex: a usage limit still PAUSES the queue (kind limit, isPause), in codex’s name', async () => {
+  const result = await runClaude((await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: 'limit' })).input)
+  assert.deepEqual(result, { ok: false, kind: 'limit', reason: 'codex hit its usage limit' })
+  assert.equal(!result.ok && isPause(result), true)
+})
+
+test('codex: an answer outside the schema is a failure, and the log says where, never what', async () => {
+  const { log, lines } = capturedLog()
+  const result = await runClaude((await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: '{"title":7}', log })).input)
+  assert.deepEqual(result, { ok: false, kind: 'failed', reason: 'codex answered outside the schema' })
+  assert.ok(lines.some((line) => line.includes('title (invalid_type)')), lines.join('\n'))
 })

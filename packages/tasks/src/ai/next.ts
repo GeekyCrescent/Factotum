@@ -23,7 +23,7 @@ import { plusDays } from '../cycle.ts'
 import type { BoardStore } from '../board/store.ts'
 import type { Board, NextResult, NextStatus, Priority, Result, Status, Task } from '../types.ts'
 import { escapeXml, todayOf, type Today } from './prompt.ts'
-import type { RunResult } from './run.ts'
+import { costOf, type RunResult } from './run.ts'
 import type { NextOutput } from './schema.ts'
 
 export const MAX_NEXT_CANDIDATES = 100
@@ -179,7 +179,7 @@ export function createNext(deps: NextDeps): Nexter {
     if (saved === undefined) return
     const u = result.usage
     const kept = saved.items.length
-    deps.log.info(`what's next: ${kept} of ${result.value.items.length} kept in ${u.ms} ms, ${u.inputTokens} in / ${u.outputTokens} out, $${u.costUsd.toFixed(4)}`)
+    deps.log.info(`what's next: ${kept} of ${result.value.items.length} kept in ${u.ms} ms, ${u.inputTokens} in / ${u.outputTokens} out${costOf(u)}`)
   }
 
   return {

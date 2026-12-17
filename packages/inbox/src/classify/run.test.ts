@@ -175,3 +175,29 @@ test('a claude that ignores SIGTERM gets SIGKILL after the grace, and the batch 
   assert.deepEqual(await pending, { ok: false, reason: 'claude gave no answer within 180 s' })
   await eventually(() => !alive(pid!), 'the stubborn claude is gone')
 })
+
+// --- On Codex (spec 2026-12-15-codex-como-motor, F2) ------------------------------------------------------
+
+const FAKE_CODEX = fileURLToPath(new URL('../../../sessions/test/fixtures/fake-codex.mjs', import.meta.url))
+
+test('codex: the batch by the shared call, items read per item as Claude’s, no cost, the model mapped', async () => {
+  const { input } = await rig([], { driver: { name: 'codex', models: { haiku: 'gpt-5.6-luna' } }, bin: FAKE_CODEX, model: 'haiku' })
+  process.env['FAKE_CODEX_ANSWER'] = JSON.stringify({
+    items: [
+      { id: 'b0', category: 'info', why: 'a newsletter' },
+      { id: 'b1', category: 'action', why: 'x'.repeat(301) },
+      { id: 'zz', category: 'spam', why: 'not in the batch' },
+    ],
+  })
+  try {
+    const result = await classifyBatch(input)
+    assert.equal(result.ok, true, JSON.stringify(result))
+    if (result.ok) {
+      assert.deepEqual([...result.verdicts.keys()], ['b0'], 'one bad item drops only itself; a foreign id is ignored')
+      assert.equal(result.usage.costUsd, undefined)
+      assert.equal(result.usage.model, 'gpt-5.6-luna')
+    }
+  } finally {
+    delete process.env['FAKE_CODEX_ANSWER']
+  }
+})

@@ -25,8 +25,8 @@
  * An answer past 1 MB says it was truncated rather than «not JSON».
  */
 
-import type { Logger, Timers } from '@factotum/core'
-import { CLAUDE_BIN, runOneShot, type RawOutcome } from '@factotum/sessions'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
+import { CLAUDE_BIN, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import type { z } from 'zod'
 import type { RunUsage } from '../types.ts'
 import { buildClaudeArgs } from './args.ts'
@@ -82,6 +82,11 @@ export interface RunInput<T> {
    * a short stderr tail. Never a value of the prompt, of the answer or of the profile.
    */
   readonly log?: Logger | undefined
+  /**
+   * The host's driver (spec 2026-12-15-codex-como-motor, D6). Codex: the shared call with the minimal prompt,
+   * the system file as its instructions, and the SAME pauses (`limit`, `auth`). Absent or Claude: unchanged.
+   */
+  readonly driver?: DriverChoice | undefined
 }
 
 const failed = (reason: string): RunFailure => ({ ok: false, kind: 'failed', reason })
@@ -92,7 +97,46 @@ const failed = (reason: string): RunFailure => ({ ok: false, kind: 'failed', rea
  */
 export const isPause = (failure: RunFailure): boolean => failure.kind === 'limit' || failure.kind === 'auth'
 
+/** On Codex: the shared call; the value checked here; a limit or a lost login still pauses the queue. */
+async function runCodex<T>(input: RunInput<T>, driver: DriverChoice): Promise<RunResult<T>> {
+  const outcome = await runOneShotCall(
+    driver,
+    {
+      model: input.model,
+      effort: input.effort,
+      prompt: input.prompt,
+      promptVia: 'stdin',
+      output: { kind: 'schema', schema: input.jsonSchema },
+      ...(input.systemFile === undefined ? {} : { systemFile: input.systemFile }),
+    },
+    {
+      cwd: input.cwd,
+      timers: input.timers,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+      onKillError: (code) => input.log?.warn(`jobs codex: the SIGKILL of its group failed (${code})`),
+      ...(input.log === undefined ? {} : { log: input.log }),
+      ...(input.bin === undefined ? {} : { bin: input.bin }),
+    },
+  )
+  if (!outcome.ok) return outcome
+  const checked = input.output.safeParse(outcome.value)
+  if (!checked.success) {
+    input.log?.warn(`jobs codex: answered outside the schema at ${issuesOf(checked.error.issues)}`)
+    return failed('codex answered outside the schema')
+  }
+  // Codex's input count INCLUDES what came from the cache; Claude's keeps them apart, and so does RunUsage.
+  const { inputTokens, cachedInputTokens, outputTokens, ms, model } = outcome.usage
+  return {
+    ok: true,
+    value: checked.data,
+    usage: { inputTokens: Math.max(0, inputTokens - cachedInputTokens), cacheCreationTokens: 0, cacheReadTokens: cachedInputTokens, outputTokens, ms, model },
+  }
+}
+
+/** One generation, on the host's driver: `runClaude` keeps its name, and Claude its path, byte for byte. */
 export async function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
+  if (input.driver?.name === 'codex') return await runCodex(input, input.driver)
   // Through the shared runner (`@factotum/sessions`, design D6), with jobs' own semantics: SIGKILL after
   // `KILL_GRACE_MS`, and the run settles `SETTLE_GRACE_MS` after that even without `close`; stdout up to
   // 1 MB (`truncated` past it); only stderr's TAIL kept, for the log. A SIGKILL that failed for any

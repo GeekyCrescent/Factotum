@@ -25,7 +25,8 @@ export interface BatchTally {
   readonly firstReason: string | undefined
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** The sum of what the batches cost; absent when the driver reports none (Codex). */
+  readonly costUsd: number | undefined
   /** The model the CLI reported, when a batch reported one. */
   readonly model: string | undefined
 }
@@ -71,7 +72,7 @@ export function assemble(input: AssembleInput): Digest {
     failedBatches: input.batches.failed,
     inputTokens: input.batches.inputTokens,
     outputTokens: input.batches.outputTokens,
-    costUsd: input.batches.costUsd,
+    ...(input.batches.costUsd === undefined ? {} : { costUsd: input.batches.costUsd }),
     ms: input.endedAt.getTime() - input.startedAt.getTime(),
     model: input.batches.model ?? input.config.model,
     ...(input.config.effort === undefined ? {} : { effort: input.config.effort }),
