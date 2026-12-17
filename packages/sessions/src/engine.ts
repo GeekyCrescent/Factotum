@@ -12,7 +12,7 @@
 
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { DEFAULT_DRIVER, MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
+import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
 import { checkProjectSettings } from './context/project-settings.ts'
 import { createHubContext } from './context/session-context.ts'
@@ -41,6 +41,7 @@ import { previewOf, type AskPreview } from './permissions/preview.ts'
 import { agentOf, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
 import { ASK_TIMEOUT_SECONDS } from './permissions/settings.ts'
 import { driverFor } from './drivers/index.ts'
+import { checkModels } from './drivers/models.ts'
 import { PAGE_SIZE } from './history.ts'
 import { createCallers } from './callers.ts'
 import { mcpConfig, serializeMcpConfig } from './questions/config.ts'
@@ -166,9 +167,16 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   const locks = new SiteLocks(paths)
   const freshness = deps.freshness ?? checkFreshness
   const pull = deps.pull ?? pullIfSafe
-  // The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D1). Claude until block C hands the
-  // host's choice in through `EngineSetup`.
-  const driver = driverFor(DEFAULT_DRIVER)
+  // The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D1–D3). Every model the config names
+  // is checked FIRST: one with no equivalent THROWS, which `start()` turns into this module degraded
+  // (ADR-0004) while the rest of the daemon starts. There is no `{ ok: false }` here to return.
+  const models: readonly ModelChoice[] = setup.models ?? []
+  const checked = checkModels(setup.driver, [
+    ...models.map((choice, i) => ({ where: `sessions.models[${i}]`, model: choice.model })),
+    ...(setup.titles.enabled ? [{ where: 'sessions.titles', model: setup.titles.model, effort: setup.titles.effort }] : []),
+  ])
+  if (!checked.ok) throw new Error(checked.reason)
+  const driver = driverFor(setup.driver)
   await store.ensureRoots()
 
   // What the CLI announces it can invoke (spec 2026-10-03-skills-a-mano, D2): read once here, and
@@ -285,7 +293,6 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   })
 
   const catalog: readonly ResolvedEntry[] = resolveCatalog(setup.catalog)
-  const models: readonly ModelChoice[] = setup.models ?? []
   for (const entry of catalog) {
     if (entry.disabledReason !== undefined) {
       log.warn(`catalog entry "${entry.id}" is disabled: ${entry.disabledReason}`)

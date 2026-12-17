@@ -92,6 +92,7 @@ async function world(
     titles?: TitlesConfig
     agentTools?: EngineSetup['agentTools']
     models?: EngineSetup['models']
+    driver?: EngineSetup['driver']
   } = {},
 ): Promise<World> {
   const home = await mkdtemp(join(tmpdir(), 'factotum-engine-'))
@@ -103,6 +104,7 @@ async function world(
   const warnings: string[] = []
   const notices: NotificationMessage[] = []
   const setup: EngineSetup = {
+    driver: options.driver ?? { name: 'claude' },
     titles: options.titles ?? TITLES_OFF,
     stateDir,
     ...registryOf(options.sites ?? [{ id: 'work', path: siteDir }]),
@@ -363,6 +365,7 @@ test('TWO live sessions in TWO different sites are not confused with each other'
   await mkdir(b, { recursive: true })
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'a', path: a }, { id: 'b', path: b }]),
@@ -404,6 +407,7 @@ test('TWO live sessions in two sites can BOTH write a shared path', async () => 
   for (const dir of [a, b, vault]) await mkdir(dir, { recursive: true })
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'a', path: a }, { id: 'b', path: b }], [vault]),
@@ -445,6 +449,7 @@ test('A SHARED FOLDER THAT IS NOT THERE no longer disables the module: the gate 
   await mkdir(a, { recursive: true })
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'a', path: a }], [join(home, 'no-such-vault')]),
@@ -787,6 +792,7 @@ test('a DIRTY repo is refused with the report, and `force` launches over it', as
   await writeFile(join(siteDir, 'dirty.txt'), 'uncommitted')
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'repo', path: siteDir }]),
@@ -828,6 +834,7 @@ test('a refused stale launch does not keep the lock', async () => {
   await writeFile(join(siteDir, 'dirty.txt'), 'x')
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'repo', path: siteDir }]),
@@ -1122,6 +1129,7 @@ async function engineOver(stateDir: string, sites: readonly SiteConfig[], titles
   await mkdir(stateDir, { recursive: true })
   return await createEngine(
     {
+      driver: { name: 'claude' },
       titles,
       stateDir,
       ...registryOf(sites),
@@ -1859,6 +1867,7 @@ test('A SHARED FOLDER THAT REAPPEARS joins the gate at the next look — only wi
   const vault = join(home, 'vault')
   await mkdir(a, { recursive: true })
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: TITLES_OFF,
     stateDir: join(home, 'state'),
     ...registryOf([{ id: 'a', path: a }], [vault]),
@@ -2271,4 +2280,30 @@ test('crit. 28: a session that is not running gets NOT_RUNNING, and the family i
   assert.equal(result.isError, true)
   assert.equal(result.content[0]?.text, NOT_RUNNING)
   assert.equal(calls.length, 0)
+})
+
+// ---------------------------------------------------------------------------
+// The driver's models (spec 2026-12-15-codex-como-motor, D2–D3, criterion 14)
+// ---------------------------------------------------------------------------
+
+test('with codex, a model of the config with no equivalent THROWS from createEngine, naming it and where', async () => {
+  const codex = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+  await assert.rejects(
+    () => world({ driver: codex, models: [{ label: 'Opus', model: 'opus[1m]' }] }),
+    /sessions\.models\[0\]: opus\[1m\] has no equivalent in driver\.models/,
+  )
+  // The titler counts only when it is on: off, its `haiku` asks nothing of the map.
+  await assert.rejects(
+    () => world({ driver: { name: 'codex' }, titles: { enabled: true, model: 'haiku', effort: 'low' } }),
+    /sessions\.titles: haiku has no equivalent/,
+  )
+  await assert.rejects(
+    () => world({ driver: { name: 'codex', models: { haiku: 'gpt-5.6-luna' } }, titles: { enabled: true, model: 'haiku', effort: 'low' } }),
+    /sessions\.titles: effort low has no equivalent in driver\.efforts/,
+  )
+})
+
+test('with claude, any model goes: the same aliases never throw', async () => {
+  const { engine } = await world({ models: [{ label: 'Opus', model: 'opus[1m]' }, { label: 'X', model: 'gpt-anything' }] })
+  await engine.stop()
 })

@@ -66,6 +66,7 @@ async function world(
   const reach = { value: true }
   const engine = await createEngine(
     {
+      driver: { name: 'claude' },
       titles: { enabled: false, model: 'haiku', effort: 'low' },
       stateDir,
       registry,

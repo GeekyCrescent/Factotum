@@ -52,6 +52,7 @@ async function world(options: { reachable?: boolean } = {}): Promise<World> {
   const notify: Notifier = { canReach: () => options.reachable === true, send: async (m) => void notices.push(m) }
   const engine = await createEngine(
     {
+      driver: { name: 'claude' },
       titles: TITLES_OFF,
       uploadMaxBytes: 20 * 1024 * 1024,
       stateDir,

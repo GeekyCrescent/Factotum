@@ -52,6 +52,7 @@ async function engineOn(stateDir: string, siteDir: string, deps: EngineDeps = {}
   const notify: Notifier = { canReach: () => true, send: async () => undefined }
   return await createEngine(
     {
+      driver: { name: 'claude' },
       titles: TITLES_OFF,
       stateDir,
       registry: memoryRegistry({ sites: [{ id: 'work', path: siteDir }] }),

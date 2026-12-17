@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { DriverChoice } from '@factotum/core'
-import { CLAUDE_ALIASES, resolveEffort, resolveModel } from './models.ts'
+import { checkModels, CLAUDE_ALIASES, resolveEffort, resolveModel } from './models.ts'
 
 const CLAUDE: DriverChoice = { name: 'claude' }
 const CODEX: DriverChoice = {
@@ -58,4 +58,24 @@ test('resolveEffort with Codex: mapped, absent, and unmapped (S5: degrades like 
   const unmapped = resolveEffort(CODEX, 'medium')
   assert.equal(unmapped.ok, false)
   assert.match(unmapped.ok ? '' : unmapped.reason, /medium.*driver\.efforts/)
+})
+
+test('checkModels: every use resolves → ok; with Claude always ok', () => {
+  const uses = [
+    { where: 'titles', model: 'haiku', effort: 'low' },
+    { where: 'models[0]', model: 'gpt-6.2-sol' },
+  ]
+  assert.deepEqual(checkModels(CODEX, uses), { ok: true })
+  assert.deepEqual(checkModels(CLAUDE, [{ where: 'x', model: 'opus', effort: 'nonsense' }]), { ok: true })
+})
+
+test('checkModels: the first use that does not resolve names where it is used (criterion 14)', () => {
+  const model = checkModels(CODEX, [
+    { where: 'titles', model: 'haiku', effort: 'low' },
+    { where: 'models[1]', model: 'fable' },
+  ])
+  assert.equal(model.ok, false)
+  assert.match(model.ok ? '' : model.reason, /^models\[1\]: fable .*driver\.models/)
+  const effort = checkModels(CODEX, [{ where: 'titles', model: 'haiku', effort: 'max' }])
+  assert.match(effort.ok ? '' : effort.reason, /^titles: effort max .*driver\.efforts/)
 })

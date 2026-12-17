@@ -35,3 +35,24 @@ export function resolveEffort(choice: DriverChoice, effort: string | undefined):
   if (mapped !== undefined) return { ok: true, effort: mapped }
   return { ok: false, reason: `effort ${effort} has no equivalent in driver.efforts for ${choice.name}` }
 }
+
+/** One place a package calls the CLI with a model: its config path (for the message), model and effort. */
+export interface ModelUse {
+  readonly where: string
+  readonly model: string
+  readonly effort?: string | undefined
+}
+
+/**
+ * Every use of a package's config, checked at once by its factory (design D3, criterion 14): the first
+ * one that does not resolve is the reason the module degrades, naming where it is used. Pure.
+ */
+export function checkModels(choice: DriverChoice, uses: readonly ModelUse[]): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  for (const use of uses) {
+    const model = resolveModel(choice, use.model)
+    if (!model.ok) return { ok: false, reason: `${use.where}: ${model.reason}` }
+    const effort = resolveEffort(choice, use.effort)
+    if (!effort.ok) return { ok: false, reason: `${use.where}: ${effort.reason}` }
+  }
+  return { ok: true }
+}

@@ -23,7 +23,7 @@
  * catching an argument that changes shape — half of what it exists to catch.
  */
 
-import type { Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
 import type { HandoffApi } from './handoff/index.ts'
 import type { AnsweredVia, SettledHow } from './questions/batches.ts'
 import type { McpTool, ToolResult } from './questions/mcp.ts'
@@ -218,6 +218,12 @@ export interface EngineSetup {
   readonly titles: TitlesConfig
   /** `allowOutside` from the config: writes outside the boundary go through unasked. Absent is false. */
   readonly allowOutside?: boolean
+  /**
+   * The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
+   * REQUIRED on both sides: a field missing on the module's side is dropped in silence (header of the
+   * module's `types.ts`), and here that would run Claude on a Codex host without a word.
+   */
+  readonly driver: DriverChoice
   /**
    * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
    * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.

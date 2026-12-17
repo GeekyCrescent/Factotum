@@ -9,7 +9,7 @@
  * (requirements §0.1).
  */
 
-import type { FactotumModule, ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import { inboxConfigSchema } from './config.ts'
 import { DIGEST_ID, type CreateInbox, type Inbox, type MarksResult } from './types.ts'
 
@@ -119,6 +119,7 @@ export function inboxModule(createInbox: CreateInbox): FactotumModule<unknown> {
         log: ctx.log,
         now: ctx.now,
         timers: ctx.timers,
+        driver: ctx.driver ?? DEFAULT_DRIVER,
       })
       if (!created.ok) {
         // The kernel keeps a failed start's reason in the module's state and does NOT log it

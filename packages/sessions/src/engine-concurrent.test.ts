@@ -67,6 +67,7 @@ async function world(options: Options = {}) {
   if (options.repo === true) await promisify(execFile)('git', ['init', '--quiet'], { cwd: siteDir })
 
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry: memoryRegistry({ sites: [{ id: 'work', path: siteDir }] }),

@@ -244,6 +244,19 @@ test('extraOrigins reach the policy, which is how dev survives the vite proxy', 
 // Step 13: the readiness window
 // ---------------------------------------------------------------------------
 
+test('the root config’s driver reaches the module’s context; without it, claude (design D2)', async () => {
+  const seen: unknown[] = []
+  const probe: AnyModule = { id: 'probe', routes: (ctx) => (seen.push(ctx.driver), {}) }
+  const codex = { name: 'codex', models: { haiku: 'gpt-5.6-luna' } }
+
+  const withDriver = await bootWith(await withConfig({ driver: codex, modules: { probe: { enabled: true } } }), [probe])
+  await withDriver.stop()
+  const without = await bootWith(await withConfig({ modules: { probe: { enabled: true } } }), [probe])
+  await without.stop()
+
+  assert.deepEqual(seen, [codex, { name: 'claude' }])
+})
+
 test('the API answers 503 until boot finishes, but the site and health do not', async () => {
   // Between listen and ready the server is up. Without the flag it would dispatch to
   // a module whose start() had not run, and would have been serving on whatever the

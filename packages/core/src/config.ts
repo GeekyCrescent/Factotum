@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod'
+import { driverChoiceSchema } from './driver.ts'
 import { ENVIRONMENTS } from './env.ts'
 
 export const environmentSchema = z.enum(ENVIRONMENTS)
@@ -173,6 +174,13 @@ export const rootConfigSchema = z.object({
   publicOrigin: publicOriginSchema,
   peers: z.array(peerSchema).max(1, 'at most one peer: more than two hosts is not supported').default([]),
   modules: z.record(z.string(), moduleEntrySchema).default({}),
+  /**
+   * The CLI that does the agent's work (spec 2026-12-15-codex-como-motor, D2). ROOT, not a module's:
+   * sessions, inbox, tasks, jobs and mockups all use it, and a module never sees the root config.
+   * Absent means `claude`, and stays absent here rather than defaulted, so a config written back is
+   * the one that was read. An invalid one aborts boot like any root field (ADR-0004 is for modules).
+   */
+  driver: driverChoiceSchema.optional(),
 })
 
 export type RootConfig = z.infer<typeof rootConfigSchema>

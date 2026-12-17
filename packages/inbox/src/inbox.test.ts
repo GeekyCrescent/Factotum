@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import type { DriverChoice } from '@factotum/core'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ConnectImap } from '@factotum/mail'
@@ -33,6 +34,7 @@ interface RigOptions {
   readonly config?: (stateDir: string, secret: string) => Readonly<Record<string, unknown>>
   readonly before?: (stateDir: string) => Promise<void>
   readonly onProgress?: ProgressHook
+  readonly driver?: DriverChoice
 }
 
 async function rig(options: RigOptions = {}) {
@@ -65,6 +67,7 @@ async function rig(options: RigOptions = {}) {
     log,
     now: () => NOW,
     timers: manual.timers,
+    driver: options.driver ?? { name: 'claude' },
     bin: FAKE,
     connect,
     ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
@@ -102,6 +105,17 @@ test('a bad config is ok:false with a reason that does not carry the value (crit
   assert.equal(created.ok, false)
   assert.equal(created.ok ? '' : created.reason.includes('claude opus'), false)
   assert.match(created.ok ? '' : created.reason, /^inbox\.model: /)
+})
+
+test('with codex, a model or an effort with no equivalent is ok:false naming it (spec 2026-12-15, criterion 14)', async () => {
+  const unmapped = await rig({ driver: { name: 'codex' } })
+  assert.equal(unmapped.created.ok, false)
+  assert.match(unmapped.created.ok ? '' : unmapped.created.reason, /^inbox\.model: haiku has no equivalent in driver\.models/)
+  const effort = await rig({
+    driver: { name: 'codex', models: { haiku: 'gpt-5.6-luna' } },
+    config: (_dir, secret) => ({ effort: 'high', accounts: [{ id: 'a', label: 'A', host: 'imap.example.com', user: 'u@example.com', passwordFile: secret }] }),
+  })
+  assert.match(effort.created.ok ? '' : effort.created.reason, /^inbox\.model: effort high has no equivalent in driver\.efforts/)
 })
 
 test('an empty stateDir: run/, digests/ and marks/ are made, and the first run does not meet ENOENT', async () => {

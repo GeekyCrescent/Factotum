@@ -13,7 +13,7 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { z } from 'zod'
-import { uuidv7 } from '@factotum/sessions'
+import { checkModels, uuidv7 } from '@factotum/sessions'
 import { createCapturer } from './ai/capture.ts'
 import { runClaude, type RunResult } from './ai/run.ts'
 import { createAgentTools, createPeerIntake } from './agent.ts'
@@ -72,6 +72,10 @@ export async function createTasks(deps: TasksDeps): Promise<CreateTasksResult> {
     if (relayTo === undefined) return { ok: false, reason: 'relay mode needs relayTo: the name of the host that keeps the board' }
     return { ok: true, relay: createRelay({ relayTo, peers: deps.peers, log: deps.log }) }
   }
+  // A relay never calls the CLI; a board does. Its model and effort, through the host's driver (spec
+  // 2026-12-15-codex-como-motor, D3): one with no equivalent switches tasks off like a bad config (crit. 14).
+  const models = checkModels(deps.driver, [{ where: 'tasks.model', model: parsed.config.model, effort: parsed.config.effort }])
+  if (!models.ok) return { ok: false, reason: models.reason }
   const timeZone = parsed.timeZone
 
   const opened = await openBoardStore({ dir: deps.stateDir, timeZone, now: deps.now(), log: deps.log })

@@ -37,6 +37,7 @@ async function world() {
   await mkdir(sharedDir)
   const engine = await createEngine(
     {
+      driver: { name: 'claude' },
       titles: { enabled: false, model: 'haiku', effort: 'low' },
       uploadMaxBytes: 1024,
       stateDir,

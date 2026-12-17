@@ -13,7 +13,7 @@
  * the assignment in `main.ts` would stop catching an argument that changes shape.
  */
 
-import type { Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Notifier, PeerCaller, Timers } from '@factotum/core'
 import type { CalendarView, Occurrence, Series } from './types-calendar.ts'
 
 export type { CalendarCard, CalendarItem, CalendarView, Occurrence, Repeat, RepeatInput, Series, SeriesPatch, SeriesRef, SeriesTemplate, Weekday } from './types-calendar.ts'
@@ -292,6 +292,11 @@ export interface TasksSetup {
   readonly notify: Notifier
   /** `ctx.peers`: the relay forwards through it, the board names the peer it heard from (block R). */
   readonly peers: PeerCaller
+  /**
+   * The CLI behind a capture and «What's next?» (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or
+   * claude. REQUIRED on both sides, so forgetting it fails to compile instead of running Claude on a Codex host.
+   */
+  readonly driver: DriverChoice
 }
 
 export type CreateTasksResult =

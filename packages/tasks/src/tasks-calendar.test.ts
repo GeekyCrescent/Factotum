@@ -17,7 +17,7 @@ import type { Series, Tasks } from './types.ts'
 async function started(t: { after: (fn: () => Promise<void>) => void }, now: () => Date): Promise<Tasks> {
   const dir = await mkdtemp(join(tmpdir(), 'tasks-calendar-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const created = await createTasks({ config: { timeZone: ZONE }, stateDir: dir, log: captureLog(), now, timers: fakeTimers(), notify: silentNotify })
+  const created = await createTasks({ driver: { name: 'claude' }, config: { timeZone: ZONE }, stateDir: dir, log: captureLog(), now, timers: fakeTimers(), notify: silentNotify })
   if (!created.ok || !('tasks' in created)) throw new Error('expected a board')
   t.after(() => created.tasks.stop())
   return created.tasks
@@ -82,7 +82,7 @@ test('D4: the occurrences start BEFORE the reminders — today’s occurrence is
   const sent: NotificationMessage[] = []
   const notify = { canReach: () => true, send: async (message: NotificationMessage) => void sent.push(message) }
   const timers = fakeTimers()
-  const created = await createTasks({ config: { timeZone: ZONE }, stateDir: dir, log: captureLog(), now: () => NOW, timers, notify })
+  const created = await createTasks({ driver: { name: 'claude' }, config: { timeZone: ZONE }, stateDir: dir, log: captureLog(), now: () => NOW, timers, notify })
   if (!created.ok || !('tasks' in created)) throw new Error('expected a board')
   await eventually(() => sent.length === 1, 'the reminder of today’s occurrence, on the first passes')
   assert.equal(created.tasks.board().tasks[0]?.occurrence?.date, '2026-10-14')
@@ -94,7 +94,7 @@ test('crit. 3.3–3.11: the facade shapes each body, runs the series ops on the 
   const dir = await mkdtemp(join(tmpdir(), 'tasks-calendar-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const log = captureLog()
-  const created = await createTasks({ config: { timeZone: ZONE }, stateDir: dir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify })
+  const created = await createTasks({ driver: { name: 'claude' }, config: { timeZone: ZONE }, stateDir: dir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify })
   if (!created.ok || !('tasks' in created)) throw new Error('expected a board')
   const tasks = created.tasks
   t.after(() => tasks.stop())

@@ -58,6 +58,7 @@ async function world(options: { titles?: TitlesConfig; seed?: (store: SessionSto
   await options.seed?.(store, paths.uploads)
   const engine = await createEngine(
     {
+      driver: { name: 'claude' },
       titles: options.titles ?? TITLES_OFF,
       uploadMaxBytes: 20 * 1024 * 1024,
       stateDir,

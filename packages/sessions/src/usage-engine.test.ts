@@ -56,6 +56,7 @@ async function world(seeds: readonly Seed[], list: object | null = LIST): Promis
     await store.patchMeta(id, (m) => ({ ...m, state: 'finished', endedAt, archivedAt: seed.archived === true ? 'x' : undefined }))
   }
   const engine = await createEngine({
+    driver: { name: 'claude' },
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry: memoryRegistry({ sites: [{ id: 'a', path: join(root, 'a') }] }),

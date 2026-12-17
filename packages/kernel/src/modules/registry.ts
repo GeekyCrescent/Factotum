@@ -8,7 +8,7 @@
  */
 
 import { mkdir, rm } from 'node:fs/promises'
-import { prefixed, type Environment, type ModuleResponse, type ModuleStatus, type NavEntry, type NotificationMessage, type PeerCaller, type ReceivedFile, type RouteHandler, type Timers } from '@factotum/core'
+import { DEFAULT_DRIVER, prefixed, type DriverChoice, type Environment, type ModuleResponse, type ModuleStatus, type NavEntry, type NotificationMessage, type PeerCaller, type ReceivedFile, type RouteHandler, type Timers } from '@factotum/core'
 import type { ComposedModule } from '../config/load.ts'
 import { incomingDir, moduleStateDir, type StatePaths } from '../config/paths.ts'
 import type { PeerCalls } from '../net/peer-calls.ts'
@@ -45,6 +45,13 @@ export interface RegistryDeps {
    * for the same reason as `push`: with no peers, what arrives is a service whose `list` is empty.
    */
   readonly peers: Pick<PeerCalls, 'list' | 'json' | 'upload'>
+  /**
+   * The root config's `driver` (spec 2026-12-15-codex-como-motor, D2): THE ONE PIECE OF CONFIG the
+   * registry is given, as data already validated by `boot`, because a module cannot see the root.
+   * Handed to every context as-is; it decides nothing here. Optional so the tests that create a
+   * registry need not name it: absent is `claude`, and every context still gets a value.
+   */
+  readonly driver?: DriverChoice
 }
 
 /**
@@ -211,6 +218,9 @@ export class Registry {
           json: (peer, method, path, body, options) => deps.peers.json(moduleId, peer, method, path, body, options),
           upload: (peer, path, file, options) => deps.peers.upload(moduleId, peer, path, file, options),
         } satisfies PeerCaller,
+        // Data, next to the capabilities: which CLI this host runs (design D2). Never absent in a context
+        // the registry builds.
+        driver: deps.driver ?? DEFAULT_DRIVER,
       }
 
       entries.push({

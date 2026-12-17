@@ -20,7 +20,7 @@
  */
 
 import { homedir } from 'node:os'
-import { uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import { sessionsConfigSchema, UPLOAD_MAX_BYTES, type SessionsConfig } from './config.ts'
 import { createRegistryStore, factotumRootOf, registryFile } from './registry.ts'
 import { dictationRoutes } from './dictation/routes.ts'
@@ -822,6 +822,7 @@ export function sessionsModule(
         notify: ctx.notify,
         titles: ctx.config.titles,
         allowOutside: ctx.config.allowOutside,
+        driver: ctx.driver ?? DEFAULT_DRIVER,
         models: ctx.config.models,
         uploadMaxBytes: UPLOAD_MAX_BYTES,
         peers: ctx.peers,

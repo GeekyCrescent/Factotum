@@ -79,6 +79,7 @@ export function depsOf(rig: Rig, over: Partial<JobsDeps> = {}): JobsDeps & { rea
     log: captured.log,
     now: () => NOW,
     timers: realTimers,
+    driver: { name: 'claude' },
     claudeBin: FAKE_CLAUDE,
     sendMail: async () => ({ ok: false, phase: 'before-data', reason: 'no SMTP in tests' }),
     fetch: async () => {

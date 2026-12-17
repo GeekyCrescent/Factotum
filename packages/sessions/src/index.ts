@@ -66,8 +66,8 @@ export { claudeOneShotArgs } from './drivers/claude/oneshot.ts'
 export { driverFor } from './drivers/index.ts'
 export { runOneShot, startOneShot } from './drivers/oneshot-run.ts'
 export type { OneShotRun, OneShotRunOptions, RawOutcome, StderrKeep } from './drivers/oneshot-run.ts'
-export { CLAUDE_ALIASES, resolveEffort, resolveModel } from './drivers/models.ts'
-export type { ResolvedEffort, ResolvedModel } from './drivers/models.ts'
+export { checkModels, CLAUDE_ALIASES, resolveEffort, resolveModel } from './drivers/models.ts'
+export type { ModelUse, ResolvedEffort, ResolvedModel } from './drivers/models.ts'
 export type {
   Driver,
   GateFiles,

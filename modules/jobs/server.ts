@@ -19,7 +19,7 @@
  * for is off, with that reason.
  */
 
-import type { FactotumModule, Logger, ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, type FactotumModule, type Logger, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import type { DecideAnswer, SendKind, SendView } from './client/contract.ts'
 import { jobsConfigSchema } from './config.ts'
 import {
@@ -250,6 +250,7 @@ export function jobsModule(createJobs: CreateJobs): FactotumModule<unknown> {
         now: ctx.now,
         timers: ctx.timers,
         notify: ctx.notify,
+        driver: ctx.driver ?? DEFAULT_DRIVER,
       })
       if (!created.ok) {
         // The kernel keeps a failed start's reason and does NOT log it (`registry.ts`, `startAll`).

@@ -23,6 +23,7 @@ import { assemble, keyOf, type AccountOutcome, type BatchTally } from './digest/
 import { openDigestStore, type DigestStore } from './digest/store.ts'
 import { openMarksStore, type MarksStore } from './marks/store.ts'
 import { connectImapFlow, readPassword } from '@factotum/mail'
+import { checkModels } from '@factotum/sessions'
 import { fetchAccount, type FetchedMail } from './mail/fetch.ts'
 import type { AccountStatus, AccountView, CreateInboxResult, Inbox, InboxDeps, InboxStatus, Progress } from './types.ts'
 
@@ -50,6 +51,10 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
   const parsed = parseInboxConfig(deps.config)
   if (!parsed.ok) return { ok: false, reason: parsed.reason }
   const config = parsed.config
+  // Its model and effort, through the host's driver (spec 2026-12-15-codex-como-motor, D3): one with no
+  // equivalent switches this module off, by the same path as a bad config (criterion 14).
+  const models = checkModels(deps.driver, [{ where: 'inbox.model', model: config.model, effort: config.effort }])
+  if (!models.ok) return { ok: false, reason: models.reason }
   const runDir = join(deps.stateDir, 'run')
   const digestsDir = join(deps.stateDir, 'digests')
   const marksDir = join(deps.stateDir, 'marks')

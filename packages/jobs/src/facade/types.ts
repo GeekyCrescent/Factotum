@@ -12,7 +12,7 @@
  * as module paths. Every batch item carries `seen` (D15 «Lo que se vio es lo que se aprueba»).
  */
 
-import type { Logger, Notifier, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Notifier, Timers } from '@factotum/core'
 import type { ConnectImap, PasswordResult, SendInput, SendResult } from '@factotum/mail'
 
 import type { MailHealth, FileStat } from '../mail-health.ts'
@@ -50,6 +50,11 @@ export interface JobsDeps {
   readonly timers: Timers
   /** `ctx.notify`: the push of an interview or an offer (D16). Without it, no push (the event stays). */
   readonly notify?: Notifier | undefined
+  /**
+   * The CLI behind every generation (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
+   * REQUIRED on both sides, so forgetting it fails to compile instead of running Claude on a Codex host.
+   */
+  readonly driver: DriverChoice
   // The seams below are for tests and dev only — never from the configuration.
   /** fake-claude; `CLAUDE_BIN`/`claude` without it. */
   readonly claudeBin?: string | undefined

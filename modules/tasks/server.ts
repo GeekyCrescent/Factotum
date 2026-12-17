@@ -12,7 +12,7 @@
  * that throws, the kernel frees the timers and never calls `stop`, so the link must still be empty.
  */
 
-import type { FactotumModule, ModuleContext, ModuleRequest, ModuleResponse, RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import { tasksConfigSchema } from './config.ts'
 import { phoneRoutes } from './phone-routes.ts'
 import { CYCLE_ID_PATTERN, type CreateTasks, type Relay, type Result, type TaskError, type Tasks, type TasksLink } from './types.ts'
@@ -185,6 +185,7 @@ export function tasksModule(createTasks: CreateTasks, link: TasksLink, options: 
         timers: ctx.timers,
         notify: ctx.notify,
         peers: ctx.peers,
+        driver: ctx.driver ?? DEFAULT_DRIVER,
       })
       if (!created.ok) {
         // The kernel keeps a failed start's reason in the module's state and does NOT log it

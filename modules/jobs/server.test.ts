@@ -134,6 +134,16 @@ test('start hands over the raw fragment and the kernel’s state dir, clock, tim
   assert.equal(setups[0]?.now().toISOString(), '2026-11-13T00:00:00.000Z')
 })
 
+test('the host’s driver crosses to createJobs; a context without one is claude (spec 2026-12-15, D2)', async () => {
+  const { setups } = await started()
+  assert.deepEqual(setups[0]?.driver, { name: 'claude' })
+  const seen: JobsSetup[] = []
+  const codex = { name: 'codex' as const, models: { sonnet: 'gpt-6.1-sol', haiku: 'gpt-5.6-luna' } }
+  const module = jobsModule(async (setup) => (seen.push(setup), { ok: true, jobs: fakeJobs({ log: [] }, {}) }))
+  await module.start!({ ...context([]), driver: codex })
+  assert.deepEqual(seen[0]?.driver, codex)
+})
+
 test('stop stops the engine', async () => {
   const { stop, calls } = await started()
   await stop()

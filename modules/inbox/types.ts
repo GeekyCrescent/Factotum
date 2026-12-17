@@ -11,7 +11,7 @@
  * the assignment in `main.ts` would stop catching an argument that changes shape.
  */
 
-import type { Logger, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
 
 export type Category = 'action' | 'unsubscribe' | 'spam' | 'info'
 export type EntryCategory = Category | 'unclassified'
@@ -148,6 +148,11 @@ export interface InboxSetup {
   readonly log: Logger
   readonly now: () => Date
   readonly timers: Timers
+  /**
+   * The CLI that classifies (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude. REQUIRED on
+   * both sides, so a module that forgot it does not compile instead of running Claude on a Codex host.
+   */
+  readonly driver: DriverChoice
 }
 
 export type CreateInboxResult = { readonly ok: true; readonly inbox: Inbox } | { readonly ok: false; readonly reason: string }

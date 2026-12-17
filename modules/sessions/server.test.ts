@@ -162,12 +162,24 @@ test('start() builds the engine with the setup WHOLE, and reconciles before serv
     'uploadMaxBytes',
     // The models a launch may choose from, from the same schema.
     'models',
+    // The CLI that runs the turns, `ctx.driver` or claude (spec 2026-12-15-codex-como-motor, D2).
+    'driver',
   ].sort())
+  // A context without `driver` (every test-built one) is a claude host.
+  assert.deepEqual(setup.driver, { name: 'claude' })
   assert.equal(setup.stateDir, '/state/modules/sessions')
   // Three levels above `<root>/<env>/modules/sessions`; this fixture has no env level, so `/`.
   assert.equal(setup.factotumRoot, '/')
   assert.equal(setup.registry.file, '/state/modules/sessions/projects.json')
   assert.equal(reconciled, 1)
+})
+
+test('the host’s driver from the context crosses to the engine as it is (design D2)', async () => {
+  let setup: EngineSetup | undefined
+  const module = sessionsModule(async (given) => ((setup = given), fakeEngine()), () => 'http://host:7778')
+  const codex = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+  await module.start!({ ...context(EMPTY), driver: codex })
+  assert.deepEqual(setup?.driver, codex)
 })
 
 test('the hookUrl crosses as a THUNK, unevaluated, because at step 12 there is no answer yet', async () => {

@@ -4,6 +4,8 @@
  */
 
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { insertApp, queueStore } from './ai/test-queue.ts'
@@ -27,6 +29,20 @@ test('C1: a bad config switches jobs off with its reason; relay mode answers onl
   const relay = await createJobs(depsOf(rig, { config: { mode: 'relay', relayTo: 'omarchy' } }))
   assert.ok(relay.ok && 'relay' in relay)
   assert.deepEqual(relay.relay.where(), { mode: 'relay', host: 'omarchy' })
+  await relay.relay.stop()
+})
+
+test('with codex, a model with no equivalent switches jobs off naming it, before the base is opened; a relay asks nothing (spec 2026-12-15, crit. 14)', async () => {
+  using base = tempBase()
+  const rig = rigIn(base.dir)
+  const partial = { name: 'codex' as const, models: { sonnet: 'gpt-6.1-sol' } }
+  const off = await createJobs(depsOf(rig, { driver: partial }))
+  assert.equal(off.ok, false)
+  assert.match(off.ok ? '' : off.reason, /^jobs\.claude\.models\.classify: haiku has no equivalent in driver\.models/)
+  assert.equal(existsSync(join(rig.stateDir, 'jobs.db')), false, 'nothing opened for a module that does not start')
+
+  const relay = await createJobs(depsOf(rig, { driver: { name: 'codex' }, config: { mode: 'relay', relayTo: 'omarchy' } }))
+  assert.ok(relay.ok && 'relay' in relay)
   await relay.relay.stop()
 })
 

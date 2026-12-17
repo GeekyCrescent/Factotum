@@ -97,6 +97,16 @@ test('the module: id mockups, its nav entry, and its fragment carried unparsed',
   assert.deepEqual(mockupsConfigSchema.parse(fragment), fragment)
 })
 
+test('the host’s driver crosses to createMockups; a context without one is claude (spec 2026-12-15, D2)', async () => {
+  const { deps } = await started()
+  assert.deepEqual(deps[0]?.driver, { name: 'claude' })
+  const seen: MockupsDeps[] = []
+  const codex = { name: 'codex' as const, models: { 'opus[1m]': 'gpt-6.3-astra' } }
+  const module = mockupsModule(async (setup) => (seen.push(setup), { ok: true, mockups: fakeMockups([], {}) }), recordingLink([]))
+  await module.start!({ ...context(), driver: codex })
+  assert.deepEqual(seen[0]?.driver, codex)
+})
+
 test('crit. 4: before start finishes, every route answers 503 starting, no-store', async () => {
   const module = mockupsModule(async () => ({ ok: false, reason: 'x' }), recordingLink([]))
   const routes = module.routes!(context())

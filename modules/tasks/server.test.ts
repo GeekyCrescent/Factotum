@@ -182,6 +182,16 @@ test('start hands over the raw fragment and the kernel’s state, log, timers an
   assert.deepEqual(events, ['created', 'fill'])
 })
 
+test('the host’s driver crosses to createTasks; a context without one is claude (spec 2026-12-15, D2)', async () => {
+  const { setups } = await started()
+  assert.deepEqual(setups[0]?.driver, { name: 'claude' })
+  const seen: TasksSetup[] = []
+  const codex = { name: 'codex' as const, models: { sonnet: 'gpt-6.1-sol' } }
+  const module = tasksModule(async (setup) => (seen.push(setup), { ok: true, tasks: fakeTasks({ log: [] }, {}) }), recordingLink([]), {})
+  await module.start!({ ...context(), driver: codex })
+  assert.deepEqual(seen[0]?.driver, codex)
+})
+
 test('the dev clock offset shifts the module’s now, and only that (S13)', async () => {
   const { setups } = await started({}, { nowOffsetMs: 7 * 24 * 60 * 60 * 1000 })
   assert.equal(setups[0]?.now().toISOString(), '2026-10-20T23:00:00.000Z')

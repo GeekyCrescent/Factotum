@@ -45,6 +45,7 @@ interface Options {
 async function world(site: string, options: Options = {}) {
   const stateDir = await mkdtemp(join(tmpdir(), 'factotum-pull-state-'))
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry: memoryRegistry({ sites: [{ id: 'work', path: site }] }),
