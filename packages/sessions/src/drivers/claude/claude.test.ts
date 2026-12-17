@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { StreamTranslator } from '../../parse.ts'
 import { hookSettings, serializeSettings } from '../../permissions/settings.ts'
 import { buildArgs } from '../../run.ts'
+import { codexDriver } from '../codex/index.ts'
 import { driverFor } from '../index.ts'
 import type { OneShotInput, SessionArgsInput } from '../types.ts'
 import { claudeDriver } from './index.ts'
@@ -17,11 +18,15 @@ const SESSION: SessionArgsInput = {
   contextPath: undefined,
   resume: false,
   model: 'fable',
+  hookUrl: 'http://127.0.0.1:7877',
+  contextText: undefined,
+  threadId: undefined,
+  effort: undefined,
 }
 
-test('driverFor: claude is the Claude driver; codex is not built yet and says so', () => {
+test('driverFor: claude is the Claude driver, codex the Codex one (block D)', () => {
   assert.equal(driverFor({ name: 'claude' }), claudeDriver)
-  assert.throws(() => driverFor({ name: 'codex' }), /codex driver is not built yet/)
+  assert.equal(driverFor({ name: 'codex' }), codexDriver)
 })
 
 test('the Claude driver is today’s CLI: claude, buildArgs, no env, no stdin', () => {

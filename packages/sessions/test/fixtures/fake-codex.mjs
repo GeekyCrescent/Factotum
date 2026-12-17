@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+/**
+ * A stand-in for `codex exec --json …`, so a Codex turn runs in a test without quota (spec
+ * 2026-12-15-codex-como-motor, D). It answers with the lines measured in tasks §M A1/A2/A7b:
+ *
+ * - `thread.started` with a NEW UUID on a first turn, and THE SAME id on `exec resume <id>`;
+ * - one `agent_message` echoing stdin;
+ * - `turn.completed` whose usage is the thread's RUNNING total (100 input per turn so far).
+ *
+ * Every call appends `{ argv, stdin, env }` to `.fake-codex.calls` in its cwd (the project), one JSON
+ * line, so a test reads what reached the CLI. A prompt of `fail` ends in `turn.failed`; `nologin`
+ * exits 1 with Codex's own stderr and nothing on stdout, as A1 measured. `linger` keeps the turn
+ * alive until the test drops `.fake-codex.go` in the cwd.
+ */
+import { appendFileSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+
+const args = process.argv.slice(2)
+let stdin = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => (stdin += chunk))
+process.stdin.on('end', () => {
+  const calls = '.fake-codex.calls'
+  const before = existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').filter(Boolean).length : 0
+  appendFileSync(
+    calls,
+    `${JSON.stringify({ argv: args, stdin, env: { FACTOTUM_SESSION_ID: process.env.FACTOTUM_SESSION_ID, FACTOTUM_DAEMON_URL: process.env.FACTOTUM_DAEMON_URL } })}\n`,
+  )
+  if (stdin === 'nologin') {
+    process.stderr.write('Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n')
+    process.exit(1)
+  }
+  const resume = args[0] === 'exec' && args[1] === 'resume'
+  const thread = resume ? args[2] : randomUUID()
+  const turns = before + 1
+  const say = (line) => process.stdout.write(`${JSON.stringify(line)}\n`)
+  say({ type: 'thread.started', thread_id: thread })
+  say({ type: 'turn.started' })
+  if (stdin === 'fail') {
+    say({ type: 'turn.failed', error: { message: 'The model is not supported.' } })
+    process.exit(1)
+  }
+  say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: `echo: ${stdin}`, phase: 'final_answer' } })
+  const end = () => say({ type: 'turn.completed', usage: { input_tokens: 100 * turns, cached_input_tokens: 50 * turns, output_tokens: 10 * turns } })
+  if (stdin !== 'linger') return end()
+  // `linger`: the turn stays alive until the test drops `.fake-codex.go` in the cwd (10 s at most).
+  const deadline = Date.now() + 10_000
+  const poll = setInterval(() => {
+    if (!existsSync('.fake-codex.go') && Date.now() < deadline) return
+    clearInterval(poll)
+    if (existsSync('.fake-codex.go')) unlinkSync('.fake-codex.go')
+    end()
+  }, 20)
+})

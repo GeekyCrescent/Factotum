@@ -300,6 +300,8 @@ export type LaunchResult =
   | { readonly outcome: 'stale'; readonly freshness: FreshnessReport }
   | { readonly outcome: 'rejected'; readonly reason: string }
   | { readonly outcome: 'moved'; readonly to: string }
+  /** A conversation of the other CLI (spec 2026-12-15-codex-como-motor, P1): read-only on this host. */
+  | { readonly outcome: 'other-driver'; readonly driver: 'claude' | 'codex' }
 
 export interface SessionSummary {
   readonly id: string

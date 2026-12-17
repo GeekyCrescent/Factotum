@@ -74,6 +74,20 @@ export const EXPIRED_TEXT =
 export const CANCELLED_TEXT = 'The session was cancelled while the questions were open. There is no decision.'
 export const SHUTDOWN_TEXT = 'Factotum stopped while the questions were open. There is no decision.'
 
+/**
+ * What a RELEASED ask answers at once (spec 2026-12-15-codex-como-motor, D5c): not an error, and an order.
+ * Measured (§M A7b): without «do not wait» the model made a wait of its own before closing the turn.
+ */
+export const RELEASED_TEXT =
+  'Question sent to the owner; they have not answered yet. End your turn NOW: do not wait and do not call any other tool. ' +
+  'Their answer will reach you in a new message.'
+
+/** The line a released ask adds to the server's instructions, and to Codex's first-turn instructions. */
+export const RELEASE_INSTRUCTION = `- ${TOOL_NAME} returns at once with Codex: after asking, end your turn without waiting or calling other tools; the answer comes as the next message.`
+
+/** How the owner's answer opens the turn that carries it (D5c). */
+export const ANSWER_PREFIX = `The owner answered your ${TOOL_NAME} question:`
+
 export interface ToolResult {
   readonly content: readonly { readonly type: 'text'; readonly text: string }[]
   readonly isError?: true
@@ -104,6 +118,8 @@ export interface McpDeps {
   readonly extra?: readonly McpExtraFamily[]
   /** Where a clashing name is reported, once per name. */
   readonly warn?: (message: string) => void
+  /** `release` (Codex, D5c): the instructions say `ask_owner` returns at once. Absent: `hold`, as before. */
+  readonly asks?: 'hold' | 'release'
 }
 
 /**
@@ -257,7 +273,7 @@ export async function handleMcp(deps: McpDeps, sessionId: string, message: unkno
         protocolVersion: typeof asked === 'string' ? asked : DEFAULT_PROTOCOL,
         capabilities: { tools: {} },
         serverInfo: { name: SERVER_NAME, version: '0.0.0' },
-        instructions: INSTRUCTIONS,
+        instructions: deps.asks === 'release' ? `${INSTRUCTIONS}\n${RELEASE_INSTRUCTION}` : INSTRUCTIONS,
       })
     }
     case 'ping':

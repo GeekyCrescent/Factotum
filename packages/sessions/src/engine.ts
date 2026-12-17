@@ -14,7 +14,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { MAX_UPLOAD_BYTES, type Logger, type NotificationMessage, type PeerCaller } from '@factotum/core'
 import { createAnnounced } from './announced.ts'
-import { checkProjectSettings } from './context/project-settings.ts'
+import { checkCodexProjectFiles, checkProjectSettings } from './context/project-settings.ts'
 import { createHubContext } from './context/session-context.ts'
 import { decideStop, isDocumentPath, listedDocuments, parseStopPayload } from './context/stop-check.ts'
 import { createTurnWrites } from './context/turn-writes.ts'
@@ -41,11 +41,12 @@ import { previewOf, type AskPreview } from './permissions/preview.ts'
 import { agentOf, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
 import { ASK_TIMEOUT_SECONDS } from './permissions/settings.ts'
 import { driverFor } from './drivers/index.ts'
-import { checkModels } from './drivers/models.ts'
+import type { Driver } from './drivers/types.ts'
+import { checkModels, resolveModel } from './drivers/models.ts'
 import { PAGE_SIZE } from './history.ts'
 import { createCallers } from './callers.ts'
 import { mcpConfig, serializeMcpConfig } from './questions/config.ts'
-import { handleMcp, NOT_RUNNING, toolText, type McpExtraFamily } from './questions/mcp.ts'
+import { handleMcp, NOT_RUNNING, RELEASE_INSTRUCTION, toolText, type McpExtraFamily } from './questions/mcp.ts'
 import { createQuestions } from './questions/owner.ts'
 import { createParts } from './parts.ts'
 import { createHandoff } from './handoff/index.ts'
@@ -54,7 +55,7 @@ import { searchHistory } from './search.ts'
 import { usageOver } from './usage.ts'
 import { createServices, type ServiceSeams } from './services/wire.ts'
 import type { DiskProbe, Site } from './sites.ts'
-import { SessionStore, type RemoveOutcome } from './store.ts'
+import { SessionStore, type RemoveOutcome, type TokenCount } from './store.ts'
 import { createTitler } from './titler/index.ts'
 import { ownerUploadIds, promptOf, stripRefs } from './uploads/refs.ts'
 import { createUploadStore } from './uploads/store.ts'
@@ -94,6 +95,10 @@ const BEING_REMOVED = 'this project is being removed'
 /** A `handoff-*` holder (spec 2026-10-07-dos-hosts, D9): `rejected`, never `busy` — there is no session to cancel. */
 export const HANDING_OFF = 'this project is being moved to another host'
 const DELETED = 'that conversation was deleted'
+/** The log's line for a turn that carries the owner's answers to the agent (D5c). */
+export const ANSWERS_PASSED = '(the answers above were passed to the agent)'
+/** The log's line when they could not be: the owner can still say it by hand. */
+export const ANSWER_NOT_PASSED = 'the answers above could not be passed to the agent; reply with them by hand'
 const CANCELLED_REASON = 'cancelled by the owner'
 const SHUTDOWN_REASON = 'the daemon was shutting down'
 
@@ -109,6 +114,11 @@ const NOTICEABLE_REASONS: ReadonlySet<string> = new Set([SHUTDOWN_REASON, CRASH_
  */
 export interface EngineDeps {
   readonly bin?: string
+  /**
+   * The driver, for a test: a Codex one whose `preflight` passes without a real gate. Never from the
+   * configuration; without it, `driverFor(setup.driver)`.
+   */
+  readonly driver?: Driver
   /** How long an ask waits for the owner. A seam for the same reason: a test cannot wait an hour. */
   readonly askTimeoutMs?: number
   /** Whether the rules for a folder ignore case. Defaults to macOS; a test picks. */
@@ -137,6 +147,10 @@ interface SessionFiles {
   readonly mcp: string
   /** The hub pointers, written on the FIRST turn only; `undefined` on a resume or with nothing to say. */
   readonly context: string | undefined
+  /** The same pointers as text, for a driver that takes them in argv (Codex, `developer_instructions`). */
+  readonly contextText: string | undefined
+  /** The daemon's base URL, as the files were written with it. */
+  readonly base: string
   /** This turn's hub match, for the Stop check; `undefined` without a readable vault. */
   readonly hub: HubMatch | undefined
 }
@@ -176,7 +190,17 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     ...(setup.titles.enabled ? [{ where: 'sessions.titles', model: setup.titles.model, effort: setup.titles.effort }] : []),
   ])
   if (!checked.ok) throw new Error(checked.reason)
-  const driver = driverFor(setup.driver)
+  const driver = deps.driver ?? driverFor(setup.driver)
+  /**
+   * Codex's first-turn instructions (`developer_instructions`): the hub pointers, and how a released
+   * `ask_owner` works (D5c; measured: without the line the model waited by itself before closing).
+   * Claude keeps its pointers in `context.md`, untouched.
+   */
+  const codexInstructions = (hub: string | undefined): string | undefined =>
+    driver.asks === 'release' ? [hub, RELEASE_INSTRUCTION].filter((part) => part !== undefined).join('\n\n') : hub
+  /** A model of the config (or none) in the driver's name; `undefined` stays the owner's default. */
+  const resolveModelFor = (model: string | undefined): { ok: true; model: string | undefined } | { ok: false; reason: string } =>
+    model === undefined ? { ok: true, model: undefined } : resolveModel(setup.driver, model)
   await store.ensureRoots()
 
   // What the CLI announces it can invoke (spec 2026-10-03-skills-a-mano, D2): read once here, and
@@ -207,7 +231,10 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     ),
   }
   async function projectRefusal(site: Site): Promise<string | undefined> {
-    const verdict = await checkProjectSettings(site.path, projectSettingsFs)
+    // Each CLI loads its own project layer: Claude's `.claude/settings.json` and `.mcp.json`, Codex's
+    // `.codex/…` (criterion 11b). Only the one this host runs is read.
+    const check = driver.name === 'codex' ? checkCodexProjectFiles : checkProjectSettings
+    const verdict = await check(site.path, projectSettingsFs)
     return verdict.kind === 'refused' ? verdict.reason : undefined
   }
 
@@ -320,7 +347,33 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     timers: setup.timers,
     timeoutMs: deps.askTimeoutMs ?? ASK_TIMEOUT_SECONDS * 1000,
     callers,
+    mode: driver.asks,
+    onAnswered: (sessionId, text) => deliverAnswer(sessionId, text),
   })
+  /**
+   * The owner's answers to a RELEASED ask (D5c), by session: while the turn that asked is still running
+   * they wait here, and go as ONE reply when it ends (`finalize`); with no turn running, at once.
+   */
+  const pendingAnswers = new Map<string, string[]>()
+  function deliverAnswer(sessionId: string, text: string): void {
+    if (live.has(sessionId)) {
+      pendingAnswers.set(sessionId, [...(pendingAnswers.get(sessionId) ?? []), text])
+      return
+    }
+    void sendAnswers(sessionId, [text])
+  }
+  /** A reply carrying the answers. One that cannot start is said in the log, so the owner can reply by hand. */
+  async function sendAnswers(sessionId: string, texts: readonly string[]): Promise<void> {
+    try {
+      const result = await replyTurn(sessionId, texts.join('\n\n'), true)
+      if (result.outcome === 'started') return
+      const why = result.outcome === 'rejected' ? result.reason : result.outcome
+      log.warn(`the owner's answer to session ${sessionId} could not resume it: ${why}`)
+      await store.append(sessionId, { kind: 'message', role: 'user', text: `${ANSWER_NOT_PASSED} (${why})` })
+    } catch (error) {
+      log.warn(`the owner's answer to session ${sessionId} could not resume it: ${error instanceof Error ? error.message : 'error'}`)
+    }
+  }
   // Background services (spec 2026-10-02-servicios-en-segundo-plano, D10): all in `services/`, wired once.
   // `services`, never `table`: that is `createParts`'.
   const services = createServices({
@@ -383,13 +436,15 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const base = setup.hookUrl()
     const settings = store.settingsFile(sessionId)
     const mcp = store.mcpConfigFile(sessionId)
-    await writeFile(settings, driver.gateFiles({ hookUrl: base }).settings, 'utf8')
+    // Claude's gate is this file; Codex declares its own by `-c` and has none (D5).
+    const gate = driver.gateFiles({ hookUrl: base }).settings
+    if (gate !== undefined) await writeFile(settings, gate, 'utf8')
     await writeFile(mcp, serializeMcpConfig(mcpConfig(base, sessionId)), 'utf8')
     const { hub, text } = await hubContext.forFolder(site.path)
-    if (resume || text === undefined) return { settings, mcp, context: undefined, hub }
+    if (resume || text === undefined) return { settings, mcp, context: undefined, contextText: undefined, hub, base }
     const context = store.contextFile(sessionId)
     await writeFile(context, text, 'utf8')
-    return { settings, mcp, context, hub }
+    return { settings, mcp, context, contextText: text, hub, base }
   }
 
   /**
@@ -425,7 +480,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     turnWrites.forget(sessionId)
     // A process that ended by itself with a batch open (criterion 42): closed, and its `settled`
     // written BEFORE the terminal state below. After a Cancel there is nothing left to close.
-    await closeQuestions(sessionId)
+    // RELEASED asks (Codex, D5c) are the exception: ending the turn is what the agent was told to do,
+    // and the batch waits for the owner; only a cancel closes it.
+    if (driver.asks === 'hold' || state === 'cancelled') await closeQuestions(sessionId)
     // A `start_service` half way when the CLI died: its `started` and `ended` go before the state (criterion 43).
     await services.table.pending(sessionId)
 
@@ -454,6 +511,11 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     } finally {
       live.delete(sessionId)
     }
+    // Answers that came while the turn ran (D5c): ONE reply now that it is over. A cancel drops them.
+    const answered = pendingAnswers.get(sessionId)
+    pendingAnswers.delete(sessionId)
+    if (answered !== undefined && state === 'cancelled') log.info(`session ${sessionId} was cancelled with ${answered.length} answer(s) not yet passed to the agent`)
+    if (answered !== undefined && state !== 'cancelled') void sendAnswers(sessionId, answered)
   }
 
   function stateOf(
@@ -465,6 +527,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     if (reported?.state === 'failed') return reported
     if (exit.code === 0) return { state: 'finished', reason: undefined }
     if (exit.signal !== null) return { state: 'cancelled', reason: `stopped with ${exit.signal}` }
+    // A failure the driver knows, in the owner's words (not installed, no login: design §11).
+    const known = driver.describeExit(exit)
+    if (known !== undefined) return { state: 'failed', reason: known }
     return { state: 'failed', reason: exit.stderr === '' ? `exited with code ${exit.code}` : exit.stderr }
   }
 
@@ -475,7 +540,10 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     text: string,
     files: SessionFiles,
     resume: boolean,
+    /** ALREADY RESOLVED for the driver (`resolveModel`): what reaches argv. */
     model: string | undefined,
+    /** The CLI's thread and what it had used, from `meta.json`; both `undefined` on a first turn and with Claude. */
+    thread: { readonly id: string | undefined; readonly usage: TokenCount | undefined },
   ): Live {
     /**
      * FINALIZE IS THE ONLY THING THAT WRITES A TERMINAL STATE, and this is where that
@@ -503,11 +571,24 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         settingsPath: files.settings,
         mcpConfigPath: files.mcp,
         contextPath: files.context,
+        // Codex gets the hub pointers as instructions, and with them how its `ask_owner` works (D5c).
+        contextText: resume ? undefined : codexInstructions(files.contextText),
+        hookUrl: files.base,
+        threadId: thread.id,
+        effort: undefined,
         resume,
         model,
       },
       cwd: site.path,
+      threadUsage: thread.usage,
       onInit: announced.take,
+      // Codex's thread id, the moment it says it (A2: it cannot be chosen): a reply passes it to argv.
+      // Queued on the session's chain like any meta write; a failure is said, and the next reply refuses.
+      onThread: (threadId) => {
+        void store
+          .patchMeta(sessionId, (current) => ({ ...current, threadId }))
+          .catch((error: unknown) => log.warn(`the thread id of session ${sessionId} was not saved: ${error instanceof Error ? error.message : 'error'}`))
+      },
       onEvent: async (event) => {
         if (event.kind === 'state' && event.state !== 'running') {
           reported = { state: event.state, reason: event.reason }
@@ -530,6 +611,18 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     // ordinary-looking 143.
     Object.assign(entry, {
       settled: run.done.then(async (exit) => {
+        // The turn's tokens (Codex, A7b): the thread's new total in the meta for the next turn, and this
+        // turn's own in the log line that measures it. Before finalize, so it is on disk with the state.
+        // A count that cannot be saved must never strand the session: logged, and finalize runs anyway.
+        if (exit.usage !== undefined) {
+          const { turn, thread: total } = exit.usage
+          log.info(`session ${sessionId} turn used ${turn.input} input (${turn.cached} cached), ${turn.output} output tokens`)
+          try {
+            await store.patchMeta(sessionId, (current) => ({ ...current, threadUsage: total }))
+          } catch (error) {
+            log.warn(`the token count of session ${sessionId} was not saved: ${error instanceof Error ? error.message : 'error'}`)
+          }
+        }
         const { state, reason } = entry.cancelled
           ? ({ state: 'cancelled' as SessionState, reason: CANCELLED_REASON })
           : stateOf(exit, reported)
@@ -641,6 +734,12 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     if (input.model !== undefined && !models.some((choice) => choice.model === input.model)) {
       return { outcome: 'rejected', reason: `no model "${input.model}" in the configured list` }
     }
+    // Checked when the module started; asked again so no unresolved alias ever reaches argv (D3).
+    const resolved = resolveModelFor(input.model)
+    if (!resolved.ok) return { outcome: 'rejected', reason: resolved.reason }
+    // BEFORE THE LOCK: what the driver's gate needs and argv does not show (Codex: trusted hooks, A6).
+    const ready = await driver.preflight({ cwd: site.path })
+    if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     const sessionId = uuidv7(setup.now().getTime())
     const acquired = await locks.acquire(input.siteId, sessionId, setup.now().toISOString(), modeFor(input.siteId))
@@ -698,6 +797,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         prompt: promptOf(input.text, uploads.root).slice(0, PROMPT_CHARS),
         agent: input.agent,
         model: input.model,
+        // Written once: a reply on another driver is refused (P1), and a meta without it is Claude's.
+        driver: driver.name,
       })
 
       if (site.isRepo && siblings > 0) {
@@ -714,7 +815,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A catalog entry can launch with no text, and an empty bubble says nothing.
       if (input.text.trim() !== '') await store.append(sessionId, { kind: 'message', role: 'user', text: input.text })
 
-      const running = spawnFor(sessionId, site, invoke, input.text, files, false, input.model)
+      const running = spawnFor(sessionId, site, invoke, input.text, files, false, resolved.model, { id: undefined, usage: undefined })
       await store.patchMeta(sessionId, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(sessionId, { kind: 'state', state: 'running', reason: undefined })
 
@@ -733,7 +834,12 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
 
   // --- reply ---------------------------------------------------------------
 
-  async function reply(id: string, text: string): Promise<LaunchResult> {
+  /**
+   * `fromAnswer`: the turn carries the owner's answers to a released ask (D5c). Otherwise the OWNER wrote
+   * in the chat, and with released asks any batch still open is closed as `cancelled` — answered in the
+   * chat, so a late answer cannot arrive afterwards as a surprise turn.
+   */
+  async function replyTurn(id: string, text: string, fromAnswer: boolean): Promise<LaunchResult> {
     if (stopped) throw new Error(STOPPED)
 
     if (!isSessionId(id)) return { outcome: 'rejected', reason: `"${id}" is not a session id` }
@@ -742,6 +848,15 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     if (meta.state === 'running') return { outcome: 'rejected', reason: 'that session is still running' }
     // Moved to the other host (spec 2026-10-07-dos-hosts, D8): one owner at a time, and it is not here.
     if (meta.movedTo !== undefined) return { outcome: 'moved', to: meta.movedTo }
+    // ANOTHER CLI'S THREAD (P1, unanswered: read-only). A Claude session cannot be resumed by Codex nor the
+    // other way round; the conversation stays readable. A meta without `driver` predates it: Claude.
+    const owner = meta.driver ?? 'claude'
+    if (owner !== driver.name) return { outcome: 'other-driver', driver: owner }
+    if (driver.name === 'codex' && meta.threadId === undefined) {
+      return { outcome: 'rejected', reason: 'this conversation never reported its Codex thread, so it cannot be resumed; launch a new one' }
+    }
+    const resolved = resolveModelFor(meta.model)
+    if (!resolved.ok) return { outcome: 'rejected', reason: resolved.reason }
 
     const found = await siteFor(meta.siteId)
     if (found.kind !== 'ok') return { outcome: 'rejected', reason: found.reason }
@@ -761,6 +876,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
 
     const entry = findInvokable(catalog, meta.entryId)
     if (!entry.ok) return { outcome: 'rejected', reason: entry.reason }
+
+    const ready = await driver.preflight({ cwd: site.path })
+    if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     // The lock is ASKED FOR AGAIN. Holding it across a finished session would block the
     // site for ever; not asking would let a second turn work on a site another session
@@ -808,10 +926,13 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
           text: `the site's path could not be compared: this session predates the check. Resumed in ${site.path}.`,
         })
       }
-      await store.append(id, { kind: 'message', role: 'user', text })
+      // The owner's own words, as before; a turn that carries answers shows a line, not the JSON the agent
+      // gets (the batch's `settled` already shows the answers).
+      await store.append(id, { kind: 'message', role: 'user', text: fromAnswer ? ANSWERS_PASSED : text })
+      if (!fromAnswer && driver.asks === 'release') await closeQuestions(id)
 
       // The model it launched on, not today's list: a conversation keeps answering on the model it began with.
-      const running = spawnFor(id, site, entry.invoke, text, files, true, meta.model)
+      const running = spawnFor(id, site, entry.invoke, text, files, true, resolved.model, { id: meta.threadId, usage: meta.threadUsage })
       await store.patchMeta(id, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(id, { kind: 'state', state: 'running', reason: undefined })
 
@@ -1230,7 +1351,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   return {
     handoff,
     launch,
-    reply,
+    reply: (id, text) => replyTurn(id, text, false),
     cancel,
     answer,
     inspect,
@@ -1283,7 +1404,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     // Mounted HERE: the questions' tool, the services' and the families from outside on one server
     // (spec 2026-10-02, D7; spec 2026-10-14-tareas-kanban, D7).
     mcp: async (sessionId, message) =>
-      await handleMcp({ askOwner: questions.askOwner, services: services.mcp, extra: agentTools, warn: (m) => log.warn(m) }, sessionId, message),
+      await handleMcp({ askOwner: questions.askOwner, services: services.mcp, extra: agentTools, warn: (m) => log.warn(m), asks: driver.asks }, sessionId, message),
     inspectQuestions: questions.inspect,
     answerQuestions: unlessStopped(questions.answer),
     sessionQuestions: async (sessionId) => (isSessionId(sessionId) ? await questions.inSession(sessionId) : []),

@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a27d0b-0678-7ab3-8269-35337330754b"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"probe","tool":"probe_wait","arguments":{"seconds":300},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"probe","tool":"probe_wait","arguments":{"seconds":300},"result":null,"error":{"message":"tool call error: tool call failed for `probe/probe_wait`\n\nCaused by:\n    timed out awaiting tools/call after 300s"},"status":"failed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"tool call error: tool call failed for `probe/probe_wait`\n\nCaused by:\n    timed out awaiting tools/call after 300s","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":126847,"cached_input_tokens":124057,"cache_write_input_tokens":0,"output_tokens":364,"reasoning_output_tokens":28}}

@@ -21,6 +21,7 @@
 
 import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { DRIVER_NAMES, type DriverName } from '@factotum/core'
 import { MODEL_NAME } from './catalog.ts'
 import { parseLog, stateFrom } from './events.ts'
 import { isSessionId } from './id.ts'
@@ -111,7 +112,35 @@ export interface SessionMeta {
    */
   readonly movedTo: string | undefined
   readonly movedAt: string | undefined
+  /**
+   * The CLI this conversation runs on (spec 2026-12-15-codex-como-motor, D4). `undefined` is a meta from
+   * before the field: CLAUDE. Same rule as `sitePath`: `T | undefined` AND REQUIRED, listed in
+   * `parseMeta`, or the next `patchMeta` erases it. Written once, at launch; a reply on another driver is
+   * refused (P1).
+   */
+  readonly driver: DriverName | undefined
+  /**
+   * The CLI's OWN thread id (Codex: `thread.started`, A2), which a resume passes to argv. It cannot be
+   * chosen, so it arrives after launch (`onThread`) and is in the `NewSession` omit list. Checked
+   * against the UUID pattern when read, like `model`: a meta from the other host is outside input.
+   */
+  readonly threadId: string | undefined
+  /**
+   * The thread's running token total as Codex last reported it (A7b): the next turn subtracts it to
+   * know its own usage. Written after each Codex turn; in the omit list.
+   */
+  readonly threadUsage: TokenCount | undefined
 }
+
+/** A thread's token counts: what came in, how much of it from the cache, what went out. */
+export interface TokenCount {
+  readonly input: number
+  readonly cached: number
+  readonly output: number
+}
+
+/** Codex's thread id: a UUID (v7 measured, A2). The pattern any version of it fits. */
+export const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * The order of the history, as ONE function: when the owner last wrote into
@@ -140,7 +169,19 @@ export type RemoveOutcome = 'removed' | 'unknown' | 'running'
 /** Everything but the parts the store owns. */
 export type NewSession = Omit<
   SessionMeta,
-  'state' | 'endedAt' | 'reason' | 'turns' | 'agentPid' | 'title' | 'autoTitle' | 'archivedAt' | 'touchedAt' | 'movedTo' | 'movedAt'
+  | 'state'
+  | 'endedAt'
+  | 'reason'
+  | 'turns'
+  | 'agentPid'
+  | 'title'
+  | 'autoTitle'
+  | 'archivedAt'
+  | 'touchedAt'
+  | 'movedTo'
+  | 'movedAt'
+  | 'threadId'
+  | 'threadUsage'
 >
 
 /** Where `importSession` is about to move something: the journal writes its intention first (D9). */
@@ -185,7 +226,21 @@ export function parseMeta(id: string, value: unknown): SessionMeta | undefined {
     touchedAt: text(json.touchedAt),
     movedTo: text(json.movedTo),
     movedAt: text(json.movedAt),
+    driver: isDriverName(json.driver) ? json.driver : undefined,
+    // Checked like `model`: a resume passes it to argv.
+    threadId: typeof json.threadId === 'string' && THREAD_ID.test(json.threadId) ? json.threadId : undefined,
+    threadUsage: tokenCountOf(json.threadUsage),
   }
+}
+
+const isDriverName = (value: unknown): value is DriverName => typeof value === 'string' && (DRIVER_NAMES as readonly string[]).includes(value)
+
+const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+function tokenCountOf(value: unknown): TokenCount | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { input, cached, output } = value as Partial<Record<keyof TokenCount, unknown>>
+  return isCount(input) && isCount(cached) && isCount(output) ? { input, cached, output } : undefined
 }
 
 export class SessionStore {
@@ -299,6 +354,9 @@ export class SessionStore {
         touchedAt: session.startedAt,
         movedTo: undefined,
         movedAt: undefined,
+        // The CLI's thread arrives after launch (`onThread`), and its usage after the first turn.
+        threadId: undefined,
+        threadUsage: undefined,
       }
       await this.#writeMeta(meta)
       this.#nextSeq.set(session.id, 0)

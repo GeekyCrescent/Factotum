@@ -36,6 +36,9 @@ const meta = (over: Partial<SessionMeta> = {}): SessionMeta => ({
   touchedAt: undefined,
   movedTo: undefined,
   movedAt: undefined,
+  driver: undefined,
+  threadId: undefined,
+  threadUsage: undefined,
   ...over,
 })
 

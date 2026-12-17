@@ -4,6 +4,7 @@
 
 import type { DriverChoice } from '@factotum/core'
 import { claudeDriver } from './claude/index.ts'
+import { codexDriver } from './codex/index.ts'
 import type { Driver } from './types.ts'
 
 export function driverFor(choice: DriverChoice): Driver {
@@ -11,8 +12,6 @@ export function driverFor(choice: DriverChoice): Driver {
     case 'claude':
       return claudeDriver
     case 'codex':
-      // Block D of the spec. Until then no config can carry it (`driver` reaches the root in block C),
-      // so this is a programming error, not a config one.
-      throw new Error('the codex driver is not built yet')
+      return codexDriver
   }
 }

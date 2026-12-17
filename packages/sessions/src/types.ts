@@ -23,7 +23,7 @@
  * catching an argument that changes shape — half of what it exists to catch.
  */
 
-import type { DriverChoice, Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
+import type { DriverChoice, DriverName, Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
 import type { HandoffApi } from './handoff/index.ts'
 import type { AnsweredVia, SettledHow } from './questions/batches.ts'
 import type { McpTool, ToolResult } from './questions/mcp.ts'
@@ -341,6 +341,8 @@ export type LaunchResult =
   | { readonly outcome: 'rejected'; readonly reason: string }
   /** A reply to a conversation that went to the other host (spec 2026-10-07-dos-hosts, D8): read-only here. */
   | { readonly outcome: 'moved'; readonly to: string }
+  /** A reply to a conversation of the other CLI (spec 2026-12-15-codex-como-motor, P1): read-only here. */
+  | { readonly outcome: 'other-driver'; readonly driver: DriverName }
 
 export interface SessionSummary {
   readonly id: string

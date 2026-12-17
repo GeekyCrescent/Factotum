@@ -32,6 +32,9 @@ function meta(over: Partial<SessionMeta> = {}): SessionMeta {
     touchedAt: ago(1),
     movedTo: undefined,
     movedAt: undefined,
+    driver: undefined,
+    threadId: undefined,
+    threadUsage: undefined,
     ...over,
   }
 }

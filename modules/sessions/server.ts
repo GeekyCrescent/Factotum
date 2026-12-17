@@ -212,6 +212,9 @@ function fromLaunch(result: LaunchResult): ModuleResponse {
       }
     case 'rejected':
       return invalid(result.reason)
+    case 'other-driver':
+      // A 409: valid, and not possible while this host runs the other CLI (P1). Read-only, like `moved`.
+      return conflict(`this conversation runs on ${result.driver}, and this host now runs another engine`, { driver: { name: result.driver } })
     case 'moved':
       // A 409 like a busy site, with where it went: the screen opens «Moved to …» (spec 2026-10-07, D12).
       return {

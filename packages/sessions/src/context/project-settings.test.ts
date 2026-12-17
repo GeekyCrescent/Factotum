@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkProjectSettings, judgeProjectSettings, SAFE_PROJECT_KEYS, type ProjectSettingsFs } from './project-settings.ts'
+import {
+  checkCodexProjectFiles,
+  checkProjectSettings,
+  CODEX_PROJECT_FILES,
+  judgeCodexProjectFiles,
+  judgeProjectSettings,
+  SAFE_PROJECT_KEYS,
+  type ProjectSettingsFs,
+} from './project-settings.ts'
 
 const judge = (settingsText: string | undefined, mcpJsonIn: string | undefined = undefined) => judgeProjectSettings({ settingsText, mcpJsonIn })
 
@@ -97,4 +105,41 @@ test('a parent\'s .claude/settings.json is NOT read: the CLI does not load it (m
 test('a settings file that exists but cannot be read is refused, not skipped', async () => {
   const verdict = await checkProjectSettings('/p', fs({ '/p/.claude/settings.json': '{}' }, ['/p/.claude/settings.json']))
   assert.equal(verdict.kind, 'refused')
+})
+
+// --- Codex (spec 2026-12-15-codex-como-motor, D3b, criterion 11b) ---------------------------------
+
+test('Codex: each file or folder of its project layer refuses, by presence, naming the path', async () => {
+  const repo = { '/repo/.git': '' }
+  for (const entry of CODEX_PROJECT_FILES) {
+    const verdict = await checkCodexProjectFiles('/repo', fs({ ...repo, [`/repo/${entry}`]: '' }))
+    assert.equal(verdict.kind, 'refused', entry)
+    assert.match(verdict.kind === 'refused' ? verdict.reason : '', new RegExp(`/repo/${entry.replace(/\./g, '\\.')}`))
+  }
+})
+
+test('Codex: AGENTS.md and AGENTS.override.md are instructions, not permissions: never refused', async () => {
+  const files = { '/repo/.git': '', '/repo/AGENTS.md': '', '/repo/AGENTS.override.md': '', '/repo/.claude/settings.json': '{"hooks":{}}' }
+  assert.deepEqual(await checkCodexProjectFiles('/repo', fs(files)), { kind: 'ok' })
+})
+
+test('Codex: from a subfolder up to the repository root, and no further', async () => {
+  const files = { '/home/o/.codex/config.toml': '', '/home/o/repo/.git': '', '/home/o/repo/.codex/hooks.json': '' }
+  assert.equal((await checkCodexProjectFiles('/home/o/repo/pkg/a', fs(files))).kind, 'refused')
+  // The owner's own ~/.codex sits above the repo root: never read as the project's.
+  const clean = { '/home/o/.codex/config.toml': '', '/home/o/repo/.git': '' }
+  assert.deepEqual(await checkCodexProjectFiles('/home/o/repo/pkg', fs(clean)), { kind: 'ok' })
+})
+
+test('Codex: with no repository, the folder alone — so a project under home never reaches ~/.codex', async () => {
+  const files = { '/home/o/.codex/config.toml': '', '/home/o/.codex/rules': '' }
+  assert.deepEqual(await checkCodexProjectFiles('/home/o/notes', fs(files)), { kind: 'ok' })
+  assert.equal((await checkCodexProjectFiles('/home/o/notes', fs({ '/home/o/notes/.codex/config.toml': '' }))).kind, 'refused')
+})
+
+test('Codex: a check that fails counts as found; the reason names no more than the paths, cleaned', async () => {
+  const failing: ProjectSettingsFs = { readFile: async () => '', exists: async (path) => (path.endsWith('.git') ? false : Promise.reject(new Error('EACCES'))) }
+  assert.equal((await checkCodexProjectFiles('/p', failing)).kind, 'refused')
+  assert.deepEqual(judgeCodexProjectFiles([]), { kind: 'ok' })
+  assert.doesNotMatch((judgeCodexProjectFiles(['/p/‮.codex/rules']) as { reason: string }).reason, /‮/)
 })

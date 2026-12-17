@@ -15,6 +15,10 @@ const SESSION: SessionArgsInput = {
   contextPath: '/state/context.md',
   resume: false,
   model: 'opus[1m]',
+  hookUrl: 'http://127.0.0.1:7877',
+  contextText: undefined,
+  threadId: undefined,
+  effort: undefined,
 }
 
 const quiet = async (): Promise<void> => {}

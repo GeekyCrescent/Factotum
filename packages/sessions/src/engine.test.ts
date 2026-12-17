@@ -687,7 +687,7 @@ test('cancelling a session that a dead daemon left behind closes it anyway', asy
     startedAt: new Date().toISOString(),
     sitePath: undefined,
     prompt: undefined,
-    agent: undefined, model: undefined,
+    agent: undefined, driver: undefined, model: undefined,
   })
 
   await engine.cancel(orphan)
@@ -765,7 +765,7 @@ test('reconcile through the facade releases a lock left by a dead daemon', async
   const { engine, stateDir, locks } = await world()
   const store = new SessionStore(sessionPaths(stateDir), () => new Date())
   const stale = '019965aa-0000-7000-8000-0000000000bb'
-  await store.create({ id: stale, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: stale, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
   await new SiteLocks(sessionPaths(stateDir), 999_999).acquire('work', stale, new Date().toISOString())
 
   await engine.reconcile()
@@ -1049,7 +1049,7 @@ test('a session that died WITH THE DAEMON is announced on the way back up, with 
   const { engine, stateDir, notices } = await world()
   const store = new SessionStore(sessionPaths(stateDir), () => new Date())
   const crashed = '019965aa-0000-7000-8000-0000000000cc'
-  await store.create({ id: crashed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: crashed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
   await new SiteLocks(sessionPaths(stateDir), 999_999).acquire('work', crashed, new Date().toISOString())
 
   await engine.reconcile()
@@ -1065,7 +1065,7 @@ test('a session stop() already closed is NOT announced a second time by reconcil
   const { engine, stateDir, notices } = await world()
   const store = new SessionStore(sessionPaths(stateDir), () => new Date())
   const closed = '019965aa-0000-7000-8000-0000000000dd'
-  await store.create({ id: closed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: closed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
   // What stop() leaves: a terminal meta over a lock it deliberately did not release.
   await store.patchMeta(closed, (m) => ({ ...m, state: 'cancelled', reason: 'the daemon was shutting down' }))
   await new SiteLocks(sessionPaths(stateDir), 999_999).acquire('work', closed, new Date().toISOString())
@@ -1080,7 +1080,7 @@ test('reconcile does not wait on a notice — a hanging push service cannot disa
   const { engine, stateDir } = await world({ notify: hanging })
   const store = new SessionStore(sessionPaths(stateDir), () => new Date())
   const crashed = '019965aa-0000-7000-8000-0000000000ee'
-  await store.create({ id: crashed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: crashed, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
   await new SiteLocks(sessionPaths(stateDir), 999_999).acquire('work', crashed, new Date().toISOString())
 
   await Promise.race([engine.reconcile(), new Promise((_, reject) => setTimeout(() => reject(new Error('reconcile waited')), 2_000))])
@@ -1620,7 +1620,7 @@ test('THE INDEX SEES WHAT RECONCILE WROTE: a session a crash left running lists 
   const store = new SessionStore(sessionPaths(stateDir), () => new Date())
   await store.ensureRoots()
   const stale = uuidv7()
-  await store.create({ id: stale, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: siteDir, agent: undefined, model: undefined, prompt: 'left running' })
+  await store.create({ id: stale, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: siteDir, agent: undefined, driver: undefined, model: undefined, prompt: 'left running' })
   await new SiteLocks(sessionPaths(stateDir), 999_999).acquire('work', stale, new Date().toISOString())
 
   const engine = await engineOver(stateDir, [{ id: 'work', path: siteDir }])
@@ -1834,7 +1834,7 @@ test('REMOVED PROJECTS: conversations whose project is not registered are counte
   await store.ensureRoots()
   for (let i = 0; i < 3; i++) {
     const id = uuidv7()
-    await store.create({ id, siteId: 'demo', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: 'old' })
+    await store.create({ id, siteId: 'demo', entryId: 'free', startedAt: new Date().toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: 'old' })
     await store.patchMeta(id, (m) => ({ ...m, state: 'finished' }))
   }
   const engine = await engineOver(stateDir, [{ id: 'a', path: a }])

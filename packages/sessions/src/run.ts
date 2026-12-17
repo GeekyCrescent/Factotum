@@ -9,7 +9,8 @@
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Invoke } from './catalog.ts'
-import type { Driver, SessionArgsInput } from './drivers/types.ts'
+import type { Driver, SessionArgsInput, TurnUsage } from './drivers/types.ts'
+import type { TokenCount } from './store.ts'
 import { clip, MAX_ERROR_CHARS } from './parse.ts'
 import type { EventInput } from './types.ts'
 
@@ -106,6 +107,8 @@ export interface AgentExit {
   readonly signal: string | null
   /** Accumulated and clipped. Enough to say what went wrong, not a second log. */
   readonly stderr: string
+  /** The turn's tokens, when the driver's CLI reported them (Codex, A7b); Claude: `undefined`. */
+  readonly usage: TurnUsage | undefined
 }
 
 export interface AgentRun {
@@ -142,6 +145,8 @@ export interface RunOptions {
   readonly onThread?: (threadId: string) => void
   /** The seam for the tests' fake CLI. Never from the configuration; `driver.bin` without it. */
   readonly bin?: string
+  /** What the thread had used before this turn (`meta.threadUsage`), so the translator reports the turn's own. */
+  readonly threadUsage?: TokenCount | undefined
 }
 
 /** What `spawn` is called with. Pure, so a test pins it without starting a process. */
@@ -231,7 +236,7 @@ export function runAgent(opts: RunOptions): AgentRun {
   })
   if (plan.stdin !== undefined) child.stdin?.end(plan.stdin)
 
-  const translator = opts.driver.translator()
+  const translator = opts.driver.translator(opts.threadUsage)
   let threadSeen = false
   // The chain. Each write waits for the previous one, so the order events are
   // persisted in is the order they arrived in.
@@ -291,6 +296,7 @@ export function runAgent(opts: RunOptions): AgentRun {
           code: failure !== undefined ? null : code,
           signal,
           stderr: clip(failure !== undefined ? `${failure.message}\n${stderr}` : stderr, MAX_ERROR_CHARS),
+          usage: translator.usage?.(),
         })
       })
     }
