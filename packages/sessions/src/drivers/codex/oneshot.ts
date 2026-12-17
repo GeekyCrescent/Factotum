@@ -9,6 +9,8 @@
  *
  * Guardrail 7, measured: `-s read-only` (a write → «blocked by read-only sandbox») and `--ephemeral` (no
  * session saved: `~/.codex/sessions/` does not grow). `--ignore-user-config`: none of the owner's setup.
+ * And NOTHING TO REACH (guardrail 2 of the inbox and tasks): no shell, no web search, no file-reading tool —
+ * what is left (`exec`/`wait`, Codex's own core) cannot read a file outside the call's folder (measured).
  * The prompt by stdin, ALWAYS (where `ps` cannot see it), even the titler's.
  */
 
@@ -54,6 +56,12 @@ const MINIMAL = [
   'include_permissions_instructions=false',
   '-c',
   'include_apps_instructions=false',
+  // NOT in A8b, measured on 2026-12-17 after a security review: the minimal prompt still left Codex's WEB
+  // SEARCH, and a mail or a job posting that gives orders could have it open a URL carrying the rest of the
+  // batch. Off, it said «no web search tool is available»; it also has no tool to read a local file (measured
+  // with a file outside its folder). So a one-shot call reaches nothing, as Claude's does with `--tools ''`.
+  '-c',
+  'web_search="disabled"',
 ] as const
 
 /**

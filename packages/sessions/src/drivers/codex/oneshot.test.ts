@@ -85,6 +85,8 @@ test('the WHOLE argv of the minimal prompt (A8b), in order: a missing flag is to
     'include_permissions_instructions=false',
     '-c',
     'include_apps_instructions=false',
+    '-c',
+    'web_search="disabled"',
     '--output-schema',
     '/run/x/schema.json',
     '-',
