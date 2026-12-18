@@ -129,3 +129,24 @@ test('unwrapShell: the inner command of zsh/bash -lc in either quoting; anything
   assert.equal(unwrapShell('git status'), 'git status')
   assert.equal(unwrapShell(`/bin/zsh -lc 'unterminated`), `/bin/zsh -lc 'unterminated`)
 })
+
+test('subagents (G1b): a spawn_agent opens one per receiver; the end of the turn closes what is still open', () => {
+  const events = translate(lines('exec-0.177.4-subagent.jsonl'))
+  const subagents = events.filter((e) => e.kind === 'subagent')
+  assert.deepEqual(subagents, [
+    { kind: 'subagent', phase: 'started', task: '01a2869b-ab95-78f2-ac35-d4e97d413733', agent: 'codex subagent', description: '', background: false },
+    { kind: 'subagent', phase: 'ended', task: '01a2869b-ab95-78f2-ac35-d4e97d413733', ok: true, status: 'completed', summary: '' },
+  ])
+  // Closed BEFORE the turn's own state, so the screen never shows a subagent outliving its turn.
+  const kinds = events.map((e) => e.kind)
+  assert.ok(kinds.lastIndexOf('subagent') < kinds.lastIndexOf('state'))
+  // The collaboration calls are not tools of their own in the log.
+  assert.equal(events.some((e) => e.kind === 'tool' && /spawn|wait/.test(e.name)), false)
+})
+
+test('subagents: a failed turn closes them as not ok', () => {
+  const t = new CodexTranslator()
+  t.push({ type: 'item.completed', item: { id: 'c', type: 'collab_tool_call', tool: 'spawn_agent', receiver_thread_ids: ['s1'], status: 'completed' } })
+  const closing = t.push({ type: 'turn.failed', error: { message: 'boom' } })
+  assert.deepEqual(closing[0], { kind: 'subagent', phase: 'ended', task: 's1', ok: false, status: 'failed', summary: '' })
+})

@@ -46,6 +46,7 @@ interface Options {
   readonly bin?: string
   readonly site?: string
   readonly stateDir?: string
+  readonly home?: string
 }
 
 async function world(options: Options = {}) {
@@ -57,7 +58,7 @@ async function world(options: Options = {}) {
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry: memoryRegistry({ sites: [{ id: 'work', path: site }] }),
-    home: '/nonexistent-home-for-tests',
+    home: options.home ?? '/nonexistent-home-for-tests',
     factotumRoot: '/nonexistent-home-for-tests/.factotum',
     installRoot: undefined,
     catalog: CATALOG,
@@ -223,4 +224,57 @@ test('a Codex preflight that says ok but hands NO gate flags is refused all the 
   assert.match(result.outcome === 'rejected' ? result.reason : '', /without factotum’s gate/)
   await assert.rejects(readFile(join(site, '.fake-codex.calls'), 'utf8'))
   await engine.stop()
+})
+
+// --- Skills and agents with Codex (G1) ------------------------------------------------------------------
+
+async function homeWithSkillAndAgent(): Promise<string> {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const home = await mkdtemp(join(tmpdir(), 'factotum-codex-home-'))
+  await mkdir(join(home, '.codex', 'skills', 'create-spec'), { recursive: true })
+  await writeFile(join(home, '.codex', 'skills', 'create-spec', 'SKILL.md'), '---\nname: create-spec\n---\nbody')
+  await mkdir(join(home, '.claude', 'agents'), { recursive: true })
+  await writeFile(join(home, '.claude', 'agents', 'code-reviewer.md'), '---\nname: code-reviewer\nmodel: sonnet\n---\nYou review code, carefully.')
+  return home
+}
+
+test('G1: the «/» list on Codex is read from disk; /skill reaches Codex as $skill and the log keeps /skill', async () => {
+  const saved = process.env['CODEX_HOME']
+  delete process.env['CODEX_HOME']
+  try {
+    const home = await homeWithSkillAndAgent()
+    const { engine, site } = await world({ driver: OPEN_GATE, home })
+    const list = engine.announced?.()
+    assert.deepEqual([list?.skills, list?.agents, list?.commands], [['create-spec'], ['code-reviewer'], []])
+    const id = idOf(await engine.launch({ siteId: 'work', entryId: 'free', text: '/create-spec un brief', force: false }))
+    const page = await settled(engine, id)
+    assert.ok(page.events.some((e) => e.kind === 'message' && e.role === 'user' && e.text === '/create-spec un brief'))
+    assert.equal((await calls(site))[0]?.stdin, '$create-spec un brief')
+    await engine.stop()
+  } finally {
+    if (saved !== undefined) process.env['CODEX_HOME'] = saved
+  }
+})
+
+test('G1: an agent launches as its file’s instructions on its own model, kept for the reply; one with no file is refused', async () => {
+  const saved = process.env['CODEX_HOME']
+  delete process.env['CODEX_HOME']
+  try {
+    const home = await homeWithSkillAndAgent()
+    const { engine, site, store } = await world({ driver: OPEN_GATE, home })
+    const id = idOf(await engine.launch({ siteId: 'work', entryId: 'free', text: 'revisa esto', force: false, agent: 'code-reviewer' }))
+    await settled(engine, id)
+    const [first] = await calls(site)
+    const instructions = first!.argv.find((arg) => arg.startsWith('developer_instructions='))
+    assert.ok(instructions?.includes('You review code, carefully.'), instructions)
+    assert.deepEqual(first!.argv.slice(first!.argv.indexOf('-m'), first!.argv.indexOf('-m') + 2), ['-m', 'gpt-6.1-sol'])
+    assert.equal((await store.readMeta(id))?.model, 'sonnet')
+    // A plugin's agent has no file: it is not in the Codex list, and the launch says so, never guesses.
+    const plugin = await engine.launch({ siteId: 'work', entryId: 'free', text: 'x', force: false, agent: 'ecc:planner' })
+    assert.equal(plugin.outcome, 'rejected')
+    assert.match(plugin.outcome === 'rejected' ? plugin.reason : '', /no agent "ecc:planner"/)
+    await engine.stop()
+  } finally {
+    if (saved !== undefined) process.env['CODEX_HOME'] = saved
+  }
 })

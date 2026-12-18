@@ -39,7 +39,7 @@ export interface InstallInput {
   readonly event: { readonly from: string; readonly to: string; readonly hid: string }
 }
 
-type InstallHost = Pick<HandoffHost, 'store' | 'uploadsRoot' | 'claudeProjects' | 'log'>
+type InstallHost = Pick<HandoffHost, 'store' | 'uploadsRoot' | 'claudeProjects' | 'log' | 'driver'>
 
 export async function installSession(host: InstallHost, work: Work, journal: InstallJournal, input: InstallInput): Promise<void> {
   const staged = join(work.staging, input.sessionId)
@@ -48,6 +48,8 @@ export async function installSession(host: InstallHost, work: Work, journal: Ins
 
   const arrived = parseMeta(input.sessionId, JSON.parse(await readFile(join(staged, 'session', 'meta.json'), 'utf8')))
   if (arrived === undefined) throw new Error('the meta that arrived does not read')
+  // A belt behind the target's check (D8): never installed on a host of the other CLI.
+  if ((arrived.driver ?? 'claude') !== host.driver) throw new Error(`the meta that arrived runs on ${arrived.driver ?? 'claude'}, and this host runs ${host.driver}`)
   // THE META OF THIS SIDE (v4.2): this host's project and path, and nothing that says it moved.
   // The rest stays — `entryId`, `title`, `touchedAt` — so the history is ordered alike on both hosts.
   const meta: SessionMeta = { ...arrived, siteId: input.siteId, sitePath: input.projectPath, movedTo: undefined, movedAt: undefined, agentPid: undefined }

@@ -149,7 +149,7 @@ function compose(deps: JobsDeps, config: HostConfig, timeZone: string, db: Db): 
 
   // Step 3: what is on disk.
   const font = readFont()
-  const lookup = { claudeBin: deps.claudeBin, envPath: process.env.PATH ?? '' }
+  const lookup = { claudeBin: deps.claudeBin, envPath: process.env.PATH ?? '', driver: deps.driver.name }
   const disk = (): Health['paths'] => checkPaths(config, font, lookup)
   const paths = disk()
   const vault = vaultReader(config.vault)

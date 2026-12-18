@@ -42,6 +42,7 @@ import { agentOf, denyBody, preToolUsePayloadSchema, type PreToolUsePayload } fr
 import { normalizeCodex, type PatchOp } from './drivers/codex/normalize.ts'
 import { DEFAULT_DENY_COMMANDS, deniedBy, denyReason } from './drivers/deny-rules.ts'
 import { driverFor } from './drivers/index.ts'
+import { agentInstructions, codexAnnounced, slashToSkill } from './drivers/codex/announce.ts'
 import type { Driver, PreflightResult } from './drivers/types.ts'
 import { checkModels, resolveModel } from './drivers/models.ts'
 import { PAGE_SIZE } from './history.ts'
@@ -214,8 +215,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
    * `ask_owner` works (D5c; measured: without the line the model waited by itself before closing).
    * Claude keeps its pointers in `context.md`, untouched.
    */
-  const codexInstructions = (hub: string | undefined): string | undefined =>
-    driver.asks === 'release' ? [hub, RELEASE_INSTRUCTION].filter((part) => part !== undefined).join('\n\n') : hub
+  const codexInstructions = (hub: string | undefined, agent: string | undefined): string | undefined =>
+    driver.asks === 'release' ? [agent, hub, RELEASE_INSTRUCTION].filter((part) => part !== undefined).join('\n\n') : hub
   /**
    * A Codex turn NEVER runs without its gate (review of block E): with no sandbox the hooks are the only
    * control, so a preflight that says ok but hands no gate flags is refused here, whatever driver said it.
@@ -233,6 +234,16 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   // refreshed by the `init` of any turn, a reply included.
   const announced = createAnnounced({ file: paths.announcedFile, log, now: setup.now })
   await announced.load()
+  /**
+   * Codex announces nothing (G1): its «/» list is read from disk — the skills of `$CODEX_HOME/skills` and
+   * `~/.agents/skills`, the agents of `~/.claude/agents` — at start and after every turn. Never throws.
+   */
+  const refreshCodexList = async (): Promise<void> => {
+    if (driver.name !== 'codex') return
+    const found = await codexAnnounced({ home: setup.home, codexHome: process.env['CODEX_HOME'] ?? join(setup.home, '.codex') })
+    announced.put({ skills: found.skills, agents: found.agents, commands: [], version: 'codex' })
+  }
+  await refreshCodexList()
 
   // The owner's vault (spec 2026-11-27-cableado-de-contexto, D3–D4). Without `setup.vault` it reads nothing.
   const hubContext = createHubContext({
@@ -539,6 +550,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     } finally {
       live.delete(sessionId)
     }
+    // A skill installed while the turn ran shows in the «/» list (G1). Never throws, never awaited.
+    void refreshCodexList().catch((error: unknown) => log.warn(`the Codex skills list could not be read: ${error instanceof Error ? error.message : 'error'}`))
     // Answers that came while the turn ran (D5c): ONE reply now that it is over. A cancel drops them.
     const answered = pendingAnswers.get(sessionId)
     pendingAnswers.delete(sessionId)
@@ -574,6 +587,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     thread: { readonly id: string | undefined; readonly usage: TokenCount | undefined },
     /** The flags `preflight` returned for this turn's gate (Codex: hooks and trust); Claude: none. */
     gate: readonly string[],
+    /** Codex launching as an agent (G1): the agent's file as first-turn instructions. Claude: never. */
+    agent: string | undefined,
   ): Live {
     /**
      * FINALIZE IS THE ONLY THING THAT WRITES A TERMINAL STATE, and this is where that
@@ -597,12 +612,13 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       session: {
         sessionId,
         invoke,
-        input: text,
+        // Codex invokes a skill as `$name` (G1): the owner's `/name` is translated, the log keeps what was typed.
+        input: driver.name === 'codex' ? slashToSkill(text, announced.get()?.skills ?? []) : text,
         settingsPath: files.settings,
         mcpConfigPath: files.mcp,
         contextPath: files.context,
         // Codex gets the hub pointers as instructions, and with them how its `ask_owner` works (D5c).
-        contextText: resume ? undefined : codexInstructions(files.contextText),
+        contextText: resume ? undefined : codexInstructions(files.contextText, agent),
         hookUrl: files.base,
         threadId: thread.id,
         effort: undefined,
@@ -765,8 +781,15 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     if (input.model !== undefined && !models.some((choice) => choice.model === input.model)) {
       return { outcome: 'rejected', reason: `no model "${input.model}" in the configured list` }
     }
+    // Codex has no `--agent` (A9): an agent is launched as its file's instructions, on its model unless the
+    // owner chose one (G1). An agent with no file factotum can read (a Claude plugin's) is said, not guessed.
+    const agent = driver.name === 'codex' && invoke.kind === 'subagent' ? await agentInstructions(invoke.name, { site: site.path, home: setup.home }) : undefined
+    if (driver.name === 'codex' && invoke.kind === 'subagent' && agent === undefined) {
+      return { outcome: 'rejected', reason: `the agent "${invoke.name}" has no file in .claude/agents that Codex can be given (a plugin's agent is not there)` }
+    }
+    const agentModel = input.model === undefined && agent?.model !== undefined && resolveModelFor(agent.model).ok ? agent.model : undefined
     // Checked when the module started; asked again so no unresolved alias ever reaches argv (D3).
-    const resolved = resolveModelFor(input.model)
+    const resolved = resolveModelFor(input.model ?? agentModel)
     if (!resolved.ok) return { outcome: 'rejected', reason: resolved.reason }
     // BEFORE THE LOCK: what the driver's gate needs and argv does not show (Codex: trusted hooks, A6).
     const ready = gated(await driver.preflight({ cwd: site.path }))
@@ -827,7 +850,8 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         // The words, or the names of the files when there are none — never a path (spec 2026-10-01, D7).
         prompt: promptOf(input.text, uploads.root).slice(0, PROMPT_CHARS),
         agent: input.agent,
-        model: input.model,
+        // The agent's own model when the owner chose none (G1): a reply must keep answering on it (A2).
+        model: input.model ?? agentModel,
         // Written once: a reply on another driver is refused (P1), and a meta without it is Claude's.
         driver: driver.name,
       })
@@ -846,7 +870,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       // A catalog entry can launch with no text, and an empty bubble says nothing.
       if (input.text.trim() !== '') await store.append(sessionId, { kind: 'message', role: 'user', text: input.text })
 
-      const running = spawnFor(sessionId, site, invoke, input.text, files, false, resolved.model, { id: undefined, usage: undefined }, ready.gate ?? [])
+      const running = spawnFor(sessionId, site, invoke, input.text, files, false, resolved.model, { id: undefined, usage: undefined }, ready.gate ?? [], agent?.instructions)
       await store.patchMeta(sessionId, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(sessionId, { kind: 'state', state: 'running', reason: undefined })
 
@@ -963,7 +987,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       if (!fromAnswer && driver.asks === 'release') await closeQuestions(id)
 
       // The model it launched on, not today's list: a conversation keeps answering on the model it began with.
-      const running = spawnFor(id, site, entry.invoke, text, files, true, resolved.model, { id: meta.threadId, usage: meta.threadUsage }, ready.gate ?? [])
+      const running = spawnFor(id, site, entry.invoke, text, files, true, resolved.model, { id: meta.threadId, usage: meta.threadUsage }, ready.gate ?? [], undefined)
       await store.patchMeta(id, (current) => ({ ...current, agentPid: running.run.pid }))
       await store.append(id, { kind: 'state', state: 'running', reason: undefined })
 
@@ -1442,7 +1466,9 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
         const site = table.status(entry.id) === 'ok' ? table.lastSite(entry.id) : undefined
         return site === undefined ? [] : [{ id: entry.id, path: site.path }]
       }),
-    sessionsOf: (siteId) => index.bySite(siteId),
+    // Only this CLI's conversations (D8): a Claude host does not send the Codex ones it kept from before.
+    sessionsOf: (siteId) => index.bySite(siteId).filter((meta) => (meta.driver ?? 'claude') === driver.name),
+    driver: driver.name,
     entries: () => catalog.map((entry) => entry.id),
     uploadsRoot: uploads.root,
     claudeProjects: join(setup.home, '.claude', 'projects'),

@@ -90,6 +90,8 @@ export class CodexTranslator implements Translator {
   readonly #started = new Set<string>()
   /** Calls whose tool AND result stay out of the log (the questions tool, start_service). */
   readonly #dropped = new Set<string>()
+  /** Subagents spawned this turn and not yet closed (G1b): Codex says when one starts, not when it ends. */
+  readonly #subagents = new Set<string>()
   #anonymous = 0
 
   constructor(previous?: TokenCount) {
@@ -119,12 +121,12 @@ export class CodexTranslator implements Translator {
       case 'turn.completed': {
         const thread = tokens(record.usage)
         this.#usage = { turn: minus(thread, this.#previous), thread }
-        return [{ kind: 'state', state: 'finished', reason: undefined }]
+        return [...this.#closeSubagents(true), { kind: 'state', state: 'finished', reason: undefined }]
       }
       case 'turn.failed':
-        return [failed(recordOf(record.error)?.message)]
+        return [...this.#closeSubagents(false), failed(recordOf(record.error)?.message)]
       case 'error':
-        return [failed(record.message)]
+        return [...this.#closeSubagents(false), failed(record.message)]
       default:
         // `turn.started`, reasoning, and whatever the CLI adds next: nothing.
         return []
@@ -153,6 +155,8 @@ export class CodexTranslator implements Translator {
       }
       case 'mcp_tool_call':
         return this.#mcp(id, item, completed)
+      case 'collab_tool_call':
+        return completed ? this.#collab(item) : []
       case 'web_search':
         // The started item carries an empty query: only the completed one says what was searched.
         return completed ? [{ kind: 'tool', name: WEB_SEARCH, input: redactInput({ query: typeof item.query === 'string' ? item.query : '' }) }] : []
@@ -160,6 +164,29 @@ export class CodexTranslator implements Translator {
         // `error` items are warnings (A1), `reasoning` is not the owner's: nothing.
         return []
     }
+  }
+
+  /**
+   * Codex's own subagents (G1b, measured): `spawn_agent` names the new thread in `receiver_thread_ids` and
+   * carries no task text (`prompt: null`); nothing says when one ends. So a spawn opens one per receiver, and
+   * the end of the turn closes whatever is still open. Their tool calls went through the gate (measured: the
+   * hook saw a subagent's `Bash` and its deny held).
+   */
+  #collab(item: Item): readonly EventInput[] {
+    if (item.tool !== 'spawn_agent' || !Array.isArray(item.receiver_thread_ids)) return []
+    const events: EventInput[] = []
+    for (const id of item.receiver_thread_ids) {
+      if (typeof id !== 'string' || this.#subagents.has(id)) continue
+      this.#subagents.add(id)
+      events.push({ kind: 'subagent', phase: 'started', task: id, agent: 'codex subagent', description: '', background: false })
+    }
+    return events
+  }
+
+  #closeSubagents(ok: boolean): readonly EventInput[] {
+    const events: EventInput[] = [...this.#subagents].map((task) => ({ kind: 'subagent', phase: 'ended', task, ok, status: ok ? 'completed' : 'failed', summary: '' }))
+    this.#subagents.clear()
+    return events
   }
 
   #mcp(id: string, item: Item, completed: boolean): readonly EventInput[] {

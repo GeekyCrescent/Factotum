@@ -296,6 +296,9 @@ export function createTarget(deps: TargetDeps): Target {
       if (entry.kind === 'meta') {
         const meta = parseMeta(entry.sessionId ?? '', await readFile(received.path, 'utf8').then((text) => JSON.parse(text) as unknown, () => undefined))
         if (meta === undefined || meta.state === 'running') return invalid('that meta is not a session at rest')
+        // THE META THAT ARRIVES, not this host's (D8): a conversation of the other CLI is refused before it is installed.
+        const arrivedOn = meta.driver ?? 'claude'
+        if (arrivedOn !== host.driver) return refuse('other-driver', `that conversation runs on ${arrivedOn}, and this host runs ${host.driver}`)
       }
       await mkdir(dirname(destination), { recursive: true })
       await rename(received.path, destination)

@@ -55,6 +55,8 @@ export interface TestHost {
 }
 
 export interface HostOptions {
+  /** The CLI this host runs (D8 of spec 2026-12-15); claude unless a test says otherwise. */
+  readonly driver?: 'claude' | 'codex'
   readonly name: string
   readonly projects: readonly HandoffProject[]
   readonly env: NodeJS.ProcessEnv
@@ -90,6 +92,7 @@ export async function makeHost(options: HostOptions): Promise<TestHost> {
     now,
     timers: testTimers,
     gitEnv: options.env,
+    driver: options.driver ?? 'claude',
   }
   return { name: options.name, host, home, index, lines, projects, stopped }
 }

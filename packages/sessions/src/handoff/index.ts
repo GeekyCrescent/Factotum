@@ -72,6 +72,9 @@ export function peerOf(host: Pick<HandoffHost, 'peers'>, body: unknown): string 
 /** Phases with nothing left to do and no lock held: a handoff with only these is not alive. */
 const RESTING: readonly string[] = ['aborted', 'done', 'kept', 'committed', 'abort-failed']
 
+/** What a Codex host answers to a handoff (D8): off in this spec, and why. */
+export const CODEX_OFF = 'the handoff is not available with Codex yet: its conversations live in ~/.codex, which the handoff does not move'
+
 export function createHandoff(host: HandoffHost, options: HandoffOptions = {}): HandoffApi {
   const queue = new KeyedQueue()
   const target = createTarget({ host, queue, ...(options.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}) })
@@ -125,6 +128,7 @@ export function createHandoff(host: HandoffHost, options: HandoffOptions = {}): 
 
   return {
     startPreview: (body) => {
+      if (host.driver !== 'claude') return refuse('driver', CODEX_OFF)
       const to = peerOf(host, body)
       if (to === undefined) return invalid('a preview needs { to } naming a peer of this host')
       return accepted({ previewId: previews.start(to) })
@@ -135,6 +139,7 @@ export function createHandoff(host: HandoffHost, options: HandoffOptions = {}): 
       return state === undefined ? notFound('no such preview; it may have expired, or the daemon restarted') : ok(state)
     },
     start: async (body) => {
+      if (host.driver !== 'claude') return refuse('driver', CODEX_OFF)
       const to = peerOf(host, body)
       if (to === undefined) return invalid('a handoff needs { to } naming a peer of this host')
       // Taken BEFORE the await (code review): two POSTs at once cannot both pass.

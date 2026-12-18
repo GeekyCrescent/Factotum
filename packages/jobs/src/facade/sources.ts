@@ -7,6 +7,7 @@
  * NOTHING HERE THROWS, and a reason never carries a path of the owner's or a value of a file.
  */
 
+import type { DriverName } from '@factotum/core'
 import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join, sep } from 'node:path'
 
@@ -103,8 +104,10 @@ export function findBinary(bin: string, envPath: string): string | null {
 }
 
 export interface BinaryLookup {
-  /** `JobsDeps.claudeBin`; `CLAUDE_BIN` without it, as the queue. */
+  /** `JobsDeps.claudeBin`; the host's driver's binary without it (`claude` or `codex`), as the queue. */
   readonly claudeBin: string | undefined
+  /** The host's driver (spec 2026-12-15-codex-como-motor, G3): whose binary must be on the PATH. */
+  readonly driver: DriverName
   /** The daemon's `PATH`. */
   readonly envPath: string
 }
@@ -126,7 +129,8 @@ export function checkPaths(config: HostConfig, font: Uint8Array | null, lookup: 
     pdfinfo: at(config.poppler.pdfinfo),
     pdftoppm: at(config.poppler.pdftoppm),
     font: font === null ? 'missing' : 'ok',
-    claude: findBinary(lookup.claudeBin ?? CLAUDE_BIN, lookup.envPath) === null ? 'missing' : 'ok',
+    // The key keeps its name (the screen reads it; renaming the `claude` config section is noted debt, D9).
+    claude: findBinary(lookup.claudeBin ?? (lookup.driver === 'codex' ? 'codex' : CLAUDE_BIN), lookup.envPath) === null ? 'missing' : 'ok',
   }
 }
 
@@ -144,7 +148,7 @@ const PATH_LINES: Readonly<Record<PathKey, string>> = {
   pdfinfo: 'Poppler: pdfinfo is missing; no CV can print',
   pdftoppm: 'Poppler: pdftoppm is missing; no preview can be made',
   font: 'The CV font could not be read; no CV can print',
-  claude: 'Claude: the claude binary is not on the daemon\'s PATH; every CV generation fails',
+  claude: 'Engine: its CLI (claude or codex, as the config says) is not on the daemon\'s PATH; every CV generation fails',
 }
 
 /** Under `vault.root`: with the folder itself missing, one line says it all. */

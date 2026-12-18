@@ -143,3 +143,10 @@ test('Codex: a check that fails counts as found; the reason names no more than t
   assert.deepEqual(judgeCodexProjectFiles([]), { kind: 'ok' })
   assert.doesNotMatch((judgeCodexProjectFiles(['/p/‮.codex/rules']) as { reason: string }).reason, /‮/)
 })
+
+test('Codex: a project’s skills are allowed (G1c, measured: their MCP dependencies are never started)', async () => {
+  const files = { '/repo/.git': '', '/repo/.agents/skills': '', '/repo/.codex/skills': '', '/repo/.agents/skills/x/agents/openai.yaml': '' }
+  assert.deepEqual(await checkCodexProjectFiles('/repo', fs(files)), { kind: 'ok' })
+  // But the rest of `.codex/` still refuses next to them.
+  assert.equal((await checkCodexProjectFiles('/repo', fs({ ...files, '/repo/.codex/agents': '' }))).kind, 'refused')
+})

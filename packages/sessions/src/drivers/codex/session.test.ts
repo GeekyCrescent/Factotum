@@ -75,8 +75,13 @@ test('no hub text: no developer_instructions; a resume without its thread id is 
   assert.throws(() => codexSession({ ...FIRST, resume: true, threadId: undefined }, GATE), /thread/)
 })
 
-test('a slash command is not Codex’s: its text goes as written (the catalog stops offering it, D7)', () => {
-  assert.equal(codexSession({ ...FIRST, invoke: { kind: 'command', name: 'create-spec' }, input: 'x' }, GATE).stdin, 'x')
+test('a catalog command is a skill with Codex: `$name` on the FIRST turn only (G1)', () => {
+  const command = { ...FIRST, invoke: { kind: 'command' as const, name: 'create-spec' }, input: 'un brief' }
+  assert.equal(codexSession(command, GATE).stdin, '$create-spec un brief')
+  assert.equal(codexSession({ ...command, input: '' }, GATE).stdin, '$create-spec')
+  assert.equal(codexSession({ ...command, resume: true, threadId: THREAD }, GATE).stdin, 'un brief')
+  // A subagent's text goes as written: its instructions are not in the prompt.
+  assert.equal(codexSession({ ...FIRST, invoke: { kind: 'subagent', name: 'code-reviewer' }, input: 'x' }, GATE).stdin, 'x')
 })
 
 test('tomlString: a TOML basic string that survives quotes, backslashes, newlines and control characters', () => {

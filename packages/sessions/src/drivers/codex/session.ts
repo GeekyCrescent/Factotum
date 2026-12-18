@@ -72,7 +72,8 @@ export function codexSession(input: SessionArgsInput, gate: readonly string[]): 
     // The hook bridge is a fixed command (its trust hash depends only on its definition, A6): what varies
     // reaches it through the environment it inherits from `codex exec` (A3).
     env: { FACTOTUM_SESSION_ID: input.sessionId, FACTOTUM_DAEMON_URL: base },
-    // A slash command is not Codex's; the catalog stops offering one (D7). The text goes as written.
-    stdin: input.input,
+    // A catalog `command` is a SKILL with Codex, invoked as `$name` (G1, measured: `$demo-skill` ran it), and
+    // ONLY on the first turn, as Claude's `/name`. A subagent's instructions come from the engine (`contextText`).
+    stdin: !input.resume && input.invoke.kind === 'command' ? `$${input.invoke.name} ${input.input}`.trim() : input.input,
   }
 }

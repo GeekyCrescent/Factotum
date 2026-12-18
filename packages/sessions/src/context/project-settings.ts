@@ -124,7 +124,7 @@ export async function checkProjectSettings(dir: string, fs: ProjectSettingsFs): 
  * What `codex exec` loads from a TRUSTED project, by presence. Measured (A3): `config.toml`, `hooks.json`
  * and `rules/` (its own `execpolicy`). Named in the binary, not measured, refused the same: agents,
  * skills and the plugin marketplace. The owner trusts their repos in Codex, so a project's layer DOES
- * load, and a hook or an MCP server there acts outside the gate.
+ * load, and a hook or an MCP server there acts outside the gate. Skills are not here (below).
  *
  * BY PRESENCE, not by key: the house allowlists (`SAFE_PROJECT_KEYS`), an allowlist of Codex keys needs
  * a TOML parser (none here, and no new dependency), and a denylist lets `profiles.*` or
@@ -136,10 +136,14 @@ export const CODEX_PROJECT_FILES: readonly string[] = [
   '.codex/hooks.json',
   '.codex/rules',
   '.codex/agents',
-  '.codex/skills',
-  '.agents/skills',
   '.agents/plugins/marketplace.json',
 ]
+
+// A project's SKILLS (`.agents/skills/`, `.codex/skills/`) are NOT in the list, on purpose (owner, 2026-12-18: he
+// moves to Codex and wants his flow). Measured (G1c): `exec` loads them even in an untrusted project, the agent
+// reads the `SKILL.md` through the shell (gated like any shell), and the MCP servers a skill declares in
+// `agents/openai.yaml` were NEVER started nor contacted — neither `stdio` nor `streamable_http`. A skill is
+// instructions, like `AGENTS.md`.
 
 /** The verdict on what was found, `<folder>/<entry>` each. Pure. */
 export function judgeCodexProjectFiles(found: readonly string[]): ProjectSettingsVerdict {

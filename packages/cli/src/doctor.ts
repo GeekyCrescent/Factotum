@@ -29,7 +29,7 @@ import {
   type Interfaces,
   type StatePaths,
 } from '@factotum/kernel'
-import { ENVIRONMENTS, rootConfigSchema, type Environment } from '@factotum/core'
+import { ENVIRONMENTS, rootConfigSchema, type Environment, type DriverName } from '@factotum/core'
 import { readRegistry, registryFile } from '@factotum/modules'
 import { reportHandoff } from './doctor-handoff.ts'
 import {
@@ -59,8 +59,6 @@ export async function doctor(deps: DoctorDeps = {}): Promise<number> {
   const run = deps.run ?? execRunner
 
   out(`node          ${nodeVersion}`)
-  out(`claude CLI    ${await claudeStatus(run)}`)
-  out('')
 
   for (const env of ENVIRONMENTS) {
     await reportEnvironment(env, statePaths(env, deps.home), out, doFetch, run, deps.interfaces, deps.gitEnv)
@@ -80,6 +78,29 @@ async function claudeStatus(run: Runner): Promise<string> {
   const result = await run('claude', ['--version'])
   if (result.code === 0) return `${result.stdout.trim()}  (on PATH)`
   return 'NOT FOUND on PATH — factotum can configure itself without it, but it is the engine'
+}
+
+/**
+ * The CLI THIS ENVIRONMENT runs (spec 2026-12-15-codex-como-motor, D9): dev and prod may differ, so it is
+ * read per config, not once. Codex: its version and whether it is logged in (A1: `codex login status` exits
+ * 0 when it is, 1 when not).
+ */
+async function engineStatus(driver: DriverName, run: Runner): Promise<string> {
+  if (driver === 'claude') return `claude — ${await claudeStatus(run)}`
+  const version = await run('codex', ['--version'])
+  if (version.code !== 0) return 'codex — NOT FOUND on PATH: every session and AI call of this environment fails'
+  const login = await run('codex', ['login', 'status'])
+  const said = login.code === 0 ? 'logged in' : 'NOT LOGGED IN — run `codex login`'
+  return `codex — ${version.stdout.trim()}, ${said}`
+}
+
+/** The owner's deny rules switched off with Codex: said, because then nothing stops a `git push -f` (D5b). */
+function denyWarning(driver: DriverName, modules: Readonly<Record<string, unknown>>): string | undefined {
+  if (driver !== 'codex') return undefined
+  const sessions = modules['sessions'] as { denyCommands?: unknown } | undefined
+  return Array.isArray(sessions?.denyCommands) && sessions.denyCommands.length === 0
+    ? 'OFF — sessions.denyCommands is []: with Codex nothing stops git push -f or npm publish'
+    : undefined
 }
 
 async function reportEnvironment(
@@ -126,8 +147,12 @@ async function reportEnvironment(
   }
 
   const { listen, modules, peers, publicOrigin } = parsed.data
+  const driver = parsed.data.driver?.name ?? 'claude'
   out(`  config      ${paths.config}`)
   out(`  public      ${publicOrigin}`)
+  out(`  engine      ${await engineStatus(driver, run)}`)
+  const deny = denyWarning(driver, modules)
+  if (deny !== undefined) out(`  deny rules  ${deny}`)
 
   const enabled = Object.entries(modules).filter(([, entry]) => entry.enabled).map(([id]) => id)
   out(`  enabled     ${enabled.length === 0 ? '(none)' : enabled.join(', ')}`)

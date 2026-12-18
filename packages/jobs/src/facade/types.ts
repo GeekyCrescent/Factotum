@@ -56,7 +56,7 @@ export interface JobsDeps {
    */
   readonly driver: DriverChoice
   // The seams below are for tests and dev only — never from the configuration.
-  /** fake-claude; `CLAUDE_BIN`/`claude` without it. */
+  /** The tests' fake CLI; the host's driver's binary (`claude` or `codex`) without it. */
   readonly claudeBin?: string | undefined
   /** The SMTP send; `@factotum/mail`'s `sendMail` without it. */
   readonly sendMail?: ((input: SendInput) => Promise<SendResult>) | undefined
