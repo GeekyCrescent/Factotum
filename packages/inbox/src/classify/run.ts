@@ -15,7 +15,7 @@
  */
 
 import type { DriverChoice, Timers } from '@factotum/core'
-import { CLAUDE_BIN, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
+import { driverFor, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import { buildDigestArgs } from './args.ts'
 import { buildBatchPrompt, type PromptMail } from './prompt.ts'
 import { BATCH_JSON_SCHEMA, verdictSchema, type Verdict } from './schema.ts'
@@ -96,7 +96,8 @@ export async function classifyBatch(input: BatchInput): Promise<BatchResult> {
       stdin: buildBatchPrompt({ mails: input.mails, today: input.today }),
     },
     {
-      bin: input.bin ?? CLAUDE_BIN,
+      // The binary is the driver's to name (criterion 22); this path only runs on Claude.
+      bin: input.bin ?? driverFor({ name: 'claude' }).bin,
       cwd: input.cwd,
       timers: input.timers,
       timeoutMs,

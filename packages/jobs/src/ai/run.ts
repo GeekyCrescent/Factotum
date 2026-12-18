@@ -26,7 +26,7 @@
  */
 
 import type { DriverChoice, Logger, Timers } from '@factotum/core'
-import { CLAUDE_BIN, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
+import { driverFor, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import type { z } from 'zod'
 import type { RunUsage } from '../types.ts'
 import { buildClaudeArgs } from './args.ts'
@@ -149,7 +149,8 @@ export async function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
       stdin: input.prompt,
     },
     {
-      bin: input.bin ?? CLAUDE_BIN,
+      // The binary is the driver's to name (criterion 22); this path only runs on Claude.
+      bin: input.bin ?? driverFor({ name: 'claude' }).bin,
       cwd: input.cwd,
       timers: input.timers,
       timeoutMs: input.timeoutMs,

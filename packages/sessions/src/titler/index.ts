@@ -20,7 +20,7 @@
  */
 
 import type { DriverChoice, Logger, Timers } from '@factotum/core'
-import { CLAUDE_BIN } from '../drivers/claude/bin.ts'
+import { claudeDriver } from '../drivers/claude/index.ts'
 import { runOneShotCall } from '../drivers/oneshot-call.ts'
 import { startOneShot, type OneShotRun, type RawOutcome } from '../drivers/oneshot-run.ts'
 import type { SessionMeta } from '../store.ts'
@@ -146,7 +146,7 @@ export function createTitler(deps: TitlerDeps): Titler {
     const flight = startOneShot(
       { files: [], args: () => args, stdin: undefined },
       {
-        bin: deps.bin ?? CLAUDE_BIN,
+        bin: deps.bin ?? claudeDriver.bin,
         cwd: deps.cwd,
         timers: deps.timers,
         timeoutMs,

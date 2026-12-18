@@ -11,7 +11,7 @@ import type { DriverName } from '@factotum/core'
 import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { delimiter, extname, isAbsolute, join, sep } from 'node:path'
 
-import { CLAUDE_BIN, uuidv7 } from '@factotum/sessions'
+import { driverFor, uuidv7 } from '@factotum/sessions'
 
 import type { CvSources } from '../build/cv.ts'
 import { clearRender, keepPrint, printFitted, type PrintDeps } from '../build/print.ts'
@@ -130,7 +130,7 @@ export function checkPaths(config: HostConfig, font: Uint8Array | null, lookup: 
     pdftoppm: at(config.poppler.pdftoppm),
     font: font === null ? 'missing' : 'ok',
     // The key keeps its name (the screen reads it; renaming the `claude` config section is noted debt, D9).
-    claude: findBinary(lookup.claudeBin ?? (lookup.driver === 'codex' ? 'codex' : CLAUDE_BIN), lookup.envPath) === null ? 'missing' : 'ok',
+    claude: findBinary(lookup.claudeBin ?? driverFor({ name: lookup.driver }).bin, lookup.envPath) === null ? 'missing' : 'ok',
   }
 }
 

@@ -1,7 +1,7 @@
 # factotum
 
-A modular remote client for Claude Code. Your agents run on **your** machines; you
-reach them from your phone.
+A modular remote client for Claude Code — or Codex. Your agents run on **your** machines;
+you reach them from your phone.
 
 A *factotum* is a servant who does everything. The kernel here knows how to do
 nothing at all — what it can do arrives as **modules**, and you switch on the ones
@@ -20,7 +20,10 @@ you want.
 - **[Tailscale](https://tailscale.com/download)** on this machine and on your phone,
   in the same tailnet
 - **[Claude Code](https://claude.com/claude-code)** on your `PATH`, signed in — this
-  is the engine; factotum is the door
+  is the engine; factotum is the door. **Or [Codex CLI](https://github.com/openai/codex)**,
+  signed in (`codex login`), with `"driver": { "name": "codex", … }` in the config: one engine
+  per host, chosen in its config ([ADR-0025](docs/adr/0025-two-drivers.md),
+  [Running on Codex](docs/running-agents.md#running-on-codex))
 
 ## Five minutes
 

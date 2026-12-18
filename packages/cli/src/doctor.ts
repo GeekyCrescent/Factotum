@@ -29,6 +29,7 @@ import {
   type Interfaces,
   type StatePaths,
 } from '@factotum/kernel'
+import { driverFor } from '@factotum/sessions'
 import { ENVIRONMENTS, rootConfigSchema, type Environment, type DriverName } from '@factotum/core'
 import { readRegistry, registryFile } from '@factotum/modules'
 import { reportHandoff } from './doctor-handoff.ts'
@@ -75,7 +76,7 @@ export async function doctor(deps: DoctorDeps = {}): Promise<number> {
  * deterministically on any machine.
  */
 async function claudeStatus(run: Runner): Promise<string> {
-  const result = await run('claude', ['--version'])
+  const result = await run(driverFor({ name: 'claude' }).bin, ['--version'])
   if (result.code === 0) return `${result.stdout.trim()}  (on PATH)`
   return 'NOT FOUND on PATH — factotum can configure itself without it, but it is the engine'
 }
@@ -87,9 +88,10 @@ async function claudeStatus(run: Runner): Promise<string> {
  */
 async function engineStatus(driver: DriverName, run: Runner): Promise<string> {
   if (driver === 'claude') return `claude — ${await claudeStatus(run)}`
-  const version = await run('codex', ['--version'])
+  const bin = driverFor({ name: 'codex' }).bin
+  const version = await run(bin, ['--version'])
   if (version.code !== 0) return 'codex — NOT FOUND on PATH: every session and AI call of this environment fails'
-  const login = await run('codex', ['login', 'status'])
+  const login = await run(bin, ['login', 'status'])
   const said = login.code === 0 ? 'logged in' : 'NOT LOGGED IN — run `codex login`'
   return `codex — ${version.stdout.trim()}, ${said}`
 }

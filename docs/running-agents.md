@@ -480,7 +480,8 @@ alarm that sounds when nothing is wrong gets silenced rather than read.
 Every one of these is a real limit, not a caveat.
 
 **1. `Bash` is not checked against the boundary.** `echo x > /somewhere/else` goes
-through. Checking a path inside a shell command means parsing shell, and parsing shell
+through — with either engine. (On Codex the gate does read `Bash` for two narrow things: the owner's
+`deny` rules and a patch run through the shell; see [Running on Codex](#running-on-codex).) Checking a path inside a shell command means parsing shell, and parsing shell
 badly is worse than not parsing it at all. This is not theoretical: asked to write a
 file, an agent reached for `seq 1 200 > file` rather than the Write tool on the very
 first end-to-end run of this feature.
@@ -559,6 +560,52 @@ caught. The gate still decides every tool call; what it cannot see is what is no
   has no tool to ask about.
 
 ---
+
+## Running on Codex
+
+One engine per host, set in the root config ([ADR-0025](adr/0025-two-drivers.md)):
+
+```json
+"driver": {
+  "name": "codex",
+  "models": { "haiku": "gpt-5.6-luna", "sonnet": "gpt-6.1-sol", "opus[1m]": "gpt-6.3-astra" },
+  "efforts": { "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max" }
+}
+```
+
+The configs keep Claude's model names; the maps translate them. A Claude name with no mapping switches
+off the module that uses it, saying which (`factotum doctor`). A name that is not Claude's goes through as
+written, so the session model list can offer `gpt-…` directly. `codex` must be on the daemon's `PATH`,
+signed in; `doctor` says so per environment. Nothing is written to `~/.codex/config.toml`: everything
+factotum needs goes on each invocation.
+
+What is the same: launching, replying, cancelling, the gate (the same boundary, `allowOutside`, asks),
+questions with options, the hub pointers, the Stop check, titles, the inbox, tasks, jobs and mockups.
+
+What is different, and why:
+
+- **The gate is a hook command**, not an HTTP hook: a small bridge carries each call to the same routes.
+  Before every turn factotum checks Codex trusts its hooks; if not, the session does not start (an
+  untrusted Codex hook is skipped in silence). A patch is judged **per file**, and one ask names them all.
+- **The owner's `deny` rules are applied by factotum**, because Codex does not read `~/.claude`:
+  `sessions.denyCommands` in the config, absent meaning `git push --force`, `git push -f`,
+  `npm publish`, `pip upload`; `[]` turns them off and `doctor` warns. They deny, never ask, and
+  `allowOutside` does not skip them. `sh -c "…"` or an alias get past them, as past Claude's.
+- **A project's own Codex configuration refuses the launch**: `.codex/config.toml`, `.codex/hooks.json`,
+  `.codex/rules/`, `.codex/agents/`, `.agents/plugins/marketplace.json`, in the folder or up to the
+  repository's root. Skills (`.agents/skills/`, `.codex/skills/`) and `AGENTS.md` are allowed.
+- **Skills are invoked as `$name`.** Type `/name` as always: factotum sends `$name` when it is a skill
+  in `$CODEX_HOME/skills` or `~/.agents/skills`, and the «/» list is read from those folders.
+- **Agents** (`~/.claude/agents/*.md`, or the project's `.claude/agents/`) launch as their file's
+  instructions on their model. A Claude plugin's agent has no file and is refused.
+- **`ask_owner` releases the turn**: the agent asks and stops; your answer starts the next turn. Waiting
+  inside the call would re-run the model about once a minute. Writing in the chat cancels an open batch.
+- **The gate's own ask still waits in the call.** With `allowOutside: false` the model may give up on a
+  long wait (it denies: nothing is written) and each minute costs tokens.
+- **A conversation keeps its engine.** Switching a host to the other engine makes the old conversations
+  read-only (409), and the handoff between hosts is off on a Codex host.
+- **One-shot calls have no tool at all** (no shell, no web search, no file reading), like Claude's with
+  `--tools ''`, and cost no `$` in the logs: a ChatGPT plan has no price per call.
 
 ## When it goes wrong
 

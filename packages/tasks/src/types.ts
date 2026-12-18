@@ -366,7 +366,7 @@ export interface TasksDeps {
    * claude. REQUIRED on both sides, so forgetting it fails to compile instead of running Claude on a Codex host.
    */
   readonly driver: DriverChoice
-  /** The seam for the tests' fake CLI. Never from the configuration; `CLAUDE_BIN` without it. */
+  /** The seam for the tests' fake CLI. Never from the configuration; the driver's binary without it. */
   readonly claudeBin?: string
   /** `ctx.peers` (block R): the relay forwards through it, and the board names the peer it heard from. */
   readonly peers?: PeerCaller
