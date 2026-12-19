@@ -9,12 +9,13 @@
 
 import { execFile } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentExit } from '../../run.ts'
 import type { Driver, PreflightResult } from '../types.ts'
 import { bridgePath, GATE_HOOKS, gateFlags, HOOK_WINDOW_SECONDS } from './gate.ts'
 import { codexOneShot } from './oneshot.ts'
+import { createOneShotHome } from './oneshot-home.ts'
 import { codexSession } from './session.ts'
 import { CodexTranslator } from './translate.ts'
 import { askHooksList, createTrust } from './trust.ts'
@@ -55,6 +56,9 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
   const home = (): string => (codexHome ??= mkdtempSync(join(tmpdir(), 'factotum-codex-home-')))
   const trust = createTrust((flags) => askHooksList(flags, { bin: options.bin, cwd: tmpdir(), codexHome: home(), timeoutMs: TRUST_TIMEOUT_MS }))
   const flags = gateFlags(options.node, options.bridge)
+  // One-shot calls run with a home of their own, the owner's login linked (block I1). Read the owner's
+  // `CODEX_HOME` on every call, as Codex itself would.
+  const oneShotHome = createOneShotHome({ parent: tmpdir(), ownerCodexHome: () => process.env['CODEX_HOME'] ?? join(homedir(), '.codex') })
 
   async function preflight(): Promise<PreflightResult> {
     const version = await versionOf(options.bin)
@@ -76,7 +80,12 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
     translator: (threadUsage) => new CodexTranslator(threadUsage),
     // Codex's gate goes entirely by `-c`: no file (D5).
     gateFiles: () => ({ settings: undefined }),
-    oneShot: codexOneShot,
+    // THROWS when the call cannot have its own home: it must not run with the owner's (`runOneShotCall` says why).
+    oneShot: (input) => {
+      const home = oneShotHome()
+      if (!home.ok) throw new Error(home.reason)
+      return codexOneShot(input, { codexHome: home.path })
+    },
     preflight,
     describeExit: describeCodexExit,
   })

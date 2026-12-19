@@ -130,3 +130,11 @@ test('kill() after the run settled does nothing: no signal to a pid that may be 
   assert.doesNotThrow(() => run.kill())
   assert.equal(outcome.aborted, false)
 })
+
+test('a spec’s env reaches the child on top of the daemon’s; without one the child gets the daemon’s as is', async () => {
+  const script = 'process.stdout.write(`${process.env.FX_ONESHOT_PROBE ?? "none"}|${process.env.PATH ? "path" : "nopath"}`)'
+  const withEnv = await runOneShot({ ...nodeSpec(script), env: { FX_ONESHOT_PROBE: 'own' } }, await base())
+  assert.equal(withEnv.stdout, 'own|path')
+  const without = await runOneShot(nodeSpec(script), await base())
+  assert.equal(without.stdout, 'none|path')
+})

@@ -595,7 +595,10 @@ What is different, and why:
   `.codex/rules/`, `.codex/agents/`, `.agents/plugins/marketplace.json`, in the folder or up to the
   repository's root. Skills (`.agents/skills/`, `.codex/skills/`) and `AGENTS.md` are allowed.
 - **Skills are invoked as `$name`.** Type `/name` as always: factotum sends `$name` when it is a skill
-  in `$CODEX_HOME/skills` or `~/.agents/skills`, and the «/» list is read from those folders.
+  Codex knows. The «/» list is Codex's own (`codex app-server`, `skills/list`), so a plugin's skill shows
+  with its plugin (`superpowers:brainstorming`): Codex does not load it by the bare name. Typing the bare
+  name still works when only one plugin has a skill by it. If Codex does not answer, the list is read from
+  `$CODEX_HOME/skills` and `~/.agents/skills`, without the plugin names, and the log says so.
 - **Agents** (`~/.claude/agents/*.md`, or the project's `.claude/agents/`) launch as their file's
   instructions on their model. A Claude plugin's agent has no file and is refused.
 - **`ask_owner` releases the turn**: the agent asks and stops; your answer starts the next turn. Waiting
@@ -606,6 +609,13 @@ What is different, and why:
   read-only (409), and the handoff between hosts is off on a Codex host.
 - **One-shot calls have no tool at all** (no shell, no web search, no file reading), like Claude's with
   `--tools ''`, and cost no `$` in the logs: a ChatGPT plan has no price per call.
+- **One-shot calls run with a `CODEX_HOME` of their own**, a private folder under the system's temp
+  folder that holds only a symlink to your `auth.json`. Codex always loads `$CODEX_HOME/AGENTS.md`, and
+  no flag skips it: with a 20 KB global file, a classification went from about 2,200 input tokens to
+  5,200. Codex writes a refreshed login through the link, so your own `auth.json` stays the one in use.
+  If that folder ever holds a real `auth.json` instead of the link, one-shot calls stop and the log
+  names the file; it is never deleted, since it may hold the only copy of a refreshed login. A login kept
+  in the system keychain instead of `auth.json` is not seen there: one-shot calls fail as «not logged in».
 
 ## When it goes wrong
 

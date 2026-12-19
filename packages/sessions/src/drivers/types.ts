@@ -115,6 +115,11 @@ export interface OneShotSpec {
    * still reads Claude's `--output-format json` with its own reasons, as before this existed (block B).
    */
   readonly classify?: (raw: RawOutcome) => OneShotOutcome
+  /**
+   * Variables set on top of the daemon's environment for this call only. Codex's: its own `CODEX_HOME`, so a
+   * one-shot call never loads the owner's global `AGENTS.md` (block I1). ABSENT with Claude: the env as before.
+   */
+  readonly env?: Readonly<Record<string, string>>
 }
 
 /** What the four `RunUsage`s have in common (design D6). No cost with Codex on Plus: there is none per call. */

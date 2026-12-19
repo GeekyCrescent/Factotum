@@ -12,6 +12,9 @@
  * And NOTHING TO REACH (guardrail 2 of the inbox and tasks): no shell, no web search, no file-reading tool —
  * what is left (`exec`/`wait`, Codex's own core) cannot read a file outside the call's folder (measured).
  * The prompt by stdin, ALWAYS (where `ps` cannot see it), even the titler's.
+ *
+ * And a `CODEX_HOME` of its own (block I1, `oneshot-home.ts`): `--ignore-user-config` does not keep out the
+ * owner's global `AGENTS.md`, which more than doubled the input tokens of every call (measured 2 195 → 5 183).
  */
 
 import { tomlString } from './session.ts'
@@ -165,7 +168,12 @@ function classifyWith(input: OneShotInput): (raw: RawOutcome) => OneShotOutcome 
   }
 }
 
-export function codexOneShot(input: OneShotInput): OneShotSpec {
+export interface CodexOneShotOptions {
+  /** A `CODEX_HOME` of factotum's own (`oneshot-home.ts`), so the owner's global `AGENTS.md` stays out (I1). */
+  readonly codexHome?: string
+}
+
+export function codexOneShot(input: OneShotInput, options: CodexOneShotOptions = {}): OneShotSpec {
   const files = [
     ...(input.systemFile === undefined ? [{ name: INSTRUCTIONS_FILE, content: instructionsFor(input) }] : []),
     // STRICT, as Codex's structured output demands (F3): every property required, the optional ones nullable.
@@ -195,5 +203,6 @@ export function codexOneShot(input: OneShotInput): OneShotSpec {
     ],
     stdin: input.prompt,
     classify: classifyWith(input),
+    ...(options.codexHome === undefined ? {} : { env: { CODEX_HOME: options.codexHome } }),
   }
 }

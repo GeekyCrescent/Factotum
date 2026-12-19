@@ -16,10 +16,28 @@ import { appendFileSync, existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 const args = process.argv.slice(2)
+
+// `app-server` (block I2): `skills/list` answered with FAKE_CODEX_SKILLS (a JSON list of names); without it, an
+// error, so a test sees the fallback to disk. Serves until killed, as the real one does until stdin closes.
+if (args[0] === 'app-server') {
+  const { createInterface } = await import('node:readline')
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const message = JSON.parse(line)
+    if (message.id === 1) process.stdout.write(`${JSON.stringify({ id: 1, result: {} })}\n`)
+    if (message.id !== 2) return
+    const names = process.env.FAKE_CODEX_SKILLS
+    const answer =
+      names === undefined
+        ? { id: 2, error: { code: -32601, message: 'fake: no skills' } }
+        : { id: 2, result: { data: [{ cwd: process.cwd(), skills: JSON.parse(names).map((name) => ({ name, enabled: true, scope: 'user' })), errors: [] }] } }
+    process.stdout.write(`${JSON.stringify(answer)}\n`)
+  })
+}
 let stdin = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (chunk) => (stdin += chunk))
 process.stdin.on('end', () => {
+  if (args[0] === 'app-server') return
   const calls = '.fake-codex.calls'
   const before = existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').filter(Boolean).length : 0
   appendFileSync(
@@ -37,7 +55,7 @@ process.stdin.on('end', () => {
     const schemaAt = args[args.indexOf('--output-schema') + 1]
     appendFileSync(
       process.env.FAKE_CODEX_LOG ?? '.fake-codex.oneshot',
-      `${JSON.stringify({ instructions: instructions && existsSync(instructions) ? readFileSync(instructions, 'utf8') : null, schema: args.includes('--output-schema') && existsSync(schemaAt) ? readFileSync(schemaAt, 'utf8') : null, cwd: process.cwd() })}\n`,
+      `${JSON.stringify({ instructions: instructions && existsSync(instructions) ? readFileSync(instructions, 'utf8') : null, schema: args.includes('--output-schema') && existsSync(schemaAt) ? readFileSync(schemaAt, 'utf8') : null, cwd: process.cwd(), codexHome: process.env.CODEX_HOME ?? null })}\n`,
     )
     if (stdin === 'limit') {
       process.stdout.write(`${JSON.stringify({ type: 'turn.failed', error: { message: "You've hit your usage limit." } })}\n`)

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, readFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -80,4 +80,71 @@ test('a failure tells the LOG what Codex said, cut and cleaned; the reason stays
   assert.equal(limited.ok ? '' : limited.reason, 'codex hit its usage limit')
   assert.equal(warns.length, 1)
   assert.match(warns[0]!, /codex one-shot call failed \(codex hit its usage limit\): You've hit your usage limit\./)
+})
+
+test('block I1: a Codex one-shot call runs with a CODEX_HOME of its own, the owner’s login linked, not their AGENTS.md', async () => {
+  // Arrange: the owner's home, with a login and the rules a one-shot call must not load.
+  const owner = await mkdtemp(join(tmpdir(), 'fx-owner-codex-'))
+  await writeFile(join(owner, 'auth.json'), '{"synthetic":true}', { mode: 0o600 })
+  await writeFile(join(owner, 'AGENTS.md'), 'rules')
+  const dir = await cwd()
+  const log = join(await cwd(), 'seen.jsonl')
+  const before = process.env['CODEX_HOME']
+  process.env['CODEX_HOME'] = owner
+  process.env['FAKE_CODEX_LOG'] = log
+  try {
+    // Act
+    const outcome = await runOneShotCall(CODEX, INPUT, { cwd: dir, timers, timeoutMs: 10_000, bin: FAKE })
+
+    // Assert
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    const [seen] = (await readFile(log, 'utf8')).split('\n').filter(Boolean)
+    const codexHome = (JSON.parse(seen!) as { codexHome: string | null }).codexHome
+    assert.ok(codexHome !== null && codexHome !== owner, `the call ran with ${String(codexHome)}`)
+    assert.equal(await readlink(join(codexHome, 'auth.json')), join(owner, 'auth.json'))
+    await assert.rejects(readFile(join(codexHome, 'AGENTS.md')))
+  } finally {
+    delete process.env['FAKE_CODEX_LOG']
+    if (before === undefined) delete process.env['CODEX_HOME']
+    else process.env['CODEX_HOME'] = before
+  }
+})
+
+test('block I1: when the home cannot be used (a real auth.json in it), the call does NOT run — never with the owner’s home', async () => {
+  const owner = await mkdtemp(join(tmpdir(), 'fx-owner-codex-'))
+  await writeFile(join(owner, 'auth.json'), '{"synthetic":true}', { mode: 0o600 })
+  const firstLog = join(await cwd(), 'first.jsonl')
+  const log = join(await cwd(), 'seen.jsonl')
+  const warned: string[] = []
+  const before = process.env['CODEX_HOME']
+  process.env['CODEX_HOME'] = owner
+  let home = ''
+  try {
+    // A first call, to learn the driver's home; then a REAL file where the link was.
+    process.env['FAKE_CODEX_LOG'] = firstLog
+    assert.equal((await runOneShotCall(CODEX, INPUT, { cwd: await cwd(), timers, timeoutMs: 10_000, bin: FAKE })).ok, true)
+    home = (JSON.parse((await readFile(firstLog, 'utf8')).trim()) as { codexHome: string }).codexHome
+    await rm(join(home, 'auth.json'))
+    await writeFile(join(home, 'auth.json'), '{"refreshed":true}')
+
+    process.env['FAKE_CODEX_LOG'] = log
+    const outcome = await runOneShotCall(CODEX, INPUT, {
+      cwd: await cwd(),
+      timers,
+      timeoutMs: 10_000,
+      bin: FAKE,
+      log: { info: () => undefined, warn: (message: string) => warned.push(message), error: () => undefined } as never,
+    })
+
+    assert.deepEqual(outcome.ok ? 'ran' : [outcome.kind, /is a file, not the link/.test(outcome.reason)], ['failed', true])
+    await assert.rejects(readFile(log, 'utf8'), 'the CLI was never spawned')
+    assert.ok(warned.some((message) => message.includes('not started')), warned.join('\n'))
+    assert.equal(await readFile(join(home, 'auth.json'), 'utf8'), '{"refreshed":true}', 'and the file is left as it was')
+  } finally {
+    // The file out, so the driver's home is usable again by whatever runs after in this process.
+    if (home !== '') await rm(join(home, 'auth.json'), { force: true })
+    delete process.env['FAKE_CODEX_LOG']
+    if (before === undefined) delete process.env['CODEX_HOME']
+    else process.env['CODEX_HOME'] = before
+  }
 })

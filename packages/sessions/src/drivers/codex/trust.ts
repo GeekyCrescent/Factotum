@@ -15,8 +15,7 @@
  * and the owner's `~/.codex` is never read for this, let alone written (guardrail 10).
  */
 
-import { spawn } from 'node:child_process'
-import { createInterface } from 'node:readline'
+import { appServerRequest, askAppServer, type AppServerOptions } from './app-server.ts'
 
 export interface HookTrust {
   readonly key: string
@@ -28,11 +27,7 @@ export type TrustResult = { readonly ok: true; readonly hooks: readonly HookTrus
 
 /** What `app-server` is asked, as JSON-RPC lines on its stdin. */
 export function hooksListRequest(cwd: string): readonly string[] {
-  return [
-    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'factotum', version: '0' } } }),
-    JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }),
-    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'hooks/list', params: { cwds: [cwd] } }),
-  ]
+  return appServerRequest('hooks/list', { cwds: [cwd] })
 }
 
 const recordOf = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
@@ -78,48 +73,11 @@ export function allTrusted(hooks: readonly HookTrust[], expected: number): { rea
   return { ok: true }
 }
 
-export interface AppServerOptions {
-  readonly bin: string
-  /** Where `app-server` runs: any folder; the hooks of session flags do not depend on it. */
-  readonly cwd: string
-  /** An empty folder of factotum's own: never the owner's `~/.codex` (guardrail 10). */
-  readonly codexHome: string
-  readonly timeoutMs: number
-}
+export type { AppServerOptions }
 
 /** Runs `codex app-server <flags>` until `hooks/list` answers, then kills it. Never throws. */
 export function askHooksList(flags: readonly string[], opts: AppServerOptions): Promise<TrustResult> {
-  return new Promise((resolve) => {
-    let settled = false
-    const done = (result: TrustResult): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      child.kill('SIGKILL')
-      resolve(result)
-    }
-    const child = spawn(opts.bin, ['app-server', ...flags], {
-      cwd: opts.cwd,
-      env: { ...process.env, CODEX_HOME: opts.codexHome },
-      stdio: ['pipe', 'pipe', 'ignore'],
-    })
-    const timer = setTimeout(() => done({ ok: false, reason: `codex app-server gave no hooks/list within ${opts.timeoutMs} ms` }), opts.timeoutMs)
-    timer.unref()
-    child.on('error', (error) => done({ ok: false, reason: `codex app-server could not start: ${error.message}` }))
-    child.on('close', () => done({ ok: false, reason: 'codex app-server ended before answering hooks/list' }))
-    child.stdin.on('error', () => undefined)
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      let message: unknown
-      try {
-        message = JSON.parse(line)
-      } catch {
-        return
-      }
-      if (recordOf(message)?.id === 2) done(parseHooksList(message))
-    })
-    // Not ended: `app-server` serves until its stdin closes, and the answer comes first.
-    child.stdin.write(`${hooksListRequest(opts.cwd).join('\n')}\n`)
-  })
+  return askAppServer({ method: 'hooks/list', params: { cwds: [opts.cwd] }, flags }, opts, parseHooksList, (reason) => ({ ok: false, reason }))
 }
 
 /**

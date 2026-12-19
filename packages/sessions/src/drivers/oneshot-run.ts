@@ -102,6 +102,8 @@ export function startOneShot(spec: OneShotSpec, opts: OneShotRunOptions): OneSho
   const child = spawn(opts.bin, [...spec.args(opts.cwd)], {
     cwd: opts.cwd,
     stdio: [spec.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    // The spec's variables on top of the daemon's; none (Claude), the daemon's as they are.
+    ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
     // Its own group, so the timeout and a stop kill the whole of it.
     detached: true,
   })

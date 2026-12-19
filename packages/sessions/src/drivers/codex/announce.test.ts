@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { agentInstructions, codexAnnounced, parseAgent, slashToSkill } from './announce.ts'
+import { agentInstructions, codexAnnounced, parseAgent, parseSkillsList, slashToSkill } from './announce.ts'
 
 async function home(): Promise<{ home: string; codexHome: string; site: string }> {
   const root = await mkdtemp(join(tmpdir(), 'factotum-announce-'))
@@ -48,4 +48,48 @@ test('slashToSkill: /name of a skill on this host becomes $name; a path or an un
   assert.equal(slashToSkill('/tmp/x falla', skills), '/tmp/x falla')
   assert.equal(slashToSkill('/review esto', skills), '/review esto')
   assert.equal(slashToSkill('mira /create-spec', skills), 'mira /create-spec')
+})
+
+// --- Block I2: the names Codex itself gives (plugin skills carry their plugin) ---------------------------
+
+/** The shape `skills/list` answered on codex-cli 0.177.4 (measured 2026-12-19), with synthetic paths. */
+const SKILLS_LIST = {
+  id: 2,
+  result: {
+    data: [
+      {
+        cwd: '/tmp/x',
+        skills: [
+          { name: 'superpowers:brainstorming', path: '/v/superpowers/skills/brainstorming/SKILL.md', scope: 'user', enabled: true, pluginId: null },
+          { name: 'capturar', path: '/h/.claude/skills/capturar/SKILL.md', scope: 'user', enabled: true, pluginId: null },
+          { name: 'skill-creator', path: '/h/.codex/skills/.system/skill-creator/SKILL.md', scope: 'system', enabled: true, pluginId: null },
+          { name: 'turned-off', path: '/h/.codex/skills/turned-off/SKILL.md', scope: 'user', enabled: false, pluginId: null },
+          { name: '../not a name', path: '/x', scope: 'user', enabled: true },
+        ],
+        errors: [],
+      },
+    ],
+  },
+}
+
+test('parseSkillsList: the enabled skills by the name Codex invokes them with; an error or no data is a reason', () => {
+  assert.deepEqual(parseSkillsList(SKILLS_LIST), { ok: true, skills: ['superpowers:brainstorming', 'capturar', 'skill-creator'] })
+  assert.equal(parseSkillsList({ id: 2, error: { code: -32601, message: 'no such method' } }).ok, false)
+  assert.equal(parseSkillsList({ id: 2, result: {} }).ok, false)
+  assert.equal(parseSkillsList(null).ok, false)
+})
+
+test('codexAnnounced: Codex’s own list when it answers; the disk when it does not, with the reason (I2)', async () => {
+  const where = await home()
+  const asked = await codexAnnounced({ ...where, listed: async () => ({ ok: true, skills: ['superpowers:brainstorming'] }) })
+  assert.deepEqual(asked, { skills: ['superpowers:brainstorming'], agents: ['code-reviewer'] })
+  const fellBack = await codexAnnounced({ ...where, listed: async () => ({ ok: false, reason: 'no answer' }) })
+  assert.deepEqual(fellBack, { skills: ['create-spec', 'capturar'], agents: ['code-reviewer'], fallback: 'no answer' })
+})
+
+test('slashToSkill (I2): /name of a plugin skill becomes $plugin:name; the exact name wins; two plugins with it stay as typed', () => {
+  assert.equal(slashToSkill('/brainstorming una idea', ['superpowers:brainstorming']), '$superpowers:brainstorming una idea')
+  assert.equal(slashToSkill('/superpowers:brainstorming', ['superpowers:brainstorming']), '$superpowers:brainstorming')
+  assert.equal(slashToSkill('/brainstorming', ['brainstorming', 'superpowers:brainstorming']), '$brainstorming')
+  assert.equal(slashToSkill('/review x', ['a:review', 'b:review']), '/review x')
 })

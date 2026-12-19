@@ -54,7 +54,15 @@ export async function runOneShotCall(choice: DriverChoice, input: OneShotInput, 
   if (!model.ok) return { ok: false, kind: 'failed', reason: model.reason }
   const effort = resolveEffort(choice, input.effort)
   if (!effort.ok) return { ok: false, kind: 'failed', reason: effort.reason }
-  const spec = driver.oneShot({ ...input, model: model.model, effort: effort.effort })
+  let spec: ReturnType<typeof driver.oneShot>
+  try {
+    spec = driver.oneShot({ ...input, model: model.model, effort: effort.effort })
+  } catch (error) {
+    // Codex's own home could not be made (I1): the call does not run rather than load the owner's rules.
+    const reason = error instanceof Error ? error.message : String(error)
+    options.log?.warn(`${driver.name} one-shot call not started: ${reason}`)
+    return { ok: false, kind: 'failed', reason }
+  }
   if (spec.classify === undefined) throw new Error(`${driver.name} one-shot calls are read by their own package`)
   const startedAt = Date.now()
   const raw = await runOneShot(spec, {

@@ -43,7 +43,7 @@ import { normalizeCodex, type PatchOp } from './drivers/codex/normalize.ts'
 import type { AskAlso } from './types.ts'
 import { DEFAULT_DENY_COMMANDS, deniedBy, denyReason } from './drivers/deny-rules.ts'
 import { driverFor } from './drivers/index.ts'
-import { agentInstructions, codexAnnounced, slashToSkill } from './drivers/codex/announce.ts'
+import { agentInstructions, askSkillsList, codexAnnounced, slashToSkill } from './drivers/codex/announce.ts'
 import type { Driver, PreflightResult } from './drivers/types.ts'
 import { checkModels, resolveModel } from './drivers/models.ts'
 import { PAGE_SIZE } from './history.ts'
@@ -104,6 +104,9 @@ export const ANSWERS_PASSED = '(the answers above were passed to the agent)'
 export const ANSWER_NOT_PASSED = 'the answers above could not be passed to the agent; reply with them by hand'
 const CANCELLED_REASON = 'cancelled by the owner'
 const SHUTDOWN_REASON = 'the daemon was shutting down'
+
+/** How long `codex app-server` gets to list the skills: it answers in about a second. */
+const SKILLS_LIST_TIMEOUT_MS = 15_000
 
 /**
  * The reasons a notice may carry, because this package wrote them word for word. A failed turn's
@@ -236,15 +239,55 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   const announced = createAnnounced({ file: paths.announcedFile, log, now: setup.now })
   await announced.load()
   /**
-   * Codex announces nothing (G1): its «/» list is read from disk — the skills of `$CODEX_HOME/skills` and
-   * `~/.agents/skills`, the agents of `~/.claude/agents` — at start and after every turn. Never throws.
+   * Codex announces nothing (G1): its «/» list is ASKED (`skills/list`, I2), by the names Codex invokes them
+   * with — a plugin's carries its plugin — and read from disk when Codex does not answer; the agents from
+   * `~/.claude/agents`. After every turn, ONE AT A TIME (a turn ending mid-ask asks once more after it, so an
+   * older answer never lands last). Never throws; a fallback is logged once per reason.
    */
-  const refreshCodexList = async (): Promise<void> => {
-    if (driver.name !== 'codex') return
-    const found = await codexAnnounced({ home: setup.home, codexHome: process.env['CODEX_HOME'] ?? join(setup.home, '.codex') })
+  const codexHome = (): string => process.env['CODEX_HOME'] ?? join(setup.home, '.codex')
+  const putCodexList = (found: { readonly skills: readonly string[]; readonly agents: readonly string[] }): void =>
     announced.put({ skills: found.skills, agents: found.agents, commands: [], version: 'codex' })
+  let lastFallback: string | undefined
+  const askCodexList = async (): Promise<void> => {
+    const home = codexHome()
+    const found = await codexAnnounced({
+      home: setup.home,
+      codexHome: home,
+      listed: () => askSkillsList({ bin: deps.bin ?? driver.bin, cwd: setup.home, codexHome: home, timeoutMs: SKILLS_LIST_TIMEOUT_MS }),
+    })
+    if (found.fallback !== undefined && found.fallback !== lastFallback) log.warn(`the Codex skills list came from disk: ${found.fallback}`)
+    lastFallback = found.fallback
+    putCodexList(found)
   }
-  await refreshCodexList()
+  let listing: Promise<void> | undefined
+  let listAgain = false
+  const refreshCodexList = (): Promise<void> => {
+    if (driver.name !== 'codex') return Promise.resolve()
+    if (listing !== undefined) {
+      listAgain = true
+      return listing
+    }
+    listing = (async () => {
+      try {
+        do {
+          listAgain = false
+          await askCodexList()
+        } while (listAgain)
+      } finally {
+        listing = undefined
+      }
+    })()
+    return listing
+  }
+  const refreshCodexListQuietly = (): void => {
+    void refreshCodexList().catch((error: unknown) => log.warn(`the Codex skills list could not be read: ${error instanceof Error ? error.message : 'error'}`))
+  }
+  if (driver.name === 'codex') {
+    // At start the disk, at once: the daemon does not wait on `app-server` (a first run can hold it for
+    // seconds). Codex's own list follows in the background.
+    putCodexList(await codexAnnounced({ home: setup.home, codexHome: codexHome() }))
+    refreshCodexListQuietly()
+  }
 
   // The owner's vault (spec 2026-11-27-cableado-de-contexto, D3–D4). Without `setup.vault` it reads nothing.
   const hubContext = createHubContext({
@@ -552,7 +595,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
       live.delete(sessionId)
     }
     // A skill installed while the turn ran shows in the «/» list (G1). Never throws, never awaited.
-    void refreshCodexList().catch((error: unknown) => log.warn(`the Codex skills list could not be read: ${error instanceof Error ? error.message : 'error'}`))
+    refreshCodexListQuietly()
     // Answers that came while the turn ran (D5c): ONE reply now that it is over. A cancel drops them.
     const answered = pendingAnswers.get(sessionId)
     pendingAnswers.delete(sessionId)

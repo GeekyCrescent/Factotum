@@ -160,3 +160,8 @@ test('classify: failures in our words, never the CLI’s text or the answer', ()
     }
   }
 })
+
+test('block I1: given a home of its own, the call runs with it (CODEX_HOME); without one, the env is untouched', () => {
+  assert.deepEqual(codexOneShot(SCHEMA, { codexHome: '/own/home' }).env, { CODEX_HOME: '/own/home' })
+  assert.equal(codexOneShot(SCHEMA).env, undefined)
+})

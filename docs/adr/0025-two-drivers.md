@@ -41,7 +41,9 @@ them for Codex. An alias with no mapping switches off the module that uses it (A
 - **One-shot calls** (titles, inbox, tasks, jobs) are read-only, ephemeral, without the owner's config,
   with a minimal prompt (−60 % tokens) and NO tool that reaches anything: no shell, no web search, no
   file reading. That last one came from a security review: the minimal prompt first left web search on,
-  and a mail giving orders could have opened a URL carrying the rest of a batch.
+  and a mail giving orders could have opened a URL carrying the rest of a batch. They also run with a
+  `CODEX_HOME` of their own holding only a symlink to the owner's `auth.json`: `--ignore-user-config`
+  does not keep out the global `AGENTS.md`, which more than doubled every call's input.
 - **Structured output is strict on Codex:** every property must be required, so optional ones are sent
   nullable and their `null` dropped on the way back; each package validates with its own schema.
 

@@ -256,6 +256,28 @@ test('G1: the «/» list on Codex is read from disk; /skill reaches Codex as $sk
   }
 })
 
+test('I2: the «/» list is Codex’s own (skills/list), plugin names included; /brainstorming reaches it as $superpowers:brainstorming', async () => {
+  const saved = process.env['CODEX_HOME']
+  delete process.env['CODEX_HOME']
+  process.env['FAKE_CODEX_SKILLS'] = JSON.stringify(['superpowers:brainstorming', 'create-spec'])
+  try {
+    const home = await homeWithSkillAndAgent()
+    const { engine, site } = await world({ driver: OPEN_GATE, home })
+    // The disk at once, Codex's own list in the background (the daemon does not wait on app-server).
+    const deadline = Date.now() + 5_000
+    while (engine.announced?.()?.skills.length !== 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.deepEqual(engine.announced?.()?.skills, ['superpowers:brainstorming', 'create-spec'])
+    const id = idOf(await engine.launch({ siteId: 'work', entryId: 'free', text: '/brainstorming una idea', force: false }))
+    const page = await settled(engine, id)
+    assert.ok(page.events.some((e) => e.kind === 'message' && e.role === 'user' && e.text === '/brainstorming una idea'))
+    assert.equal((await calls(site))[0]?.stdin, '$superpowers:brainstorming una idea')
+    await engine.stop()
+  } finally {
+    delete process.env['FAKE_CODEX_SKILLS']
+    if (saved !== undefined) process.env['CODEX_HOME'] = saved
+  }
+})
+
 test('G1: an agent launches as its file’s instructions on its own model, kept for the reply; one with no file is refused', async () => {
   const saved = process.env['CODEX_HOME']
   delete process.env['CODEX_HOME']
