@@ -26,7 +26,8 @@ test('a real apply_patch (A4): one call per file, each a payload the gate alread
     out.map((c) => [c.op, c.payload.tool_name, (c.payload.tool_input as { file_path: string }).file_path]),
     [
       ['add', 'Write', 'nuevo.txt'],
-      ['update', 'Edit', 'editar.txt'],
+      // A move removes its source: `move-from`, not a plain update (security review, 2026-12-19).
+      ['move-from', 'Edit', 'editar.txt'],
       ['move', 'Write', 'movido.txt'],
       ['delete', 'Write', 'leer.txt'],
     ],

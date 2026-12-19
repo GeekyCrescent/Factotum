@@ -104,5 +104,7 @@ test('alsoLabel: one file, several files', () => {
 test('alsoLine: a delete and a move say so; an outside file is marked; an inside write is just its path', () => {
   assert.equal(alsoLine({ path: '/etc/hosts', op: 'delete', outside: true }), 'DELETE /etc/hosts — outside')
   assert.equal(alsoLine({ path: '/tmp/x', op: 'move', outside: true }), 'move to /tmp/x — outside')
+  assert.equal(alsoLine({ path: '/w/a.md', op: 'move-from', outside: false }), 'MOVE AWAY (removed here) /w/a.md')
+  assert.equal(askVerb('Edit', 'move-from'), 'Move away')
   assert.equal(alsoLine({ path: '/w/in.md', op: 'add', outside: false }), '/w/in.md')
 })

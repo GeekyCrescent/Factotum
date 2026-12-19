@@ -69,7 +69,9 @@ export function fileName(path: string): string {
  * that DELETES the file says so, instead of «Write» with an empty preview. Anything else: the tool's name.
  */
 export function askVerb(toolName: string, op: string | undefined): string {
-  return op === 'delete' ? 'Delete' : toolName
+  if (op === 'delete') return 'Delete'
+  // The source of a move stops existing where it is: not «Edit».
+  return op === 'move-from' ? 'Move away' : toolName
 }
 
 /**
@@ -77,7 +79,7 @@ export function askVerb(toolName: string, op: string | undefined): string {
  * «outside» when it is part of what is asked (security review, 2026-12-19: a delete must never look like a path).
  */
 export function alsoLine(one: { readonly path: string; readonly op?: string; readonly outside: boolean }): string {
-  const verb = one.op === 'delete' ? 'DELETE ' : one.op === 'move' ? 'move to ' : ''
+  const verb = one.op === 'delete' ? 'DELETE ' : one.op === 'move-from' ? 'MOVE AWAY (removed here) ' : one.op === 'move' ? 'move to ' : ''
   return `${verb}${one.path}${one.outside ? ' — outside' : ''}`
 }
 

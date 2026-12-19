@@ -150,7 +150,7 @@ test('ONE ask for a patch: the lead is the first path that asks and is not a del
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
   const notice = notices.find((x) => x.title === 'approval')!
-  assert.equal(notice.body, 'work · Write · new.md +2 (1 delete)')
+  assert.equal(notice.body, 'work · Write · new.md +2 (1 removed)')
   const askId = notice.data?.['askId'] as string
   const inspected = await engine.inspect(askId)
   assert.equal(inspected.kind, 'pending')
@@ -231,5 +231,23 @@ test('a patch through a shell form Codex may not intercept is judged by its path
   assert.deepEqual(verdict(await gate(engine, id, raw(site, 'Bash', { command }))), ['deny', 'writes outside work: /etc/x'])
   const indented = patch('*** Add File: a.txt', '+x', '  *** Add File: /etc/evil', '+y')
   assert.equal(verdict(await gate(engine, id, raw(site, 'apply_patch', indented)))[0], 'deny')
+  await engine.stop()
+})
+
+test('a Move to outside asks for the destination and says the source is removed (review, 2026-12-19)', async () => {
+  const { engine, id, site, notices } = await world({ canAsk: true })
+  const pending = gate(engine, id, raw(site, 'apply_patch', patch('*** Update File: in.md', '*** Move to: /tmp/elsewhere.md', '@@', '-a', '+b')))
+  const deadline = Date.now() + 5_000
+  while (!notices.some((x) => x.title === 'approval')) {
+    if (Date.now() > deadline) throw new Error('no ask notice')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  const notice = notices.find((x) => x.title === 'approval')!
+  assert.equal(notice.body, 'work · Write · elsewhere.md +1 (1 removed)')
+  const inspected = await engine.inspect(notice.data?.['askId'] as string)
+  assert.equal(inspected.kind === 'pending' && inspected.op, 'move')
+  assert.deepEqual(inspected.kind === 'pending' ? inspected.also : [], [{ path: join(site, 'in.md'), op: 'move-from', outside: false }])
+  await engine.answer(notice.data?.['askId'] as string, 'deny')
+  assert.equal(verdict(await pending)[0], 'deny')
   await engine.stop()
 })

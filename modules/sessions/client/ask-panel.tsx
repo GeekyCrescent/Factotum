@@ -26,9 +26,9 @@ interface AskInfo {
   readonly preview: AskPreview | null
   readonly deadlineAt: string
   /** The other files of the same Codex patch (spec 2026-12-15, D5): approved together with `target`. */
-  readonly also?: readonly { readonly path: string; readonly op?: 'add' | 'update' | 'delete' | 'move'; readonly outside: boolean }[]
+  readonly also?: readonly { readonly path: string; readonly op?: 'add' | 'update' | 'delete' | 'move' | 'move-from'; readonly outside: boolean }[]
   /** What happens to `target`; `delete` has no preview. */
-  readonly op?: 'add' | 'update' | 'delete' | 'move'
+  readonly op?: 'add' | 'update' | 'delete' | 'move' | 'move-from'
 }
 
 export type AskState =

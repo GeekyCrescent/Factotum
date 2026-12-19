@@ -7,7 +7,8 @@
  *     `*** Add File: p`    → `Write { file_path: p, content: <+ lines> }`             op `add`
  *     `*** Update File: p` → `Edit  { file_path: p, old_string: <− lines>, new_string: <+ lines> }`  `update`
  *     `*** Delete File: p` → `Write { file_path: p, content: '' }`                     op `delete`
- *     `*** Move to: q`     → also `Write { file_path: q, content: <+ lines> }`         op `move`
+ *     `*** Move to: q`     → also `Write { file_path: q, content: <+ lines> }`         op `move`, and the
+ *                             source's `Edit` is op `move-from`: it stops existing there
  *   Paths may be relative: the gate resolves them against the PAYLOAD's `cwd` (A4: a `cd sub &&` shows there).
  * - A patch through the shell (`apply_patch <<'EOF'`) fires the hook twice (A4): first `Bash` with the heredoc,
  *   then `apply_patch` with the patch extracted. The paths are judged on the second. The first passes as a
@@ -143,7 +144,8 @@ function patchCalls(files: readonly PatchFile[], base: CallBase): CanonicalCall[
       case 'update': {
         const edit: CanonicalCall = {
           payload: { ...base, tool_name: 'Edit', tool_input: { file_path: file.path, old_string: file.removed, new_string: file.added } },
-          op: 'update',
+          // A move REMOVES its source: said as such, never as a plain update (security review, 2026-12-19).
+          op: file.moveTo === undefined ? 'update' : 'move-from',
         }
         if (file.moveTo === undefined) return [edit]
         return [edit, { payload: { ...base, tool_name: 'Write', tool_input: { file_path: file.moveTo, content: file.added } }, op: 'move' }]

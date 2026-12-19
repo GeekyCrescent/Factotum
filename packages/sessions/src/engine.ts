@@ -1140,7 +1140,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   }
 
   /** A write `turnWrites` keeps for the Stop check: a document, written (a delete is not «writing documents»). */
-  const notesWrite = (j: Judgment): boolean => j.op !== 'delete' && isWritingTool(j.body.tool_name) && j.target !== undefined && isDocumentPath(j.target)
+  const notesWrite = (j: Judgment): boolean => j.op !== 'delete' && j.op !== 'move-from' && isWritingTool(j.body.tool_name) && j.target !== undefined && isDocumentPath(j.target)
 
   /**
    * THE EFFECTS, ONCE, on the worst of the calls (deny > ask > allow). With one call — Claude's, always —
@@ -1219,10 +1219,11 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
   ): Promise<HookDecision> {
     const { id, outcome, deadlineAt } = asks.open({ sessionId, toolName, target: target ?? '', preview, also, op })
     const file = target === undefined ? 'a file' : basename(target)
-    const action = op === 'delete' ? 'delete' : toolName
-    // «+N», and said when one of them is a delete: the notice is all some owners read before answering.
-    const deletes = also.filter((one) => one.op === 'delete').length
-    const more = also.length === 0 ? '' : ` +${also.length}${deletes === 0 ? '' : ` (${deletes} delete${deletes === 1 ? '' : 's'})`}`
+    const action = op === 'delete' ? 'delete' : op === 'move-from' ? 'move away' : toolName
+    // «+N», and said when some of them REMOVE a file (a delete, or the source of a move): the notice is all some
+    // owners read before answering.
+    const removes = also.filter((one) => one.op === 'delete' || one.op === 'move-from').length
+    const more = also.length === 0 ? '' : ` +${also.length}${removes === 0 ? '' : ` (${removes} removed)`}`
 
     const notice: NotificationMessage = {
       title: 'approval',

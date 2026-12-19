@@ -576,8 +576,11 @@ export interface AskPreview {
  * One ask, as seen by someone who HOLDS ITS TOKEN — never a list. `settled` covers answered and
  * expired alike: reading cannot tell them apart and does not need to.
  */
-/** What one file of a Codex patch does (spec 2026-12-15-codex-como-motor, D5). Claude's calls have none. */
-export type PatchOp = 'add' | 'update' | 'delete' | 'move'
+/**
+ * What one file of a Codex patch does (spec 2026-12-15-codex-como-motor, D5). Claude's calls have none.
+ * A `*** Move to` is TWO: `move-from` on the source, which stops existing there, and `move` on the destination.
+ */
+export type PatchOp = 'add' | 'update' | 'delete' | 'move' | 'move-from'
 
 /**
  * Another file of the same patch (Codex, spec 2026-12-15, D5): WHAT happens to it and WHETHER it is outside
