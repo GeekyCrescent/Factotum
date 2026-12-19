@@ -681,9 +681,13 @@ test('a pending ask reads as EXACTLY five fields, a null preview included, and i
 
 test('a Codex patch ask adds `also` and `op` to the body, and only when present (spec 2026-12-15, D5)', async () => {
   const pending = { kind: 'pending' as const, sessionId: 's1', toolName: 'Write', target: '/etc/new.md', preview: null, deadlineAt: '2026-12-17T11:00:00.000Z' }
-  const { table } = await started(fakeEngine({ inspect: async () => ({ ...pending, also: ['/etc/gone', '/w/in.md'], op: 'add' }) }))
+  const also = [
+    { path: '/etc/gone', op: 'delete' as const, outside: true },
+    { path: '/w/in.md', op: 'add' as const, outside: false },
+  ]
+  const { table } = await started(fakeEngine({ inspect: async () => ({ ...pending, also, op: 'add' }) }))
   const body = JSON.parse(JSON.stringify((await call(table, readRoute, reading('tok'))).body)) as Record<string, unknown>
-  assert.deepEqual(body['also'], ['/etc/gone', '/w/in.md'])
+  assert.deepEqual(body['also'], also)
   assert.equal(body['op'], 'add')
   // A delete as the lead: said, with no preview.
   const del = await started(fakeEngine({ inspect: async () => ({ ...pending, op: 'delete' }) }))

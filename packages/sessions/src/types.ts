@@ -579,6 +579,20 @@ export interface AskPreview {
 /** What one file of a Codex patch does (spec 2026-12-15-codex-como-motor, D5). Claude's calls have none. */
 export type PatchOp = 'add' | 'update' | 'delete' | 'move'
 
+/**
+ * Another file of the same patch (Codex, spec 2026-12-15, D5): WHAT happens to it and WHETHER it is outside
+ * the boundary, so the owner approving the whole patch sees every delete and every write outside — never just
+ * a path list behind the lead's preview (security review, 2026-12-19).
+ */
+export interface AskAlso {
+  readonly path: string
+  /** Absent: a write, as Claude's tools. */
+  readonly op?: PatchOp
+  /** This file is outside the boundary too: it is part of what is being asked. */
+  readonly outside: boolean
+}
+
+
 export type InspectResult =
   | {
       readonly kind: 'pending'
@@ -588,7 +602,7 @@ export type InspectResult =
       readonly preview: AskPreview | null
       readonly deadlineAt: string
       /** The other paths of the same patch (Codex): the owner approves it whole. Absent: just `target`. */
-      readonly also?: readonly string[]
+      readonly also?: readonly AskAlso[]
       /** What happens to `target`; `delete` has no preview. Absent: a write, as before. */
       readonly op?: PatchOp
     }

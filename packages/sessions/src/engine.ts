@@ -40,6 +40,7 @@ import { decide as decidePure, isWritingTool, resolveTarget } from './permission
 import { previewOf, type AskPreview } from './permissions/preview.ts'
 import { agentOf, denyBody, preToolUsePayloadSchema, type PreToolUsePayload } from './permissions/payload.ts'
 import { normalizeCodex, type PatchOp } from './drivers/codex/normalize.ts'
+import type { AskAlso } from './types.ts'
 import { DEFAULT_DENY_COMMANDS, deniedBy, denyReason } from './drivers/deny-rules.ts'
 import { driverFor } from './drivers/index.ts'
 import { agentInstructions, codexAnnounced, slashToSkill } from './drivers/codex/announce.ts'
@@ -1176,7 +1177,11 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     // ONE ask for the whole call. Its target: the first path that asks and is not a delete (a delete has
     // nothing to preview); `also`: every other path of the patch, asking or not, so the owner sees it whole.
     const lead = asking.find((j) => j.op !== 'delete') ?? asking[0]!
-    const also = judgments.filter((j) => j !== lead && j.target !== undefined).map((j) => j.target!)
+    // Every other file WITH what happens to it and whether it is outside: a delete outside never hides behind the
+    // lead's preview as a bare path (security review, 2026-12-19).
+    const also: AskAlso[] = judgments
+      .filter((j) => j !== lead && j.target !== undefined)
+      .map((j) => ({ path: j.target!, ...(j.op === undefined ? {} : { op: j.op }), outside: j.result.decision === 'ask' }))
     const preview = lead.op === 'delete' ? null : previewOf(lead.body.tool_name, lead.body.tool_input)
     const reason = asking.map((j) => j.result.reason).join('; ')
     const decision = await askTheOwner(sessionId, siteId, lead.body.tool_name, lead.target, preview, reason, lead.task, also, lead.op)
@@ -1207,15 +1212,17 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     preview: AskPreview | null,
     boundaryReason: string,
     task: string | undefined,
-    /** The patch's other paths (Codex, D5): listed on the screen, counted in the notice. */
-    also: readonly string[],
+    /** The patch's other files (Codex, D5): listed on the screen with their op, counted in the notice. */
+    also: readonly AskAlso[],
     /** The lead path's operation; `delete` is said as such, with no preview. */
     op: PatchOp | undefined,
   ): Promise<HookDecision> {
     const { id, outcome, deadlineAt } = asks.open({ sessionId, toolName, target: target ?? '', preview, also, op })
     const file = target === undefined ? 'a file' : basename(target)
     const action = op === 'delete' ? 'delete' : toolName
-    const more = also.length === 0 ? '' : ` +${also.length}`
+    // «+N», and said when one of them is a delete: the notice is all some owners read before answering.
+    const deletes = also.filter((one) => one.op === 'delete').length
+    const more = also.length === 0 ? '' : ` +${also.length}${deletes === 0 ? '' : ` (${deletes} delete${deletes === 1 ? '' : 's'})`}`
 
     const notice: NotificationMessage = {
       title: 'approval',

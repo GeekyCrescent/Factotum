@@ -566,8 +566,8 @@ export type InspectResult =
       readonly target: string
       readonly preview: AskPreview | null
       readonly deadlineAt: string
-      /** The other paths of the same patch (Codex): the owner approves it whole. */
-      readonly also?: readonly string[]
+      /** The other files of the same patch (Codex): what happens to each and whether it is outside. */
+      readonly also?: readonly { readonly path: string; readonly op?: 'add' | 'update' | 'delete' | 'move'; readonly outside: boolean }[]
       /** What happens to `target`; `delete` has no preview. */
       readonly op?: 'add' | 'update' | 'delete' | 'move'
     }

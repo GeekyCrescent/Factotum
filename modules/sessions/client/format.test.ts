@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ago, alsoLabel, askVerb, clip, clock, day, duration, fileName, isToday, previewText, stateLabel, toolArg, shortPath } from './format.ts'
+import { ago, alsoLabel, alsoLine, askVerb, clip, clock, day, duration, fileName, isToday, previewText, stateLabel, toolArg, shortPath } from './format.ts'
 
 const NOW = Date.parse('2026-09-19T10:00:00.000Z')
 const before = (ms: number) => new Date(NOW - ms).toISOString()
@@ -99,4 +99,10 @@ test('askVerb: a Codex delete says Delete; anything else keeps the tool (spec 20
 test('alsoLabel: one file, several files', () => {
   assert.equal(alsoLabel(1), 'and 1 more file')
   assert.equal(alsoLabel(3), 'and 3 more files')
+})
+
+test('alsoLine: a delete and a move say so; an outside file is marked; an inside write is just its path', () => {
+  assert.equal(alsoLine({ path: '/etc/hosts', op: 'delete', outside: true }), 'DELETE /etc/hosts — outside')
+  assert.equal(alsoLine({ path: '/tmp/x', op: 'move', outside: true }), 'move to /tmp/x — outside')
+  assert.equal(alsoLine({ path: '/w/in.md', op: 'add', outside: false }), '/w/in.md')
 })

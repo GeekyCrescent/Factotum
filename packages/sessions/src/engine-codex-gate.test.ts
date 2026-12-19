@@ -150,13 +150,17 @@ test('ONE ask for a patch: the lead is the first path that asks and is not a del
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
   const notice = notices.find((x) => x.title === 'approval')!
-  assert.equal(notice.body, 'work · Write · new.md +2')
+  assert.equal(notice.body, 'work · Write · new.md +2 (1 delete)')
   const askId = notice.data?.['askId'] as string
   const inspected = await engine.inspect(askId)
   assert.equal(inspected.kind, 'pending')
   if (inspected.kind === 'pending') {
     assert.equal(inspected.target, '/etc/new.md')
-    assert.deepEqual(inspected.also, ['/etc/gone', join(site, 'in.md')])
+    // The delete OUTSIDE is said as such; the inside write is there, and not marked outside.
+    assert.deepEqual(inspected.also, [
+      { path: '/etc/gone', op: 'delete', outside: true },
+      { path: join(site, 'in.md'), op: 'add', outside: false },
+    ])
     assert.equal(inspected.op, 'add')
     assert.equal(inspected.preview?.head, 'hello')
   }

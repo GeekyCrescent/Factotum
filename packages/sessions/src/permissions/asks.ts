@@ -16,7 +16,7 @@
 
 import { randomBytes } from 'node:crypto'
 import type { Timers } from '@factotum/core'
-import type { PatchOp } from '../types.ts'
+import type { AskAlso, PatchOp } from '../types.ts'
 import type { AskPreview } from './preview.ts'
 
 export type AskOutcome =
@@ -39,8 +39,8 @@ export interface PendingAsk {
   /** What the tool is about to write, cut (`preview.ts`). In memory, like the target. */
   readonly preview: AskPreview | null
   readonly deadlineAt: string
-  /** The patch's other paths (Codex, D5); empty for one call. */
-  readonly also: readonly string[]
+  /** The patch's other files (Codex, D5), each with its op and whether it is outside; empty for one call. */
+  readonly also: readonly AskAlso[]
   readonly op: PatchOp | undefined
 }
 
@@ -49,7 +49,7 @@ export interface AskRequest {
   readonly toolName: string
   readonly target: string
   readonly preview: AskPreview | null
-  readonly also: readonly string[]
+  readonly also: readonly AskAlso[]
   readonly op: PatchOp | undefined
 }
 

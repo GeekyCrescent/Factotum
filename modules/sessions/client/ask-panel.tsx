@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { AskPreview } from '../types.ts'
 import type { Api } from './contract.ts'
 import { messageOf } from './errors.ts'
-import { alsoLabel, askVerb, clock, fileName, previewText } from './format.ts'
+import { alsoLabel, alsoLine, askVerb, clock, fileName, previewText } from './format.ts'
 import { createGuard } from './guard.ts'
 import { Icon } from './icon.tsx'
 import type { AskRef } from './relevance.ts'
@@ -25,8 +25,8 @@ interface AskInfo {
   readonly target: string
   readonly preview: AskPreview | null
   readonly deadlineAt: string
-  /** The other paths of the same Codex patch (spec 2026-12-15, D5): approved together with `target`. */
-  readonly also?: readonly string[]
+  /** The other files of the same Codex patch (spec 2026-12-15, D5): approved together with `target`. */
+  readonly also?: readonly { readonly path: string; readonly op?: 'add' | 'update' | 'delete' | 'move'; readonly outside: boolean }[]
   /** What happens to `target`; `delete` has no preview. */
   readonly op?: 'add' | 'update' | 'delete' | 'move'
 }
@@ -184,8 +184,10 @@ export function AskPanel({
               <dd>
                 <span class="dim-2">{alsoLabel(info.also.length)}</span>
                 <ul class="s-also mono">
-                  {info.also.map((path) => (
-                    <li key={path}>{path}</li>
+                  {info.also.map((one) => (
+                    <li key={one.path}>
+                      {alsoLine(one)}
+                    </li>
                   ))}
                 </ul>
               </dd>
