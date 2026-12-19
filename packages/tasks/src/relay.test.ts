@@ -29,7 +29,7 @@ async function make(t: { after: (fn: () => Promise<void>) => void }, config: unk
   const dir = await mkdtemp(join(tmpdir(), 'tasks-relay-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const log = captureLog()
-  const created = await createTasks({ config, stateDir: dir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify, ...over })
+  const created = await createTasks({ driver: { name: 'claude' }, config, stateDir: dir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify, ...over })
   return { created, log, dir }
 }
 

@@ -204,7 +204,8 @@ test('no tailscale binary is UNKNOWN, not "you forgot to set up serve"', async (
   const output = await report(home, { run: runner(missing, missing) })
 
   assert.match(output, /serve {7}UNKNOWN/)
-  assert.match(output, /claude CLI {4}NOT FOUND on PATH/)
+  // Per environment since spec 2026-12-15 (D9): dev and prod may run different CLIs.
+  assert.match(output, /engine {6}claude — NOT FOUND on PATH/)
   assert.doesNotMatch(output, /NOT SERVING/)
 })
 
@@ -615,4 +616,37 @@ test('the peer is reported even when the bind cannot be resolved', async () => {
 
   assert.match(output, /CANNOT RESOLVE/)
   assert.match(output, /peer {8}omarchy/)
+})
+
+// ---------------------------------------------------------------------------
+// The engine of each environment (spec 2026-12-15-codex-como-motor, D9; tasks G3)
+// ---------------------------------------------------------------------------
+
+/** codex's own answers: its version, and `login status` (0 logged in, 1 not). */
+function codexRunner(version: RunResult, login: RunResult): Runner {
+  return async (cmd, args) => {
+    if (cmd !== 'codex') return ok(SERVING)
+    return args[0] === 'login' ? login : version
+  }
+}
+
+test('a Codex environment says codex, its version and its login; a Claude one says claude', async () => {
+  const home = await withConfig('prod', { ...goodProd, driver: { name: 'codex', models: { haiku: 'gpt-5.6-luna' } } })
+  const logged = await report(home, { run: codexRunner(ok('codex-cli 0.177.4\n'), ok('Logged in using ChatGPT')) })
+  assert.match(logged, /engine {6}codex — codex-cli 0\.177\.4, logged in/)
+  const out = await report(home, { run: codexRunner(ok('codex-cli 0.177.4'), { ...missing, code: 1 }) })
+  assert.match(out, /NOT LOGGED IN — run `codex login`/)
+  const none = await report(home, { run: codexRunner(missing, missing) })
+  assert.match(none, /engine {6}codex — NOT FOUND on PATH/)
+  const claude = await report(await withConfig('prod', goodProd))
+  assert.match(claude, /engine {6}claude — 1\.2\.3 {2}\(on PATH\)/)
+})
+
+test('Codex with denyCommands: [] says the owner’s rules are off; absent says nothing; Claude never', async () => {
+  const off = { ...goodProd, driver: { name: 'codex' }, modules: { sessions: { enabled: true, denyCommands: [] } } }
+  assert.match(await report(await withConfig('prod', off), { run: codexRunner(ok('codex-cli 0.177.4'), ok('')) }), /deny rules {2}OFF — sessions\.denyCommands is \[\]/)
+  const absent = { ...off, modules: { sessions: { enabled: true } } }
+  assert.doesNotMatch(await report(await withConfig('prod', absent), { run: codexRunner(ok('codex-cli 0.177.4'), ok('')) }), /deny rules/)
+  const claude = { ...off, driver: { name: 'claude' } }
+  assert.doesNotMatch(await report(await withConfig('prod', claude)), /deny rules/)
 })

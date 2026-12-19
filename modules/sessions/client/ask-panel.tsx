@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { AskPreview } from '../types.ts'
 import type { Api } from './contract.ts'
 import { messageOf } from './errors.ts'
-import { clock, fileName, previewText } from './format.ts'
+import { alsoLabel, alsoLine, askVerb, clock, fileName, previewText } from './format.ts'
 import { createGuard } from './guard.ts'
 import { Icon } from './icon.tsx'
 import type { AskRef } from './relevance.ts'
@@ -25,6 +25,10 @@ interface AskInfo {
   readonly target: string
   readonly preview: AskPreview | null
   readonly deadlineAt: string
+  /** The other files of the same Codex patch (spec 2026-12-15, D5): approved together with `target`. */
+  readonly also?: readonly { readonly path: string; readonly op?: 'add' | 'update' | 'delete' | 'move' | 'move-from'; readonly outside: boolean }[]
+  /** What happens to `target`; `delete` has no preview. */
+  readonly op?: 'add' | 'update' | 'delete' | 'move' | 'move-from'
 }
 
 export type AskState =
@@ -132,7 +136,7 @@ export function AskPanel({
   }, [onClose])
 
   const info = state.kind === 'waiting' ? state.info : undefined
-  const tool = info?.toolName ?? ask.toolName ?? 'A tool'
+  const tool = info === undefined ? (ask.toolName ?? 'A tool') : askVerb(info.toolName, info.op)
   const file = info === undefined ? ask.file : fileName(info.target)
   const heading = [tool, file, ask.siteId === undefined ? undefined : `outside ${ask.siteId}`].filter(Boolean).join(' ')
 
@@ -174,6 +178,21 @@ export function AskPanel({
               <dd class="mono">{info.target}</dd>
             </>
           )}
+          {info?.also === undefined || info.also.length === 0 ? null : (
+            <>
+              <dt>Also</dt>
+              <dd>
+                <span class="dim-2">{alsoLabel(info.also.length)}</span>
+                <ul class="s-also mono">
+                  {info.also.map((one) => (
+                    <li key={one.path}>
+                      {alsoLine(one)}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
           {ask.siteId === undefined && sitePath === undefined ? null : (
             <>
               <dt>Site</dt>
@@ -181,7 +200,7 @@ export function AskPanel({
             </>
           )}
         </dl>
-        {info?.preview === null || info === undefined ? null : <Preview preview={info.preview} />}
+        {info?.preview === null || info === undefined || info.op === 'delete' ? null : <Preview preview={info.preview} />}
         {state.kind === 'loading' ? <p class="dim-3">Reading the request.</p> : null}
         {state.kind === 'no-token' ? (
           <p class="dim-2">

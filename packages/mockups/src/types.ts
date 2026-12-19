@@ -8,7 +8,7 @@
  * the assignment in `main.ts` would stop catching an argument that changes shape.
  */
 
-import type { Logger, Notifier, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Notifier, Timers } from '@factotum/core'
 
 export const STAGE_IDS = ['brief', 'concepts', 'plan', 'build', 'deliver'] as const
 export type StageId = (typeof STAGE_IDS)[number]
@@ -230,6 +230,11 @@ export interface MockupsDeps {
   readonly now: () => Date
   readonly timers: Timers
   readonly notify: Notifier
+  /**
+   * The CLI the mockup stages run on (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
+   * REQUIRED on both sides, so forgetting it fails to compile instead of running Claude on a Codex host.
+   */
+  readonly driver: DriverChoice
   /** The seam for the tests: `os.homedir()` otherwise. */
   readonly home?: string
   /** As `sessions` compares paths: without case on macOS. The tests set it. */

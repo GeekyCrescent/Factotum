@@ -157,3 +157,27 @@ test('a claude that ignores SIGTERM gets SIGKILL after the grace, and the run st
   assert.deepEqual(await pending, { ok: false, reason: 'claude gave no answer within 30 s' })
   await eventually(() => !alive(pid!), 'the stubborn claude is gone')
 })
+
+// --- On Codex (spec 2026-12-15-codex-como-motor, F2) ------------------------------------------------------
+
+/** The fake codex of the sessions package: a one-shot answers with its stdin. */
+const FAKE_CODEX = fileURLToPath(new URL('../../../sessions/test/fixtures/fake-codex.mjs', import.meta.url))
+const CODEX = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+
+test('codex: the answer checked against the same schema; usage without a cost; the model mapped', async () => {
+  const { input } = await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: '{"title":"Comprar leche"}' })
+  const result = await runClaude(input)
+  assert.equal(result.ok, true, JSON.stringify(result))
+  if (result.ok) {
+    assert.deepEqual(result.value, { title: 'Comprar leche' })
+    assert.equal(result.usage.model, 'gpt-5.6-luna')
+    assert.equal(result.usage.costUsd, undefined)
+  }
+})
+
+test('codex: an answer outside the schema, and a limit, are failures in our words', async () => {
+  const outside = await runClaude((await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: '{"nope":1}' })).input)
+  assert.deepEqual(outside, { ok: false, reason: 'codex answered outside the schema' })
+  const limited = await runClaude((await rig([], { driver: CODEX, bin: FAKE_CODEX, prompt: 'limit' })).input)
+  assert.deepEqual(limited, { ok: false, reason: 'codex hit its usage limit' })
+})

@@ -190,7 +190,8 @@ function usageLine(digest: Digest): string {
     `${usage.model}${usage.effort === undefined ? '' : ` (${usage.effort})`}`,
     `${usage.batches} batch${usage.batches === 1 ? '' : 'es'}`,
     `${tokens(usage.inputTokens)} in / ${tokens(usage.outputTokens)} out`,
-    `${dollars(usage.costUsd)} equivalent`,
+    // No cost with Codex on Plus: the segment goes, never «$0.00» (spec 2026-12-15, D6).
+    ...(usage.costUsd === undefined ? [] : [`${dollars(usage.costUsd)} equivalent`]),
     seconds(usage.ms),
   ].join(' · ')
 }

@@ -58,10 +58,33 @@ export { HEAD_CHARS, previewOf, TAIL_CHARS } from './permissions/preview.ts'
 export { allowBody, decisionBody, denyBody, preToolUsePayloadSchema } from './permissions/payload.ts'
 export type { PreToolUsePayload } from './permissions/payload.ts'
 export { ASK_TIMEOUT_SECONDS, HOOK_PATH, HOOK_TIMEOUT_SECONDS, hookSettings, serializeSettings } from './permissions/settings.ts'
-export { buildArgs, CLAUDE_BIN, killGroup, runAgent } from './run.ts'
-// The mail digest launches `claude` the titler's way and kills it with the same guard (spec 2026-10-05, D1).
-export { killQuietly } from './titler/index.ts'
-export type { AgentExit, AgentRun, BuildArgsInput, RunOptions } from './run.ts'
+export { buildArgs, killGroup, killQuietly, runAgent, spawnPlan } from './run.ts'
+// The drivers (spec 2026-12-15-codex-como-motor, D1). `CLAUDE_BIN` lives with Claude's and is
+// re-exported here, so every package that imported it from here keeps doing so.
+export { CLAUDE_BIN } from './drivers/claude/bin.ts'
+export { claudeOneShotArgs } from './drivers/claude/oneshot.ts'
+export { driverFor } from './drivers/index.ts'
+export { runOneShot, startOneShot } from './drivers/oneshot-run.ts'
+export { runOneShotCall } from './drivers/oneshot-call.ts'
+export type { OneShotCallOptions } from './drivers/oneshot-call.ts'
+export type { OneShotRun, OneShotRunOptions, RawOutcome, StderrKeep } from './drivers/oneshot-run.ts'
+export { checkModels, CLAUDE_ALIASES, resolveEffort, resolveModel } from './drivers/models.ts'
+export type { ModelUse, ResolvedEffort, ResolvedModel } from './drivers/models.ts'
+export type {
+  Driver,
+  GateFiles,
+  GateFilesInput,
+  OneShotFile,
+  OneShotInput,
+  OneShotOutcome,
+  OneShotOutput,
+  OneShotSpec,
+  OneShotUsage,
+  SessionArgsInput,
+  SessionLaunch,
+  Translator,
+} from './drivers/types.ts'
+export type { AgentExit, AgentRun, BuildArgsInput, RunOptions, SpawnPlan } from './run.ts'
 export { contains, insideSite, inspectSite, resolveAgainst } from './sites.ts'
 export type { Site } from './sites.ts'
 export { findInvokable, isInvokableName, MODEL_NAME, NAME, resolveCatalog } from './catalog.ts'

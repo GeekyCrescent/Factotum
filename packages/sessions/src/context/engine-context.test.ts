@@ -62,6 +62,7 @@ async function contextWorld(shape: VaultShape): Promise<ContextWorld> {
 
   const warnings: string[] = []
   const setup: EngineSetup = {
+    driver: { name: 'claude' },
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry: memoryRegistry({ sites: [{ id: 'work', path: siteDir }], sharedPaths: [] }),

@@ -299,8 +299,13 @@
   font-variant-ligatures: none;
 }
 
+/* Shrinks only when it must: an MCP tool name (mcp__server__tool) is wider than a phone. */
 .s-name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 500;
 }
 
@@ -701,6 +706,14 @@
 .s-facts dd {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.s-also {
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
 }
 
 .s-preview-wrap {

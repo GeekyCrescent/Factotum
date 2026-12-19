@@ -56,7 +56,7 @@ export const failing =
   (reason: string): JobHandler =>
   async () => ({ ok: false, kind: 'failed', reason })
 
-const claudeOf = (model: string, deps: JobsDeps): ClaudeSettings => ({ model, effort: undefined, bin: deps.claudeBin })
+const claudeOf = (model: string, deps: JobsDeps): ClaudeSettings => ({ model, effort: undefined, bin: deps.claudeBin, driver: deps.driver })
 
 export function buildCheckLayer({ db, deps, config }: Base) {
   const { log, now, timers } = deps
@@ -131,7 +131,7 @@ export function buildGeneration(base: Base, { font, vault, linter }: OnDisk) {
     timers,
     stateDir,
     runDir: join(stateDir, 'run'),
-    claude: { model: config.claude.models.write, effort: undefined, ...(deps.claudeBin === undefined ? {} : { bin: deps.claudeBin }) },
+    claude: { model: config.claude.models.write, effort: undefined, driver: deps.driver, ...(deps.claudeBin === undefined ? {} : { bin: deps.claudeBin }) },
     readFixed: vault.fixed,
     print,
     verify,

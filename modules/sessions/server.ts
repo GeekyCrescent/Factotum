@@ -20,7 +20,7 @@
  */
 
 import { homedir } from 'node:os'
-import { uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import { sessionsConfigSchema, UPLOAD_MAX_BYTES, type SessionsConfig } from './config.ts'
 import { createRegistryStore, factotumRootOf, registryFile } from './registry.ts'
 import { dictationRoutes } from './dictation/routes.ts'
@@ -212,6 +212,9 @@ function fromLaunch(result: LaunchResult): ModuleResponse {
       }
     case 'rejected':
       return invalid(result.reason)
+    case 'other-driver':
+      // A 409: valid, and not possible while this host runs the other CLI (P1). Read-only, like `moved`.
+      return conflict(`this conversation runs on ${result.driver}, and this host now runs another engine`, { driver: { name: result.driver } })
     case 'moved':
       // A 409 like a busy site, with where it went: the screen opens «Moved to …» (spec 2026-10-07, D12).
       return {
@@ -514,6 +517,9 @@ function routeTable(holder: EngineHolder, home: string): RouteTable {
               target: found.target,
               preview: found.preview,
               deadlineAt: found.deadlineAt,
+              // A Codex patch (spec 2026-12-15, D5): the other paths, and what happens to `target`.
+              ...(found.also === undefined ? {} : { also: found.also }),
+              ...(found.op === undefined ? {} : { op: found.op }),
             },
           }
         case 'settled':
@@ -822,6 +828,8 @@ export function sessionsModule(
         notify: ctx.notify,
         titles: ctx.config.titles,
         allowOutside: ctx.config.allowOutside,
+        ...(ctx.config.denyCommands === undefined ? {} : { denyCommands: ctx.config.denyCommands }),
+        driver: ctx.driver ?? DEFAULT_DRIVER,
         models: ctx.config.models,
         uploadMaxBytes: UPLOAD_MAX_BYTES,
         peers: ctx.peers,

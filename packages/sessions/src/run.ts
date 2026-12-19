@@ -6,14 +6,13 @@
  * single token of quota.
  */
 
-import { spawn } from 'node:child_process'
+import { spawn, type SpawnOptions } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { Invoke } from './catalog.ts'
-import { clip, MAX_ERROR_CHARS, StreamTranslator } from './parse.ts'
+import type { Driver, SessionArgsInput, TurnUsage } from './drivers/types.ts'
+import type { TokenCount } from './store.ts'
+import { clip, MAX_ERROR_CHARS } from './parse.ts'
 import type { EventInput } from './types.ts'
-
-/** The engine never invokes anything else, and it is never taken from configuration. */
-export const CLAUDE_BIN = 'claude'
 
 export interface BuildArgsInput {
   readonly sessionId: string
@@ -108,6 +107,8 @@ export interface AgentExit {
   readonly signal: string | null
   /** Accumulated and clipped. Enough to say what went wrong, not a second log. */
   readonly stderr: string
+  /** The turn's tokens, when the driver's CLI reported them (Codex, A7b); Claude: `undefined`. */
+  readonly usage: TurnUsage | undefined
 }
 
 export interface AgentRun {
@@ -117,7 +118,11 @@ export interface AgentRun {
   readonly kill: () => void
 }
 
-export interface RunOptions extends BuildArgsInput {
+export interface RunOptions {
+  /** Which CLI, and how its turn is built and read (spec 2026-12-15-codex-como-motor, D1). */
+  readonly driver: Driver
+  /** The turn, in the driver's neutral terms; `driver.session` turns it into argv, env and stdin. */
+  readonly session: SessionArgsInput
   readonly cwd: string
   /**
    * Called once per translated event, IN ARRIVAL ORDER.
@@ -133,7 +138,42 @@ export interface RunOptions extends BuildArgsInput {
    * still gets the line and still turns it into nothing (criterion 5).
    */
   readonly onInit?: (line: unknown) => void
+  /**
+   * Once, when the translator first sees the CLI's own thread id (Codex: `thread.started`). Claude's
+   * translator never reports one. A throw is caught and dropped, as `onInit`'s.
+   */
+  readonly onThread?: (threadId: string) => void
+  /** The seam for the tests' fake CLI. Never from the configuration; `driver.bin` without it. */
   readonly bin?: string
+  /** What the thread had used before this turn (`meta.threadUsage`), so the translator reports the turn's own. */
+  readonly threadUsage?: TokenCount | undefined
+}
+
+/** What `spawn` is called with. Pure, so a test pins it without starting a process. */
+export interface SpawnPlan {
+  readonly bin: string
+  readonly args: readonly string[]
+  readonly options: SpawnOptions
+  readonly stdin: string | undefined
+}
+
+export function spawnPlan(opts: RunOptions): SpawnPlan {
+  const launch = opts.driver.session(opts.session)
+  const hasEnv = Object.keys(launch.env).length > 0
+  return {
+    bin: opts.bin ?? opts.driver.bin,
+    args: launch.args,
+    options: {
+      cwd: opts.cwd,
+      stdio: [launch.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      // Its own process group, so the group can be killed as one.
+      detached: true,
+      // ONLY when the driver asks for something: without it the child inherits `process.env`, exactly
+      // as before the driver existed.
+      ...(hasEnv ? { env: { ...process.env, ...launch.env } } : {}),
+    },
+    stdin: launch.stdin,
+  }
 }
 
 /**
@@ -149,6 +189,20 @@ export function killGroup(pid: number, signal: NodeJS.Signals = 'SIGTERM'): void
   process.kill(-pid, signal)
 }
 
+/**
+ * `killGroup` that never throws. `process.kill(-pid)` THROWS when the group is already gone, and the
+ * one-shot runners call it from a timer's callback, where a throw ends the daemon. The same guard as
+ * `AgentRun.kill` below. (It lived in `titler/index.ts`, its first user, which still re-exports it.)
+ */
+export function killQuietly(pid: number | undefined): void {
+  if (pid === undefined) return
+  try {
+    killGroup(pid)
+  } catch {
+    // Already gone between deciding to kill it and doing so: the outcome that was wanted.
+  }
+}
+
 function isInit(message: unknown): boolean {
   if (typeof message !== 'object' || message === null) return false
   const line = message as { type?: unknown; subtype?: unknown }
@@ -156,12 +210,8 @@ function isInit(message: unknown): boolean {
 }
 
 export function runAgent(opts: RunOptions): AgentRun {
-  const child = spawn(opts.bin ?? CLAUDE_BIN, [...buildArgs(opts)], {
-    cwd: opts.cwd,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Its own process group, so the group can be killed as one.
-    detached: true,
-  })
+  const plan = spawnPlan(opts)
+  const child = spawn(plan.bin, [...plan.args], plan.options)
 
   // REGISTERED BEFORE ANYTHING ELSE, and not out of tidiness. An `error` with no
   // listener on a ChildProcess is an unhandled 'error' event, which in Node takes the
@@ -179,7 +229,15 @@ export function runAgent(opts: RunOptions): AgentRun {
     if (stderr.length < MAX_ERROR_CHARS * 2) stderr += chunk.toString('utf8')
   })
 
-  const translator = new StreamTranslator()
+  // BEFORE THE FIRST BYTE: a CLI that exits without reading stdin must be a failed turn, not a dead
+  // daemon (an EPIPE on a stream with no listener ends the process).
+  child.stdin?.on('error', () => {
+    // The turn's outcome is the exit code and stderr; nothing here to add.
+  })
+  if (plan.stdin !== undefined) child.stdin?.end(plan.stdin)
+
+  const translator = opts.driver.translator(opts.threadUsage)
+  let threadSeen = false
   // The chain. Each write waits for the previous one, so the order events are
   // persisted in is the order they arrived in.
   let writes: Promise<void> = Promise.resolve()
@@ -205,7 +263,19 @@ export function runAgent(opts: RunOptions): AgentRun {
           // Reported by whoever passed it; the list is a nicety and the turn is the work.
         }
       }
-      for (const event of translator.translate(message)) {
+      const events = translator.push(message)
+      if (!threadSeen && opts.onThread !== undefined) {
+        const threadId = translator.threadId()
+        if (threadId !== undefined) {
+          threadSeen = true
+          try {
+            opts.onThread(threadId)
+          } catch {
+            // Reported by whoever passed it, as `onInit`.
+          }
+        }
+      }
+      for (const event of events) {
         writes = writes.then(async () => {
           try {
             await opts.onEvent(event)
@@ -226,6 +296,7 @@ export function runAgent(opts: RunOptions): AgentRun {
           code: failure !== undefined ? null : code,
           signal,
           stderr: clip(failure !== undefined ? `${failure.message}\n${stderr}` : stderr, MAX_ERROR_CHARS),
+          usage: translator.usage?.(),
         })
       })
     }

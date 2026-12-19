@@ -48,7 +48,7 @@ async function world(seeds: readonly Seed[]): Promise<{ engine: SessionEngine; i
     at += 1000
     const id = uuidv7(at)
     ids.push(id)
-    await store.create({ id, siteId: seed.site, entryId: 'free', startedAt: new Date(at).toISOString(), sitePath: undefined, agent: undefined, model: undefined, prompt: seed.prompt })
+    await store.create({ id, siteId: seed.site, entryId: 'free', startedAt: new Date(at).toISOString(), sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: seed.prompt })
     for (const event of seed.events) await store.append(id, event)
     await store.patchMeta(id, (m) => ({ ...m, state: 'finished', title: seed.title, archivedAt: seed.archived === true ? 'x' : undefined }))
   }
@@ -61,6 +61,7 @@ async function world(seeds: readonly Seed[]): Promise<{ engine: SessionEngine; i
   })
   await registry.update(async () => ({ kind: 'set-project', id: 'b', name: 'Beta Garden', color: 2 }))
   const engine = await createEngine({
+    driver: { name: 'claude' },
     titles: { enabled: false, model: 'haiku', effort: 'low' },
     stateDir,
     registry,

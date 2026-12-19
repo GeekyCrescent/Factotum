@@ -102,6 +102,9 @@ export async function boot(options: BootOptions): Promise<BootHandle> {
     env: options.env,
     push,
     peers: peerCalls,
+    // The root's `driver`, as data (spec 2026-12-15-codex-como-motor, D2); the registry puts it in
+    // every context. Absent in the config is absent here, and `claude` there.
+    ...(config.driver !== undefined ? { driver: config.driver } : {}),
     ...(options.startTimeoutMs !== undefined ? { startTimeoutMs: options.startTimeoutMs } : {}),
   }
   const registry = await Registry.create(composed, registryDeps)

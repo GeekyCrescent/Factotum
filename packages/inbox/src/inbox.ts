@@ -23,6 +23,7 @@ import { assemble, keyOf, type AccountOutcome, type BatchTally } from './digest/
 import { openDigestStore, type DigestStore } from './digest/store.ts'
 import { openMarksStore, type MarksStore } from './marks/store.ts'
 import { connectImapFlow, readPassword } from '@factotum/mail'
+import { checkModels } from '@factotum/sessions'
 import { fetchAccount, type FetchedMail } from './mail/fetch.ts'
 import type { AccountStatus, AccountView, CreateInboxResult, Inbox, InboxDeps, InboxStatus, Progress } from './types.ts'
 
@@ -46,10 +47,17 @@ interface Running {
   done: Promise<void>
 }
 
+/** `$0.123; ` for the run's log line, or nothing when the driver reports no cost. */
+const costPart = (cost: number | undefined): string => (cost === undefined ? '' : `$${cost.toFixed(3)}; `)
+
 export async function createInbox(deps: InboxDeps & { readonly onProgress?: ProgressHook }): Promise<CreateInboxResult> {
   const parsed = parseInboxConfig(deps.config)
   if (!parsed.ok) return { ok: false, reason: parsed.reason }
   const config = parsed.config
+  // Its model and effort, through the host's driver (spec 2026-12-15-codex-como-motor, D3): one with no
+  // equivalent switches this module off, by the same path as a bad config (criterion 14).
+  const models = checkModels(deps.driver, [{ where: 'inbox.model', model: config.model, effort: config.effort }])
+  if (!models.ok) return { ok: false, reason: models.reason }
   const runDir = join(deps.stateDir, 'run')
   const digestsDir = join(deps.stateDir, 'digests')
   const marksDir = join(deps.stateDir, 'marks')
@@ -127,7 +135,7 @@ export async function createInbox(deps: InboxDeps & { readonly onProgress?: Prog
     const perAccount = digest.accounts.map((account) => `${account.id} ${account.state === 'ok' ? `${account.eligible} mails` : 'failed'}`)
     deps.log.info(
       `run ${run.id} ${digest.state}: ${perAccount.join(', ')}; ${tally.total} batches (${tally.failed} failed); ` +
-        `${tally.inputTokens} tokens in, ${tally.outputTokens} out; $${tally.costUsd.toFixed(3)}; ${Math.round(digest.usage.ms / 1000)} s`,
+        `${tally.inputTokens} tokens in, ${tally.outputTokens} out; ${costPart(tally.costUsd)}${Math.round(digest.usage.ms / 1000)} s`,
     )
     for (const account of digest.accounts) {
       if (account.state === 'failed') deps.log.warn(`run ${run.id}: account ${account.id} failed: ${account.reason ?? 'unknown'}`)
@@ -246,7 +254,8 @@ async function classifyAll(
   for (let start = 0; start < mails.length; start += BATCH_SIZE) batches.push(mails.slice(start, start + BATCH_SIZE))
   const accountLabels = new Map(config.accounts.map((account) => [account.id, account]))
   const verdicts = new Map<string, Verdict>()
-  let tally: BatchTally = { total: batches.length, failed: 0, firstReason: undefined, inputTokens: 0, outputTokens: 0, costUsd: 0, model: undefined }
+  // Claude's tally starts at $0, as it always did; Codex reports no cost, so its tally has none (D6).
+  let tally: BatchTally = { total: batches.length, failed: 0, firstReason: undefined, inputTokens: 0, outputTokens: 0, costUsd: deps.driver.name === 'codex' ? undefined : 0, model: undefined }
 
   for (const [index, batch] of batches.entries()) {
     onBatch(index + 1, batches.length)
@@ -275,6 +284,7 @@ async function classifyAll(
       cwd,
       signal,
       timers: deps.timers,
+      driver: deps.driver,
       ...(deps.bin === undefined ? {} : { bin: deps.bin }),
     })
     if (!result.ok) {
@@ -289,7 +299,7 @@ async function classifyAll(
       ...tally,
       inputTokens: tally.inputTokens + result.usage.inputTokens,
       outputTokens: tally.outputTokens + result.usage.outputTokens,
-      costUsd: tally.costUsd + result.usage.costUsd,
+      costUsd: result.usage.costUsd === undefined ? tally.costUsd : (tally.costUsd ?? 0) + result.usage.costUsd,
       model: tally.model ?? result.usage.model,
     }
   }

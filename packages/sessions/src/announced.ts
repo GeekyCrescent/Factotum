@@ -96,6 +96,11 @@ export interface AnnouncedStore {
   readonly get: () => Announced | undefined
   /** From `onInit`. Writes only when the three lists or the version changed (criterion 1). */
   readonly take: (line: unknown) => void
+  /**
+   * A list read from DISK (spec 2026-12-15-codex-como-motor, G1): Codex announces nothing, so its skills and
+   * agents are read from their folders. Same rule as `take`: written only when it changed.
+   */
+  readonly put: (list: Omit<Announced, 'since'>) => void
 }
 
 export function createAnnounced(deps: {
@@ -146,13 +151,19 @@ export function createAnnounced(deps: {
       deps.log.warn(`the CLI announced ${result.dropped} name(s) that cannot be invoked or are past ${MAX_ANNOUNCED}; they were left out`)
     }
 
-    if (current !== undefined && sameList(current, result.announced)) return
-    const next = result.announced
+    keep(result.announced)
+  }
+
+  /** The new list, kept and written, unless it is the one already kept (criterion 1: `since` does not move). */
+  const keep = (next: Announced): void => {
+    if (current !== undefined && sameList(current, next)) return
     current = next
     chain = chain
       .then(async () => await write(deps.file, `${JSON.stringify(next, null, 2)}\n`))
       .catch((error: unknown) => deps.log.warn(`the announced list could not be saved: ${error instanceof Error ? error.message : 'error'}`))
   }
 
-  return { load, get: () => current, take }
+  const put = (list: Omit<Announced, 'since'>): void => keep({ ...list, since: deps.now().toISOString() })
+
+  return { load, get: () => current, take, put }
 }

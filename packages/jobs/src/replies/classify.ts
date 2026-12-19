@@ -100,6 +100,7 @@ export async function classifyReply(deps: ClassifyDeps, input: ClassifyInput, ct
     signal: ctx.signal,
     timeoutMs: ctx.timeoutMs,
     log: deps.log,
+    driver: deps.claude.driver,
     ...(deps.claude.bin === undefined ? {} : { bin: deps.claude.bin }),
   })
   return run.ok ? { ok: true, verdict: verdictOf(run.value, input.candidates), usage: run.usage } : run

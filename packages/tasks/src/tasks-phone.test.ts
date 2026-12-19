@@ -26,7 +26,7 @@ test('crit. 27: createTasks gives the board with every phone block, right or wro
     const stateDir = await mkdtemp(join(dir, 'state-'))
     const config = phone === undefined ? { timeZone: ZONE } : { timeZone: ZONE, phone }
     const log = captureLog()
-    const created = await createTasks({ config, stateDir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify })
+    const created = await createTasks({ driver: { name: 'claude' }, config, stateDir, log, now: () => NOW, timers: fakeTimers(), notify: silentNotify })
     assert.equal(created.ok, true, why)
     if (!created.ok || !('tasks' in created)) throw new Error(why)
     assert.equal(created.tasks.board().tasks.length, 0, why)
@@ -42,7 +42,7 @@ test('crit. 27: with a good key FCM is on: a paired phone with a token reads fcm
   const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
   const file = join(dir, 'fcm.json')
   await writeFile(file, JSON.stringify({ project_id: 'demo', client_email: 'sender@demo.iam.gserviceaccount.com', private_key: key }), { mode: 0o600 })
-  const created = await createTasks({ config: { timeZone: ZONE, phone: { fcm: { serviceAccountFile: file } } }, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
+  const created = await createTasks({ driver: { name: 'claude' }, config: { timeZone: ZONE, phone: { fcm: { serviceAccountFile: file } } }, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
   if (!created.ok || !('tasks' in created)) throw new Error('expected a board')
   t.after(() => created.tasks.stop())
   const permissions = { notifications: true, exactAlarm: true, fullScreen: true }

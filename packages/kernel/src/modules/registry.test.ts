@@ -237,7 +237,7 @@ test('a module with no start is left alone', async () => {
 // notify — the seventh field; peers — the eighth (spec 2026-10-07, D4)
 // ---------------------------------------------------------------------------
 
-test('ModuleContext has EXACTLY eight keys, spelled out by hand (criterion 36)', async () => {
+test('ModuleContext has EXACTLY nine keys, spelled out by hand (criterion 36; the ninth, driver, spec 2026-12-15)', async () => {
   // A diff saying "only that block changed" discriminates nothing. A count does: a ninth
   // field turns this red, and so does one quietly dropped. Same mechanism, and the same
   // reason, as the EngineSetup key list in the session module's own server test.
@@ -247,7 +247,21 @@ test('ModuleContext has EXACTLY eight keys, spelled out by hand (criterion 36)',
     await deps(),
   )
 
-  assert.deepEqual(Object.keys(seen ?? {}).sort(), ['config', 'env', 'log', 'notify', 'now', 'peers', 'stateDir', 'timers'])
+  assert.deepEqual(Object.keys(seen ?? {}).sort(), ['config', 'driver', 'env', 'log', 'notify', 'now', 'peers', 'stateDir', 'timers'])
+})
+
+test('driver: the registry hands the root choice to every context, and claude when there is none (design D2)', async () => {
+  const codex = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+  const seen: (ModuleContext | undefined)[] = []
+  await Registry.create(
+    [enabled({ id: 'a', routes: (ctx) => ((seen[0] = ctx), {}) }), enabled({ id: 'b', routes: (ctx) => ((seen[1] = ctx), {}) })],
+    { ...(await deps()), driver: codex },
+  )
+  assert.deepEqual(seen.map((ctx) => ctx?.driver), [codex, codex])
+
+  let plain: ModuleContext | undefined
+  await Registry.create([enabled({ id: 'c', routes: (ctx) => ((plain = ctx), {}) })], await deps())
+  assert.deepEqual(plain?.driver, { name: 'claude' })
 })
 
 test('a module calls its twin AS ITSELF: the registry binds the id, the module cannot pass one (criterion 38)', async () => {

@@ -22,7 +22,7 @@ function manualTimers() {
   return { timers, fireAll, armed: () => pending.size }
 }
 
-const request = { sessionId: 's1', toolName: 'Write', target: '/etc/hosts', preview: null }
+const request = { sessionId: 's1', toolName: 'Write', target: '/etc/hosts', preview: null, also: [], op: undefined }
 
 test('an ask the owner ALLOWS resolves as allowed, and disarms its timer', async () => {
   const t = manualTimers()

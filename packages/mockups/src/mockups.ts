@@ -13,7 +13,7 @@
 import { unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { uuidv7 } from '@factotum/sessions'
+import { checkModels, uuidv7 } from '@factotum/sessions'
 import { parseMockupsConfig } from './config.ts'
 import { INPUTS_DIR, PRIVATE_DIR, saveNote, saveUpload, type SavedInput } from './inputs.ts'
 import {
@@ -83,6 +83,12 @@ export async function createMockups(deps: MockupsDeps): Promise<CreateMockupsRes
   const parsed = parseMockupsConfig(deps.config, home)
   if (!parsed.ok) return { ok: false, reason: parsed.reason }
   const config = parsed.config
+  // The stages' model, when the config names one, through the host's driver (spec 2026-12-15-codex-como-motor,
+  // D3): one with no equivalent switches mockups off like a bad config (criterion 14). Absent asks nothing.
+  if (config.model !== undefined) {
+    const checked = checkModels(deps.driver, [{ where: 'mockups.model', model: config.model }])
+    if (!checked.ok) return { ok: false, reason: checked.reason }
+  }
   const opened = await openStore({ dir: deps.stateDir, now: deps.now(), log: deps.log })
   if (!opened.ok) return { ok: false, reason: opened.reason }
   const store: MockupsStore = opened.store

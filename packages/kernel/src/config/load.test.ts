@@ -72,6 +72,18 @@ test('an invalid root config names the key that is wrong', async () => {
   )
 })
 
+test('an invalid driver name aborts boot as config-invalid, naming driver.name (design D2)', async () => {
+  const home = await tempHome({ ...valid, driver: { name: 'gemini' } })
+  await assert.rejects(
+    () => loadRootConfig('prod', statePaths('prod', home)),
+    (error: BootError) => {
+      assert.equal(error.code, 'config-invalid')
+      assert.match(error.message, /driver\.name/)
+      return true
+    },
+  )
+})
+
 test('a config from the other environment aborts with both values named', async () => {
   // The foot-gun this exists for: copying prod/config.json into dev/ to test quickly.
   const home = await mkdtemp(join(tmpdir(), 'factotum-'))

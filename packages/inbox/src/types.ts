@@ -6,7 +6,7 @@
  * checks that the factory fits — the same arrangement as the session engine.
  */
 
-import type { Logger, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
 import type { ConnectImap } from '@factotum/mail'
 
 export type Category = 'action' | 'unsubscribe' | 'spam' | 'info'
@@ -51,7 +51,8 @@ export interface RunUsage {
   readonly failedBatches: number
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: no cost per call (spec 2026-12-15, D6). Never shown as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string
   readonly effort?: string
@@ -159,6 +160,11 @@ export interface InboxDeps {
   readonly log: Logger
   readonly now: () => Date
   readonly timers: Timers
+  /**
+   * The CLI that classifies (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude. REQUIRED on
+   * both sides, so a module that forgot it does not compile instead of running Claude on a Codex host.
+   */
+  readonly driver: DriverChoice
   /** The seam for `fake-claude`. Never from the configuration. */
   readonly bin?: string
   /** The seam for the IMAP client double, or a real ImapFlow with a test CA. */

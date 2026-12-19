@@ -14,9 +14,8 @@
  * the prompt — reasons end up in the log and in the digest file (criterion 27).
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { Timers } from '@factotum/core'
-import { CLAUDE_BIN, killGroup, killQuietly } from '@factotum/sessions'
+import type { DriverChoice, Timers } from '@factotum/core'
+import { driverFor, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import { buildDigestArgs } from './args.ts'
 import { buildBatchPrompt, type PromptMail } from './prompt.ts'
 import { BATCH_JSON_SCHEMA, verdictSchema, type Verdict } from './schema.ts'
@@ -36,7 +35,8 @@ const STDERR_MAX = 200
 export interface BatchUsage {
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: no cost per call (spec 2026-12-15, D6). Never shown as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string | undefined
 }
@@ -59,100 +59,58 @@ export interface BatchInput {
   readonly bin?: string
   /** A test cannot wait three minutes. */
   readonly timeoutMs?: number
+  /** The host's driver (spec 2026-12-15, D6). Codex: the shared call. Absent or Claude: the path below, unchanged. */
+  readonly driver?: DriverChoice
 }
 
-interface Outcome {
-  readonly code: number | null
-  readonly stdout: string
-  readonly stderr: string
-  readonly spawnError: Error | undefined
-  readonly stdinError: Error | undefined
-  readonly timedOut: boolean
-  readonly aborted: boolean
+/** On Codex: the shared call with the minimal prompt; its items read PER ITEM, as Claude's are. */
+async function classifyOnCodex(input: BatchInput, driver: DriverChoice, timeoutMs: number): Promise<BatchResult> {
+  const outcome = await runOneShotCall(
+    driver,
+    {
+      model: input.model,
+      effort: input.effort,
+      prompt: buildBatchPrompt({ mails: input.mails, today: input.today }),
+      promptVia: 'stdin',
+      output: { kind: 'schema', schema: BATCH_JSON_SCHEMA },
+    },
+    { cwd: input.cwd, timers: input.timers, timeoutMs, signal: input.signal, ...(input.bin === undefined ? {} : { bin: input.bin }) },
+  )
+  if (!outcome.ok) return { ok: false, reason: outcome.reason }
+  const items = (outcome.value as { items?: unknown } | null)?.items
+  if (!Array.isArray(items)) return { ok: false, reason: 'codex answered without the structured output' }
+  const { inputTokens, outputTokens, ms, model } = outcome.usage
+  return { ok: true, verdicts: verdictsOf(items, input), usage: { inputTokens, outputTokens, ms, model } }
 }
 
-export function classifyBatch(input: BatchInput): Promise<BatchResult> {
+export async function classifyBatch(input: BatchInput): Promise<BatchResult> {
   const timeoutMs = input.timeoutMs ?? BATCH_TIMEOUT_MS
-  if (input.signal.aborted) return Promise.resolve({ ok: false, reason: 'stopped' })
-
-  let child: ChildProcess
-  try {
-    child = spawn(input.bin ?? CLAUDE_BIN, [...buildDigestArgs({ model: input.model, effort: input.effort, schema: BATCH_JSON_SCHEMA })], {
+  if (input.driver?.name === 'codex') return await classifyOnCodex(input, input.driver, timeoutMs)
+  // Through the shared runner (`@factotum/sessions`, design D6): its own group, the timeout on the
+  // kernel's clock and SIGKILL after a grace, one decision per process, and stdin's listener BEFORE the
+  // first byte (criterion 11b). Only the start of stderr is kept, for a refusal.
+  const outcome = await runOneShot(
+    {
+      files: [],
+      args: () => buildDigestArgs({ model: input.model, effort: input.effort, schema: BATCH_JSON_SCHEMA }),
+      stdin: buildBatchPrompt({ mails: input.mails, today: input.today }),
+    },
+    {
+      // The binary is the driver's to name (criterion 22); this path only runs on Claude.
+      bin: input.bin ?? driverFor({ name: 'claude' }).bin,
       cwd: input.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Its own group, so the timeout and the cap kill the whole of it.
-      detached: true,
-    })
-  } catch (error) {
-    // `spawn` itself can throw — a NUL in an argument does.
-    return Promise.resolve({ ok: false, reason: `claude could not start: ${messageOf(error)}` })
-  }
-
-  return new Promise<BatchResult>((resolve) => {
-    let stdout = ''
-    let stderr = ''
-    let spawnError: Error | undefined
-    let stdinError: Error | undefined
-    let timedOut = false
-    let aborted = false
-    let settled = false
-
-    let grace: Disposable | undefined
-    const kill = (): void => {
-      killQuietly(child.pid)
-      grace ??= input.timers.setTimeout(() => {
-        try {
-          if (child.pid !== undefined) killGroup(child.pid, 'SIGKILL')
-        } catch {
-          // Already gone: what was wanted.
-        }
-      }, KILL_GRACE_MS)
-    }
-    const timer = input.timers.setTimeout(() => {
-      timedOut = true
-      kill()
-    }, timeoutMs)
-    const onAbort = (): void => {
-      aborted = true
-      kill()
-    }
-    input.signal.addEventListener('abort', onAbort, { once: true })
-
-    // ONE DECISION PER PROCESS: a binary that is not there emits `error` AND `close`.
-    const settle = (code: number | null): void => {
-      if (settled) return
-      settled = true
-      timer[Symbol.dispose]()
-      grace?.[Symbol.dispose]()
-      input.signal.removeEventListener('abort', onAbort)
-      resolve(conclude({ code, stdout, stderr, spawnError, stdinError, timedOut, aborted }, input, timeoutMs))
-    }
-
-    // Decoded by the stream, not per chunk: a character split across two chunks would become U+FFFD.
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      if (stdout.length < STDOUT_MAX) stdout += chunk
-    })
-    // Read always: a full stderr pipe would block the child. Only its start is kept, for a refusal.
-    child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => {
-      if (stderr.length < STDERR_MAX) stderr += chunk
-    })
-    child.on('error', (error: Error) => {
-      spawnError = error
-      if (child.pid === undefined) settle(null)
-    })
-    child.on('close', (code: number | null) => settle(code))
-
-    // BEFORE THE FIRST BYTE: an EPIPE here must be a failed batch, not a dead daemon (criterion 11b).
-    child.stdin?.on('error', (error: Error) => {
-      stdinError = error
-    })
-    child.stdin?.end(buildBatchPrompt({ mails: input.mails, today: input.today }))
-  })
+      timers: input.timers,
+      timeoutMs,
+      stdoutMax: STDOUT_MAX,
+      stderr: { keep: 'head', max: STDERR_MAX },
+      killGraceMs: KILL_GRACE_MS,
+      signal: input.signal,
+    },
+  )
+  return conclude(outcome, input, timeoutMs)
 }
 
-function conclude(outcome: Outcome, input: BatchInput, timeoutMs: number): BatchResult {
+function conclude(outcome: RawOutcome, input: BatchInput, timeoutMs: number): BatchResult {
   if (outcome.aborted) return { ok: false, reason: 'stopped' }
   if (outcome.timedOut) return { ok: false, reason: `claude gave no answer within ${Math.round(timeoutMs / 1000)} s` }
   if (outcome.spawnError !== undefined) return { ok: false, reason: `claude could not start: ${outcome.spawnError.message}` }
@@ -177,9 +135,14 @@ function conclude(outcome: Outcome, input: BatchInput, timeoutMs: number): Batch
   }
   const items = parsed.structured_output?.items
   if (!Array.isArray(items)) return { ok: false, reason: 'claude answered without the structured output' }
+  return { ok: true, verdicts: verdictsOf(items, input), usage: usageOf(parsed) }
+}
 
-  // PER ITEM: one `why` over its limit leaves that ONE mail unclassified, not the forty (criterion 12).
-  // An id that was not in the batch is ignored.
+/**
+ * PER ITEM: one `why` over its limit leaves that ONE mail unclassified, not the forty (criterion 12). An id
+ * that was not in the batch is ignored. The same for both drivers.
+ */
+function verdictsOf(items: readonly unknown[], input: BatchInput): ReadonlyMap<string, Verdict> {
   const wanted = new Set(input.mails.map((mail) => mail.id))
   const verdicts = new Map<string, Verdict>()
   for (const item of items) {
@@ -188,7 +151,7 @@ function conclude(outcome: Outcome, input: BatchInput, timeoutMs: number): Batch
     const { id, ...verdict } = checked.data
     verdicts.set(id, verdict)
   }
-  return { ok: true, verdicts, usage: usageOf(parsed) }
+  return verdicts
 }
 
 interface CliResult {
@@ -221,8 +184,4 @@ function usageOf(parsed: CliResult): BatchUsage {
 function codeOf(error: Error): string {
   const code = (error as { code?: unknown }).code
   return typeof code === 'string' ? code : error.message
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

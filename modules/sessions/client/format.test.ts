@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ago, clip, clock, day, duration, fileName, isToday, previewText, stateLabel, toolArg, shortPath } from './format.ts'
+import { ago, alsoLabel, alsoLine, askVerb, clip, clock, day, duration, fileName, isToday, previewText, stateLabel, toolArg, shortPath } from './format.ts'
 
 const NOW = Date.parse('2026-09-19T10:00:00.000Z')
 const before = (ms: number) => new Date(NOW - ms).toISOString()
@@ -88,4 +88,23 @@ test('shortPath writes the home as ~ and cuts a long path in the middle, keeping
     shortPath('/Users/me/Ferro/BWR/Projects/AgendamientoMaqueta/MatildeQuirurgico', '/Users/me', 40),
     '~/Ferro/…/MatildeQuirurgico',
   )
+})
+
+test('askVerb: a Codex delete says Delete; anything else keeps the tool (spec 2026-12-15, D5)', () => {
+  assert.equal(askVerb('Write', 'delete'), 'Delete')
+  assert.equal(askVerb('Write', 'add'), 'Write')
+  assert.equal(askVerb('Edit', undefined), 'Edit')
+})
+
+test('alsoLabel: one file, several files', () => {
+  assert.equal(alsoLabel(1), 'and 1 more file')
+  assert.equal(alsoLabel(3), 'and 3 more files')
+})
+
+test('alsoLine: a delete and a move say so; an outside file is marked; an inside write is just its path', () => {
+  assert.equal(alsoLine({ path: '/etc/hosts', op: 'delete', outside: true }), 'DELETE /etc/hosts — outside')
+  assert.equal(alsoLine({ path: '/tmp/x', op: 'move', outside: true }), 'move to /tmp/x — outside')
+  assert.equal(alsoLine({ path: '/w/a.md', op: 'move-from', outside: false }), 'MOVE AWAY (removed here) /w/a.md')
+  assert.equal(askVerb('Edit', 'move-from'), 'Move away')
+  assert.equal(alsoLine({ path: '/w/in.md', op: 'add', outside: false }), '/w/in.md')
 })

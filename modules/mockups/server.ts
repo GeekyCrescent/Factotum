@@ -13,7 +13,7 @@
  * calls `stop`, so the link must still be empty.
  */
 
-import { uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
+import { DEFAULT_DRIVER, uploadRoute, type FactotumModule, type ModuleContext, type ModuleRequest, type ModuleResponse, type RouteTable } from '@factotum/core'
 import { mockupsConfigSchema } from './config.ts'
 import { UPLOAD_MAX_BYTES, type CreateMockups, type MockupError, type Mockups, type MockupsLink, type Result } from './types.ts'
 
@@ -113,7 +113,15 @@ export function mockupsModule(createMockups: CreateMockups, link: MockupsLink): 
     routes: () => routeTable(holder),
 
     start: async (ctx: ModuleContext<unknown>) => {
-      const created = await createMockups({ config: ctx.config, stateDir: ctx.stateDir, log: ctx.log, now: ctx.now, timers: ctx.timers, notify: ctx.notify })
+      const created = await createMockups({
+        config: ctx.config,
+        stateDir: ctx.stateDir,
+        log: ctx.log,
+        now: ctx.now,
+        timers: ctx.timers,
+        notify: ctx.notify,
+        driver: ctx.driver ?? DEFAULT_DRIVER,
+      })
       if (!created.ok) {
         // The kernel keeps a failed start's reason in the module's state and does NOT log it.
         ctx.log.error(`mockups is off: ${created.reason}`)

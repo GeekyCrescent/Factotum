@@ -90,6 +90,15 @@ test('start hands the raw fragment and the kernel’s state, clock, log and time
   assert.equal(setups[0]?.stateDir, '/tmp/never-written')
 })
 
+test('the host’s driver crosses to createInbox; a context without one is claude (spec 2026-12-15, D2)', async () => {
+  const { setups } = await started()
+  assert.deepEqual(setups[0]?.driver, { name: 'claude' })
+  const seen: InboxSetup[] = []
+  const codex = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+  await inboxModule(async (setup) => (seen.push(setup), { ok: true, inbox: fakeInbox() })).start!({ ...context(), driver: codex })
+  assert.deepEqual(seen[0]?.driver, codex)
+})
+
 test('POST /run is 202 with the id at once, and 409 while one runs (criteria 17, 19)', async () => {
   const { routes } = await started()
   const before = Date.now()

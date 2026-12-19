@@ -127,6 +127,13 @@ export const sessionsConfigSchema = z
      */
     allowOutside: z.boolean().default(false),
     /**
+     * The owner's `deny` rules for commands, as prefixes (spec 2026-12-15-codex-como-motor, D5b). Applied by
+     * the gate when this host runs CODEX, which does not read `~/.claude`; Claude applies its own. ABSENT is
+     * the four of today (`git push --force`, `git push -f`, `npm publish`, `pip upload`); `[]` turns them off
+     * and `doctor` says so. Only the form is checked: an error here would switch the whole module off.
+     */
+    denyCommands: z.array(z.string().min(1).max(200)).max(100).optional(),
+    /**
      * The titler (spec 2026-09-30, D9). `.prefault({})` and NOT `.default({})`: zod 4 hands a default
      * back WITHOUT parsing it, so the fields' own defaults would never apply — and tsc says so.
      */

@@ -256,3 +256,41 @@ test('isCanonicalOrigin is the one rule both schemas use', () => {
   assert.equal(isCanonicalOrigin('https://mimac.tail1234.ts.net/'), false)
   assert.equal(isCanonicalOrigin('not a url'), false)
 })
+
+// ---------------------------------------------------------------------------
+// driver (spec 2026-12-15-codex-como-motor, design D2)
+// ---------------------------------------------------------------------------
+
+const withDriver = (driver: unknown) =>
+  rootConfigSchema.safeParse({
+    environment: 'dev',
+    listen: { address: '127.0.0.1', port: 7778 },
+    publicOrigin: 'http://127.0.0.1:7778',
+    ...(driver === undefined ? {} : { driver }),
+  })
+
+test('driver absent: it stays absent, which every reader takes as claude', () => {
+  const parsed = withDriver(undefined)
+  assert.equal(parsed.success, true)
+  assert.equal(parsed.success && parsed.data.driver, undefined)
+})
+
+test('driver claude validates, with or without maps', () => {
+  assert.equal(withDriver({ name: 'claude' }).success, true)
+  assert.equal(withDriver({ name: 'claude', models: { haiku: 'x' } }).success, true)
+})
+
+test('driver codex with its maps validates and keeps them', () => {
+  const driver = { name: 'codex', models: { haiku: 'gpt-5.6-luna', 'opus[1m]': 'gpt-6.3-astra' }, efforts: { high: 'high' } }
+  const parsed = withDriver(driver)
+  assert.equal(parsed.success, true)
+  assert.deepEqual(parsed.success && parsed.data.driver, driver)
+})
+
+test('driver: an unknown name, an unknown key or a blank mapping is refused, at driver.*', () => {
+  for (const driver of [{ name: 'gemini' }, { name: 'codex', model: {} }, { name: 'codex', models: { haiku: '' } }, 'codex']) {
+    const parsed = withDriver(driver)
+    assert.equal(parsed.success, false, JSON.stringify(driver))
+    assert.equal(parsed.success ? '' : parsed.error.issues[0]?.path[0], 'driver')
+  }
+})

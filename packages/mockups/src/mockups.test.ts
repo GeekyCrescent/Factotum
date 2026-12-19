@@ -22,7 +22,7 @@ let mockups: Mockups
 const config = () => ({ docsSiteId: 'personal', vault: { projectsDir }, workRoot, model: 'opus[1m]' })
 
 async function make(raw: unknown = config()): Promise<Mockups> {
-  const created = await createMockups({ config: raw, stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify(), home: root, caseInsensitive: true })
+  const created = await createMockups({ driver: { name: 'claude' }, config: raw, stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify(), home: root, caseInsensitive: true })
   if (!created.ok) throw new Error(created.reason)
   return created.mockups
 }
@@ -71,14 +71,20 @@ async function waitingBrief(): Promise<Mockup> {
 }
 
 test('a bad config is a reason, never a throw (crit. 2)', async () => {
-  const bad = await createMockups({ config: { docsSiteId: '' }, stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify() })
+  const bad = await createMockups({ driver: { name: 'claude' }, config: { docsSiteId: '' }, stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify() })
   assert.equal(bad.ok, false)
+})
+
+test('with codex, a stage model with no equivalent switches mockups off naming it (spec 2026-12-15, crit. 14)', async () => {
+  const off = await createMockups({ driver: { name: 'codex' }, config: config(), stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify(), home: root })
+  assert.equal(off.ok, false)
+  assert.match(off.ok ? '' : off.reason, /^mockups\.model: opus\[1m\] has no equivalent in driver\.models/)
 })
 
 test('crit. 3: a damaged mockups.json switches the module off with its reason', async () => {
   await mockups.stop()
   await writeFile(join(stateDir, MOCKUPS_FILE), '{"version":2}')
-  const opened = await createMockups({ config: config(), stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify() })
+  const opened = await createMockups({ driver: { name: 'claude' }, config: config(), stateDir, log, now: () => clock, timers: timers.timers, notify: captureNotify() })
   assert.match(opened.ok ? '' : opened.reason, /damaged/)
   mockups = await make({ ...config() }).catch(() => mockups)
 })

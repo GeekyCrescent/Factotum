@@ -23,7 +23,7 @@
  * catching an argument that changes shape — half of what it exists to catch.
  */
 
-import type { Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
+import type { DriverChoice, DriverName, Logger, Notifier, PeerCaller, ReceivedFile, Timers } from '@factotum/core'
 import type { HandoffApi } from './handoff/index.ts'
 import type { AnsweredVia, SettledHow } from './questions/batches.ts'
 import type { McpTool, ToolResult } from './questions/mcp.ts'
@@ -219,6 +219,17 @@ export interface EngineSetup {
   /** `allowOutside` from the config: writes outside the boundary go through unasked. Absent is false. */
   readonly allowOutside?: boolean
   /**
+   * The owner's `deny` rules for commands, from the config (spec 2026-12-15, D5b). Applied by the gate with
+   * CODEX only (Claude applies `~/.claude`'s itself). Absent: the four of `DEFAULT_DENY_COMMANDS`; `[]`: none.
+   */
+  readonly denyCommands?: readonly string[]
+  /**
+   * The CLI that runs the turns (spec 2026-12-15-codex-como-motor, D2): `ctx.driver`, or claude.
+   * REQUIRED on both sides: a field missing on the module's side is dropped in silence (header of the
+   * module's `types.ts`), and here that would run Claude on a Codex host without a word.
+   */
+  readonly driver: DriverChoice
+  /**
    * The owner's vault on this host, already checked (spec 2026-11-27-cableado-de-contexto, D2). Absent
    * switches off the hub pointers and the Stop check; sessions run as before, except for the project config.
    */
@@ -335,6 +346,8 @@ export type LaunchResult =
   | { readonly outcome: 'rejected'; readonly reason: string }
   /** A reply to a conversation that went to the other host (spec 2026-10-07-dos-hosts, D8): read-only here. */
   | { readonly outcome: 'moved'; readonly to: string }
+  /** A reply to a conversation of the other CLI (spec 2026-12-15-codex-como-motor, P1): read-only here. */
+  | { readonly outcome: 'other-driver'; readonly driver: DriverName }
 
 export interface SessionSummary {
   readonly id: string
@@ -563,6 +576,26 @@ export interface AskPreview {
  * One ask, as seen by someone who HOLDS ITS TOKEN — never a list. `settled` covers answered and
  * expired alike: reading cannot tell them apart and does not need to.
  */
+/**
+ * What one file of a Codex patch does (spec 2026-12-15-codex-como-motor, D5). Claude's calls have none.
+ * A `*** Move to` is TWO: `move-from` on the source, which stops existing there, and `move` on the destination.
+ */
+export type PatchOp = 'add' | 'update' | 'delete' | 'move' | 'move-from'
+
+/**
+ * Another file of the same patch (Codex, spec 2026-12-15, D5): WHAT happens to it and WHETHER it is outside
+ * the boundary, so the owner approving the whole patch sees every delete and every write outside — never just
+ * a path list behind the lead's preview (security review, 2026-12-19).
+ */
+export interface AskAlso {
+  readonly path: string
+  /** Absent: a write, as Claude's tools. */
+  readonly op?: PatchOp
+  /** This file is outside the boundary too: it is part of what is being asked. */
+  readonly outside: boolean
+}
+
+
 export type InspectResult =
   | {
       readonly kind: 'pending'
@@ -571,6 +604,10 @@ export type InspectResult =
       readonly target: string
       readonly preview: AskPreview | null
       readonly deadlineAt: string
+      /** The other paths of the same patch (Codex): the owner approves it whole. Absent: just `target`. */
+      readonly also?: readonly AskAlso[]
+      /** What happens to `target`; `delete` has no preview. Absent: a write, as before. */
+      readonly op?: PatchOp
     }
   | { readonly kind: 'settled' }
   | { readonly kind: 'unknown' }

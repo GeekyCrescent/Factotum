@@ -115,3 +115,63 @@ export async function checkProjectSettings(dir: string, fs: ProjectSettingsFs): 
   }
   return judgeProjectSettings({ settingsText, mcpJsonIn: await mcpJsonIn(root, fs) })
 }
+
+// ---------------------------------------------------------------------------
+// Codex (spec 2026-12-15-codex-como-motor, D4, criterion 11b; measured in tasks §M A3)
+// ---------------------------------------------------------------------------
+
+/**
+ * What `codex exec` loads from a TRUSTED project, by presence. Measured (A3): `config.toml`, `hooks.json`
+ * and `rules/` (its own `execpolicy`). Named in the binary, not measured, refused the same: agents,
+ * skills and the plugin marketplace. The owner trusts their repos in Codex, so a project's layer DOES
+ * load, and a hook or an MCP server there acts outside the gate. Skills are not here (below).
+ *
+ * BY PRESENCE, not by key: the house allowlists (`SAFE_PROJECT_KEYS`), an allowlist of Codex keys needs
+ * a TOML parser (none here, and no new dependency), and a denylist lets `profiles.*` or
+ * `model_providers` through. `AGENTS.md` and `AGENTS.override.md` are instructions, not permissions:
+ * never refused.
+ */
+export const CODEX_PROJECT_FILES: readonly string[] = [
+  '.codex/config.toml',
+  '.codex/hooks.json',
+  '.codex/rules',
+  '.codex/agents',
+  '.agents/plugins/marketplace.json',
+]
+
+// A project's SKILLS (`.agents/skills/`, `.codex/skills/`) are NOT in the list, on purpose (owner, 2026-12-18: he
+// moves to Codex and wants his flow). Measured (G1c): `exec` loads them even in an untrusted project, the agent
+// reads the `SKILL.md` through the shell (gated like any shell), and the MCP servers a skill declares in
+// `agents/openai.yaml` were NEVER started nor contacted — neither `stdio` nor `streamable_http`. A skill is
+// instructions, like `AGENTS.md`.
+
+/** The verdict on what was found, `<folder>/<entry>` each. Pure. */
+export function judgeCodexProjectFiles(found: readonly string[]): ProjectSettingsVerdict {
+  if (found.length === 0) return OK
+  return refused(`has Codex configuration of its own (${found.map(shownPath).join(', ')})`)
+}
+
+/**
+ * Looks in `dir` and every folder above it UP TO THE REPOSITORY'S ROOT (the first with `.git`), which
+ * is where Codex reads a project's layer from. Without a repository, `dir` alone: walking further would
+ * reach `~/.codex`, the owner's own config, and refuse every project. A check that fails counts as found.
+ */
+export async function checkCodexProjectFiles(dir: string, fs: ProjectSettingsFs): Promise<ProjectSettingsVerdict> {
+  const folders = selfAndAncestors(dir.replace(/\/+$/, ''))
+  let upTo = 0
+  for (const [i, folder] of folders.entries()) {
+    // A check that fails counts as a repo root HERE: the walk then covers every folder up to it, never fewer.
+    if (await fs.exists(`${folder === '/' ? '' : folder}/.git`).catch(() => true)) {
+      upTo = i
+      break
+    }
+  }
+  const found: string[] = []
+  for (const folder of folders.slice(0, upTo + 1)) {
+    for (const entry of CODEX_PROJECT_FILES) {
+      const path = `${folder === '/' ? '' : folder}/${entry}`
+      if (await fs.exists(path).catch(() => true)) found.push(path)
+    }
+  }
+  return judgeCodexProjectFiles(found)
+}

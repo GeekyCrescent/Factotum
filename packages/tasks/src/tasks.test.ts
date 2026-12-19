@@ -30,7 +30,7 @@ async function harness(
   if (seed !== undefined) await writeFile(join(dir, BOARD_FILE), seed, { mode: 0o600 })
   const clock = { now: NOW }
   const log = captureLog()
-  const deps: TasksDeps = { config, stateDir: dir, log, now: () => clock.now, timers: fakeTimers(), notify: silentNotify, ...over }
+  const deps: TasksDeps = { driver: { name: 'claude' }, config, stateDir: dir, log, now: () => clock.now, timers: fakeTimers(), notify: silentNotify, ...over }
   const created = await createTasks(deps)
   if (!created.ok) throw new Error(`expected tasks, got: ${created.reason}`)
   if (!('tasks' in created)) throw new Error('expected a board, got a relay')
@@ -222,7 +222,7 @@ async function refused(config: unknown, seed?: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'tasks-facade-'))
   try {
     if (seed !== undefined) await writeFile(join(dir, BOARD_FILE), seed)
-    const created = await createTasks({ config, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
+    const created = await createTasks({ driver: { name: 'claude' }, config, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
     assert.equal(created.ok, false)
     return created.ok ? '' : created.reason
   } finally {
@@ -234,10 +234,24 @@ test('a bad block does not start, with the reason of the config (criterion 1)', 
   assert.match(await refused({ timeZone: 'Mars/Olympus' }), /^tasks\.timeZone:/)
 })
 
+test('with codex, a board whose model has no equivalent does not start, naming it; a relay asks nothing (spec 2026-12-15, crit. 14)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tasks-facade-'))
+  try {
+    const common = { stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify }
+    const board = await createTasks({ ...common, driver: { name: 'codex' }, config: {} })
+    assert.equal(board.ok, false)
+    assert.match(board.ok ? '' : board.reason, /^tasks\.model: sonnet has no equivalent in driver\.models/)
+    const relay = await createTasks({ ...common, driver: { name: 'codex' }, config: { mode: 'relay', relayTo: 'omarchy' } })
+    assert.ok(relay.ok && 'relay' in relay)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('relay mode starts with no board file: it keeps no board (block R)', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tasks-facade-'))
   try {
-    const created = await createTasks({ config: { mode: 'relay', relayTo: 'omarchy' }, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
+    const created = await createTasks({ driver: { name: 'claude' }, config: { mode: 'relay', relayTo: 'omarchy' }, stateDir: dir, log: captureLog(), now: () => NOW, timers: fakeTimers(), notify: silentNotify })
     assert.ok(created.ok && 'relay' in created)
     await assert.rejects(readFile(join(dir, BOARD_FILE), 'utf8'))
   } finally {

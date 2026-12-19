@@ -32,7 +32,7 @@ async function freshStore(): Promise<{ store: SessionStore; paths: ReturnType<ty
 const ID = '019965aa-0000-7000-8000-000000000001'
 
 async function started(store: SessionStore, id = ID) {
-  return await store.create({ id, siteId: 'work', entryId: 'free', startedAt: '2026-09-15T00:00:00.000Z', sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  return await store.create({ id, siteId: 'work', entryId: 'free', startedAt: '2026-09-15T00:00:00.000Z', sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
 }
 
 const msg = (text: string): EventInput => ({ kind: 'message', role: 'assistant', text })
@@ -203,9 +203,9 @@ test('patching a session that has no readable meta returns undefined rather than
 
 test('sessions list newest first, by id, with no in-memory index', async () => {
   const { store } = await freshStore()
-  await store.create({ id: '019965aa-0000-7000-8000-000000000001', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
-  await store.create({ id: '019965ab-0000-7000-8000-000000000002', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
-  await store.create({ id: '019965ac-0000-7000-8000-000000000003', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: '019965aa-0000-7000-8000-000000000001', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: '019965ab-0000-7000-8000-000000000002', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
+  await store.create({ id: '019965ac-0000-7000-8000-000000000003', siteId: 'a', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: undefined })
 
   assert.deepEqual(await store.listIds(), [
     '019965ac-0000-7000-8000-000000000003',
@@ -234,7 +234,7 @@ test('a rejected write does not poison the queue for the next caller', async () 
 
 test('the first prompt survives a patchMeta round trip, and a meta from before the field reads as undefined', async () => {
   const { store, paths } = await freshStore()
-  await store.create({ id: ID, siteId: 'work', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, model: undefined, prompt: 'rename loadConfig' })
+  await store.create({ id: ID, siteId: 'work', entryId: 'free', startedAt: 'x', sitePath: undefined, agent: undefined, driver: undefined, model: undefined, prompt: 'rename loadConfig' })
 
   await store.patchMeta(ID, (m) => ({ ...m, turns: m.turns + 1 }))
   assert.equal((await store.readMeta(ID))?.prompt, 'rename loadConfig', 'patchMeta must not erase it')
@@ -413,11 +413,27 @@ test('parseMeta reads a meta with every field of SessionMeta back as it was, and
     touchedAt: '2026-10-14T03:00:00.000Z',
     movedTo: 'omarchy',
     movedAt: '2026-10-14T04:00:00.000Z',
+    driver: 'codex',
+    threadId: '01a27be1-7efe-7be1-9ae3-9a4b5d8a0aec',
+    threadUsage: { input: 45987, cached: 32454, output: 75 },
   }))
   assert.deepEqual(parseMeta(ID, JSON.parse(JSON.stringify(full))), full)
   assert.equal(parseMeta(ID, { id: 'another-id', siteId: 'x' }), undefined)
   assert.equal(parseMeta(ID, 'not an object'), undefined)
   assert.equal(parseMeta(ID, null), undefined)
+})
+
+test('parseMeta: driver, threadId and threadUsage are checked, since a resume puts the thread in argv (spec 2026-12-15, D4)', () => {
+  const base = { id: ID, siteId: 'work' }
+  // A meta from before them is Claude's, with nothing to resume.
+  const old = parseMeta(ID, base)
+  assert.deepEqual([old?.driver, old?.threadId, old?.threadUsage], [undefined, undefined, undefined])
+  assert.equal(parseMeta(ID, { ...base, driver: 'gemini' })?.driver, undefined)
+  for (const threadId of ['--json', '01a27be1-7efe-7be1-9ae3-9a4b5d8a0aec; rm', 'ABCDEF01-7efe-7be1-9ae3-9a4b5d8a0aec', 42]) {
+    assert.equal(parseMeta(ID, { ...base, threadId })?.threadId, undefined, String(threadId))
+  }
+  assert.equal(parseMeta(ID, { ...base, threadUsage: { input: -1, cached: 0, output: 0 } })?.threadUsage, undefined)
+  assert.equal(parseMeta(ID, { ...base, threadUsage: { input: 1, cached: 0 } })?.threadUsage, undefined)
 })
 
 test('parseMeta drops a model the CLI could misread, so a meta from the other host never puts a flag in argv', () => {

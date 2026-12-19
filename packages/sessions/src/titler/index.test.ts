@@ -10,6 +10,7 @@ import { sessionPaths } from '../paths.ts'
 import { SessionStore, type SessionMeta } from '../store.ts'
 import type { TitlesConfig } from '../types.ts'
 import { createTitler, killQuietly, type TitlerDeps } from './index.ts'
+import { TITLE_TAG } from './prompt.ts'
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'fixtures', 'fake-claude.mjs')
 const ON: TitlesConfig = { enabled: true, model: 'haiku', effort: 'low' }
@@ -162,7 +163,7 @@ test('the conversation deleted while it is titled: nothing is made again, nothin
   const store = new SessionStore(paths, () => new Date())
   await store.ensureRoots()
   const id = uuidv7(Date.now())
-  await store.create({ id, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: '/w', agent: undefined, model: undefined, prompt: 'x' })
+  await store.create({ id, siteId: 'work', entryId: 'free', startedAt: new Date().toISOString(), sitePath: '/w', agent: undefined, driver: undefined, model: undefined, prompt: 'x' })
   await store.patchMeta(id, (meta) => ({ ...meta, state: 'finished' }))
 
   const guard = trapEscapes()
@@ -240,4 +241,40 @@ test('after stop(), start() starts nothing', async () => {
   titler.start(ID, 'title:ok')
   await new Promise((resolve) => setTimeout(resolve, 300))
   assert.deepEqual(await calls(), [])
+})
+
+// --- On Codex (spec 2026-12-15-codex-como-motor, F2) ------------------------------------------------------
+
+const FAKE_CODEX = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'test', 'fixtures', 'fake-codex.mjs')
+const CODEX = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' }, efforts: { low: 'low' } }
+
+test('codex: the title by the shared call, read the same way, written once, its folder gone', async () => {
+  const { deps, written, infos } = await rig({ driver: CODEX, bin: FAKE_CODEX })
+  process.env['FAKE_CODEX_ANSWER'] = `<${TITLE_TAG}>Arreglar el login</${TITLE_TAG}>`
+  try {
+    createTitler(deps).start(ID, 'el login falla con 500')
+    await eventually(() => written.length === 1, 'the title written')
+  } finally {
+    delete process.env['FAKE_CODEX_ANSWER']
+  }
+  assert.deepEqual(written, [{ id: ID, title: 'Arreglar el login' }])
+  assert.ok(infos.some((m) => m.includes('titled in')))
+  const { readdir } = await import('node:fs/promises')
+  assert.deepEqual((await readdir(deps.cwd)).filter((name) => name.startsWith('oneshot-')), [])
+})
+
+test('codex: a failure is a warning with our reason; stop() aborts a call in flight and nothing is written', async () => {
+  const failing = await rig({ driver: CODEX, bin: '/nonexistent/codex' })
+  createTitler(failing.deps).start(ID, 'algo')
+  await eventually(() => failing.warns.some((m) => m.startsWith('titler failed')), 'the failure said')
+  assert.ok(failing.warns.some((m) => /titler failed with codex could not start/.test(m)), failing.warns.join('\n'))
+  // And the log got Codex's own detail, which the reason never carries.
+  assert.ok(failing.warns.some((m) => m.startsWith('codex one-shot call failed')), failing.warns.join('\n'))
+
+  const { deps, written } = await rig({ driver: CODEX, bin: FAKE_CODEX })
+  const titler = createTitler(deps)
+  titler.start(ID, 'linger')
+  titler.stop()
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.deepEqual(written, [])
 })

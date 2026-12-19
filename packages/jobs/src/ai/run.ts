@@ -25,9 +25,8 @@
  * An answer past 1 MB says it was truncated rather than «not JSON».
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { Logger, Timers } from '@factotum/core'
-import { CLAUDE_BIN, killGroup, killQuietly } from '@factotum/sessions'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
+import { driverFor, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import type { z } from 'zod'
 import type { RunUsage } from '../types.ts'
 import { buildClaudeArgs } from './args.ts'
@@ -83,19 +82,11 @@ export interface RunInput<T> {
    * a short stderr tail. Never a value of the prompt, of the answer or of the profile.
    */
   readonly log?: Logger | undefined
-}
-
-interface Outcome {
-  readonly code: number | null
-  readonly stdout: string
-  /** A chunk past `STDOUT_MAX` was dropped. */
-  readonly truncated: boolean
-  /** The last characters of stderr, for the log only. */
-  readonly stderr: string
-  readonly spawnError: Error | undefined
-  readonly stdinError: Error | undefined
-  readonly timedOut: boolean
-  readonly aborted: boolean
+  /**
+   * The host's driver (spec 2026-12-15-codex-como-motor, D6). Codex: the shared call with the minimal prompt,
+   * the system file as its instructions, and the SAME pauses (`limit`, `auth`). Absent or Claude: unchanged.
+   */
+  readonly driver?: DriverChoice | undefined
 }
 
 const failed = (reason: string): RunFailure => ({ ok: false, kind: 'failed', reason })
@@ -106,97 +97,72 @@ const failed = (reason: string): RunFailure => ({ ok: false, kind: 'failed', rea
  */
 export const isPause = (failure: RunFailure): boolean => failure.kind === 'limit' || failure.kind === 'auth'
 
-export function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
-  if (input.signal.aborted) return Promise.resolve(failed('stopped'))
-
-  let child: ChildProcess
-  try {
-    const args = buildClaudeArgs({ model: input.model, effort: input.effort, schema: input.jsonSchema, systemFile: input.systemFile })
-    child = spawn(input.bin ?? CLAUDE_BIN, [...args], {
+/** On Codex: the shared call; the value checked here; a limit or a lost login still pauses the queue. */
+async function runCodex<T>(input: RunInput<T>, driver: DriverChoice): Promise<RunResult<T>> {
+  const outcome = await runOneShotCall(
+    driver,
+    {
+      model: input.model,
+      effort: input.effort,
+      prompt: input.prompt,
+      promptVia: 'stdin',
+      output: { kind: 'schema', schema: input.jsonSchema },
+      ...(input.systemFile === undefined ? {} : { systemFile: input.systemFile }),
+    },
+    {
       cwd: input.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Its own group, so the timeout and `stop` kill the whole of it.
-      detached: true,
-    })
-  } catch (error) {
-    // `spawn` itself can throw — a NUL in an argument does.
-    return Promise.resolve(failed(`claude could not start: ${messageOf(error)}`))
+      timers: input.timers,
+      timeoutMs: input.timeoutMs,
+      signal: input.signal,
+      onKillError: (code) => input.log?.warn(`jobs codex: the SIGKILL of its group failed (${code})`),
+      ...(input.log === undefined ? {} : { log: input.log }),
+      ...(input.bin === undefined ? {} : { bin: input.bin }),
+    },
+  )
+  if (!outcome.ok) return outcome
+  const checked = input.output.safeParse(outcome.value)
+  if (!checked.success) {
+    input.log?.warn(`jobs codex: answered outside the schema at ${issuesOf(checked.error.issues)}`)
+    return failed('codex answered outside the schema')
   }
+  // Codex's input count INCLUDES what came from the cache; Claude's keeps them apart, and so does RunUsage.
+  const { inputTokens, cachedInputTokens, outputTokens, ms, model } = outcome.usage
+  return {
+    ok: true,
+    value: checked.data,
+    usage: { inputTokens: Math.max(0, inputTokens - cachedInputTokens), cacheCreationTokens: 0, cacheReadTokens: cachedInputTokens, outputTokens, ms, model },
+  }
+}
 
-  return new Promise<RunResult<T>>((resolve) => {
-    let stdout = ''
-    let truncated = false
-    let stderr = ''
-    let spawnError: Error | undefined
-    let stdinError: Error | undefined
-    let timedOut = false
-    let aborted = false
-    let settled = false
-
-    let grace: Disposable | undefined
-    let last: Disposable | undefined
-    const kill = (): void => {
-      killQuietly(child.pid)
-      grace ??= input.timers.setTimeout(() => {
-        try {
-          if (child.pid !== undefined) killGroup(child.pid, 'SIGKILL')
-        } catch (error) {
-          // ESRCH: already gone, what was wanted. Anything else (EPERM) left the group alive: said.
-          const code = codeOf(error)
-          if (code !== 'ESRCH') input.log?.warn(`jobs claude: the SIGKILL of its group failed (${code})`)
-        }
-        // `close` waits for every holder of stdout; one outside the group may never let go.
-        last = input.timers.setTimeout(() => {
-          child.stdout?.destroy()
-          child.stderr?.destroy()
-          settle(null)
-        }, SETTLE_GRACE_MS)
-      }, KILL_GRACE_MS)
-    }
-    const timer = input.timers.setTimeout(() => {
-      timedOut = true
-      kill()
-    }, input.timeoutMs)
-    const onAbort = (): void => {
-      aborted = true
-      kill()
-    }
-    input.signal.addEventListener('abort', onAbort, { once: true })
-
-    // ONE DECISION PER PROCESS: a binary that is not there emits `error` AND `close`.
-    const settle = (code: number | null): void => {
-      if (settled) return
-      settled = true
-      timer[Symbol.dispose]()
-      grace?.[Symbol.dispose]()
-      last?.[Symbol.dispose]()
-      input.signal.removeEventListener('abort', onAbort)
-      resolve(conclude({ code, stdout, truncated, stderr, spawnError, stdinError, timedOut, aborted }, input))
-    }
-
-    // Decoded by the stream, not per chunk: a character split across two chunks would become U+FFFD.
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      if (stdout.length < STDOUT_MAX) stdout += chunk
-      else truncated = true
-    })
-    // Read always: a full stderr pipe would block the child. Only its tail is kept, for the log.
-    child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (chunk: string) => {
-      stderr = `${stderr}${chunk}`.slice(-STDERR_KEPT)
-    })
-    child.on('error', (error: Error) => {
-      spawnError = error
-      if (child.pid === undefined) settle(null)
-    })
-    child.on('close', (code: number | null) => settle(code))
-
-    // BEFORE THE FIRST BYTE: an EPIPE here must be a failed run, not a dead daemon.
-    child.stdin?.on('error', (error: Error) => {
-      stdinError = error
-    })
-    child.stdin?.end(input.prompt)
-  })
+/** One generation, on the host's driver: `runClaude` keeps its name, and Claude its path, byte for byte. */
+export async function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
+  if (input.driver?.name === 'codex') return await runCodex(input, input.driver)
+  // Through the shared runner (`@factotum/sessions`, design D6), with jobs' own semantics: SIGKILL after
+  // `KILL_GRACE_MS`, and the run settles `SETTLE_GRACE_MS` after that even without `close`; stdout up to
+  // 1 MB (`truncated` past it); only stderr's TAIL kept, for the log. A SIGKILL that failed for any
+  // reason but ESRCH left the group alive: said.
+  const outcome = await runOneShot(
+    {
+      files: [],
+      // Built inside the runner's guard: a throw here is a failed run, never a rejection.
+      args: () => buildClaudeArgs({ model: input.model, effort: input.effort, schema: input.jsonSchema, systemFile: input.systemFile }),
+      stdin: input.prompt,
+    },
+    {
+      // The binary is the driver's to name (criterion 22); this path only runs on Claude.
+      bin: input.bin ?? driverFor({ name: 'claude' }).bin,
+      cwd: input.cwd,
+      timers: input.timers,
+      timeoutMs: input.timeoutMs,
+      stdoutMax: STDOUT_MAX,
+      stderr: { keep: 'tail', max: STDERR_KEPT },
+      killGraceMs: KILL_GRACE_MS,
+      settleGraceMs: SETTLE_GRACE_MS,
+      onKillError: (code) => input.log?.warn(`jobs claude: the SIGKILL of its group failed (${code})`),
+      signal: input.signal,
+    },
+  )
+  return conclude(outcome, input)
 }
 
 /** What the CLI writes, as far as it is read — every field `unknown`, read only through the helpers. */
@@ -234,7 +200,7 @@ function limitOf(parsed: CliResult, now: Date): RunFailure {
   return resetsAt === undefined ? { ok: false, kind: 'limit', reason: LIMIT_REASON } : { ok: false, kind: 'limit', reason: LIMIT_REASON, resetsAt }
 }
 
-function conclude<T>(outcome: Outcome, input: RunInput<T>): RunResult<T> {
+function conclude<T>(outcome: RawOutcome, input: RunInput<T>): RunResult<T> {
   if (outcome.aborted) return failed('stopped')
   if (outcome.timedOut) return failed(`claude gave no answer within ${Math.round(input.timeoutMs / 1000)} s`)
   if (outcome.spawnError !== undefined) return failed(`claude could not start: ${outcome.spawnError.message}`)

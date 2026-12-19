@@ -64,6 +64,30 @@ export function fileName(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
+/**
+ * What an ask is about to do, as its heading's verb (spec 2026-12-15-codex-como-motor, D5): a Codex patch
+ * that DELETES the file says so, instead of «Write» with an empty preview. Anything else: the tool's name.
+ */
+export function askVerb(toolName: string, op: string | undefined): string {
+  if (op === 'delete') return 'Delete'
+  // The source of a move stops existing where it is: not «Edit».
+  return op === 'move-from' ? 'Move away' : toolName
+}
+
+/**
+ * One more file of the patch, as the panel lists it: what happens to it first when it is not a plain write, and
+ * «outside» when it is part of what is asked (security review, 2026-12-19: a delete must never look like a path).
+ */
+export function alsoLine(one: { readonly path: string; readonly op?: string; readonly outside: boolean }): string {
+  const verb = one.op === 'delete' ? 'DELETE ' : one.op === 'move-from' ? 'MOVE AWAY (removed here) ' : one.op === 'move' ? 'move to ' : ''
+  return `${verb}${one.path}${one.outside ? ' — outside' : ''}`
+}
+
+/** «and 2 more files» under the path of an ask that is one patch of several files. */
+export function alsoLabel(count: number): string {
+  return `and ${count} more file${count === 1 ? '' : 's'}`
+}
+
 export function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }

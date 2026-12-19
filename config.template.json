@@ -76,7 +76,15 @@
     "host (mode host); relay mode is not built yet. vault paths after root are RELATIVE to it, without",
     "'..'. mail.passwordFile is an ABSOLUTE path to a Google app password in a 0600 file, which can do",
     "EVERYTHING with the account. timeZone is optional (the process's by default). chromium and",
-    "poppler are absolute paths to the binaries that print and check the CV."
+    "poppler are absolute paths to the binaries that print and check the CV.",
+    "",
+    "driver: the CLI that does the agent's work on this host — \"claude\" (Claude Code, the default when",
+    "the block is absent) or \"codex\" (Codex CLI). ONE per host: dev and prod may differ. The configs speak",
+    "Claude's model names (haiku, sonnet, opus[1m], fable) and efforts; with codex, `models` and `efforts`",
+    "translate them. A Claude name with no mapping switches off the module that uses it, with the name in",
+    "the reason (`factotum doctor` lists it); a name that is not Claude's (gpt-…) goes through as written.",
+    "With claude the maps are ignored: the example here is what a codex host would use. Codex needs `codex`",
+    "on the PATH and `codex login`; see docs/running-agents.md and docs/adr/0025-two-drivers.md."
   ],
   "environment": "prod",
   "listen": {
@@ -86,6 +94,17 @@
   },
   "publicOrigin": "https://your-machine.your-tailnet.ts.net",
   "peers": [],
+  "driver": {
+    "name": "claude",
+    "models": {
+      "haiku": "gpt-5.6-luna",
+      "sonnet": "gpt-6.1-sol",
+      "opus": "gpt-6.3-astra",
+      "opus[1m]": "gpt-6.3-astra",
+      "fable": "gpt-6.3-astra"
+    },
+    "efforts": { "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max" }
+  },
   "modules": {
     "sessions": {
       "enabled": false,
@@ -161,6 +180,10 @@
       },
       "workRoot": "~/Work/Projects",
       "crossWritesAllowed": false
+    },
+    "projects": {
+      "enabled": false,
+      "vault": "~/Obsidian/Personal"
     },
     "jobs": {
       "enabled": false,

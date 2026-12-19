@@ -14,9 +14,8 @@
  * (criterion 41), and what the CLI prints on stderr is not ours to vouch for.
  */
 
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { Timers } from '@factotum/core'
-import { CLAUDE_BIN, killGroup, killQuietly } from '@factotum/sessions'
+import type { DriverChoice, Timers } from '@factotum/core'
+import { driverFor, runOneShot, runOneShotCall, type RawOutcome } from '@factotum/sessions'
 import type { z } from 'zod'
 import { buildClaudeArgs } from './args.ts'
 
@@ -29,10 +28,14 @@ const STDOUT_MAX = 256 * 1024
 export interface RunUsage {
   readonly inputTokens: number
   readonly outputTokens: number
-  readonly costUsd: number
+  /** Absent with Codex on Plus: there is no cost per call (spec 2026-12-15, D6). Never logged as «$0». */
+  readonly costUsd?: number
   readonly ms: number
   readonly model: string | undefined
 }
+
+/** `, $0.0123` for the log line, or nothing when the driver reports no cost. */
+export const costOf = (usage: RunUsage): string => (usage.costUsd === undefined ? '' : `, $${usage.costUsd.toFixed(4)}`)
 
 export type RunResult<T> = { readonly ok: true; readonly value: T; readonly usage: RunUsage } | { readonly ok: false; readonly reason: string }
 
@@ -52,94 +55,51 @@ export interface RunInput<T> {
   readonly timeoutMs: number
   /** The seam for `fake-claude`. Never from the configuration. */
   readonly bin?: string
+  /**
+   * The host's driver (spec 2026-12-15-codex-como-motor, D6). Codex: the call goes through `runOneShotCall`
+   * with the minimal prompt. Absent or Claude: the path below, unchanged.
+   */
+  readonly driver?: DriverChoice
 }
 
-interface Outcome {
-  readonly code: number | null
-  readonly stdout: string
-  readonly spawnError: Error | undefined
-  readonly stdinError: Error | undefined
-  readonly timedOut: boolean
-  readonly aborted: boolean
+/** On Codex: the shared call, its value checked here against the same schema, the reasons in our words. */
+async function runCodex<T>(input: RunInput<T>, driver: DriverChoice): Promise<RunResult<T>> {
+  const outcome = await runOneShotCall(
+    driver,
+    { model: input.model, effort: input.effort, prompt: input.prompt, promptVia: 'stdin', output: { kind: 'schema', schema: input.jsonSchema } },
+    { cwd: input.cwd, timers: input.timers, timeoutMs: input.timeoutMs, signal: input.signal, ...(input.bin === undefined ? {} : { bin: input.bin }) },
+  )
+  if (!outcome.ok) return { ok: false, reason: outcome.reason }
+  const checked = input.output.safeParse(outcome.value)
+  if (!checked.success) return { ok: false, reason: 'codex answered outside the schema' }
+  const { inputTokens, outputTokens, ms, model } = outcome.usage
+  return { ok: true, value: checked.data, usage: { inputTokens, outputTokens, ms, model } }
 }
 
-export function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
-  if (input.signal.aborted) return Promise.resolve({ ok: false, reason: 'stopped' })
-
-  let child: ChildProcess
-  try {
-    child = spawn(input.bin ?? CLAUDE_BIN, [...buildClaudeArgs({ model: input.model, effort: input.effort, schema: input.jsonSchema })], {
+/** One call, on the host's driver: `runClaude` keeps its name, and Claude its path, byte for byte. */
+export async function runClaude<T>(input: RunInput<T>): Promise<RunResult<T>> {
+  if (input.driver?.name === 'codex') return await runCodex(input, input.driver)
+  // Through the shared runner (`@factotum/sessions`, design D6): its own group, the timeout on the
+  // kernel's clock, SIGKILL after a grace, one decision per process, stdin's listener before the first
+  // byte. Stderr is drained and dropped: its text never reaches a reason.
+  const outcome = await runOneShot(
+    { files: [], args: () => buildClaudeArgs({ model: input.model, effort: input.effort, schema: input.jsonSchema }), stdin: input.prompt },
+    {
+      // The binary is the driver's to name (criterion 22); this path only runs on Claude.
+      bin: input.bin ?? driverFor({ name: 'claude' }).bin,
       cwd: input.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Its own group, so the timeout and `stop` kill the whole of it.
-      detached: true,
-    })
-  } catch (error) {
-    // `spawn` itself can throw — a NUL in an argument does.
-    return Promise.resolve({ ok: false, reason: `claude could not start: ${messageOf(error)}` })
-  }
-
-  return new Promise<RunResult<T>>((resolve) => {
-    let stdout = ''
-    let spawnError: Error | undefined
-    let stdinError: Error | undefined
-    let timedOut = false
-    let aborted = false
-    let settled = false
-
-    let grace: Disposable | undefined
-    const kill = (): void => {
-      killQuietly(child.pid)
-      grace ??= input.timers.setTimeout(() => {
-        try {
-          if (child.pid !== undefined) killGroup(child.pid, 'SIGKILL')
-        } catch {
-          // Already gone: what was wanted.
-        }
-      }, KILL_GRACE_MS)
-    }
-    const timer = input.timers.setTimeout(() => {
-      timedOut = true
-      kill()
-    }, input.timeoutMs)
-    const onAbort = (): void => {
-      aborted = true
-      kill()
-    }
-    input.signal.addEventListener('abort', onAbort, { once: true })
-
-    // ONE DECISION PER PROCESS: a binary that is not there emits `error` AND `close`.
-    const settle = (code: number | null): void => {
-      if (settled) return
-      settled = true
-      timer[Symbol.dispose]()
-      grace?.[Symbol.dispose]()
-      input.signal.removeEventListener('abort', onAbort)
-      resolve(conclude({ code, stdout, spawnError, stdinError, timedOut, aborted }, input))
-    }
-
-    // Decoded by the stream, not per chunk: a character split across two chunks would become U+FFFD.
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      if (stdout.length < STDOUT_MAX) stdout += chunk
-    })
-    // Read always: a full stderr pipe would block the child.
-    child.stderr?.resume()
-    child.on('error', (error: Error) => {
-      spawnError = error
-      if (child.pid === undefined) settle(null)
-    })
-    child.on('close', (code: number | null) => settle(code))
-
-    // BEFORE THE FIRST BYTE: an EPIPE here must be a failed run, not a dead daemon.
-    child.stdin?.on('error', (error: Error) => {
-      stdinError = error
-    })
-    child.stdin?.end(input.prompt)
-  })
+      timers: input.timers,
+      timeoutMs: input.timeoutMs,
+      stdoutMax: STDOUT_MAX,
+      stderr: 'drop',
+      killGraceMs: KILL_GRACE_MS,
+      signal: input.signal,
+    },
+  )
+  return conclude(outcome, input)
 }
 
-function conclude<T>(outcome: Outcome, input: RunInput<T>): RunResult<T> {
+function conclude<T>(outcome: RawOutcome, input: RunInput<T>): RunResult<T> {
   if (outcome.aborted) return { ok: false, reason: 'stopped' }
   if (outcome.timedOut) return { ok: false, reason: `claude gave no answer within ${Math.round(input.timeoutMs / 1000)} s` }
   if (outcome.spawnError !== undefined) return { ok: false, reason: `claude could not start: ${outcome.spawnError.message}` }
@@ -202,8 +162,4 @@ function usageOf(parsed: CliResult): RunUsage {
 function codeOf(error: Error): string {
   const code = (error as { code?: unknown }).code
   return typeof code === 'string' ? code : error.message
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

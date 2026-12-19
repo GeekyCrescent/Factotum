@@ -65,14 +65,15 @@ test('review 1a: the guide, each seed file and the claude binary are checked; a 
   mkdirSync(bin)
 
   // Act
-  const missing = checkPaths(config, FONT, { claudeBin: undefined, envPath: bin })
+  const missing = checkPaths(config, FONT, { claudeBin: undefined, envPath: bin, driver: 'claude' })
 
   // Assert
   assert.equal(missing.cvMaster, 'ok')
   for (const key of ['guide', 'seedCompanies', 'seedKit', 'seedCvs', 'seedPackages', 'claude'] as const) assert.equal(missing[key], 'missing', key)
   const lines = pathWarnings(missing)
   assert.ok(lines.includes('Vault: the guide for the agent is missing; every CV generation fails until it is there'))
-  assert.ok(lines.includes('Claude: the claude binary is not on the daemon\'s PATH; every CV generation fails'))
+  // Since spec 2026-12-15 (G3): the engine's CLI, whichever the config names.
+  assert.ok(lines.includes('Engine: its CLI (claude or codex, as the config says) is not on the daemon\'s PATH; every CV generation fails'))
   assert.ok(lines.includes('Vault: the base CVs file is missing'))
   assert.ok(lines.includes('Vault: a seed package file is missing; the import cannot read it'))
   assert.ok(lines.every((line) => !line.includes(base.dir)))
@@ -83,18 +84,29 @@ test('review 1a: the guide, each seed file and the claude binary are checked; a 
   chmodSync(join(bin, 'claude'), 0o755)
 
   // Act
-  const present = checkPaths(config, FONT, { claudeBin: undefined, envPath: `/nowhere${delimiter}${bin}` })
+  const present = checkPaths(config, FONT, { claudeBin: undefined, envPath: `/nowhere${delimiter}${bin}`, driver: 'claude' })
 
   // Assert
   for (const key of ['guide', 'seedCompanies', 'seedKit', 'seedCvs', 'seedPackages', 'claude'] as const) assert.equal(present[key], 'ok', key)
-  assert.equal(checkPaths(config, FONT, { claudeBin: FAKE_CLAUDE, envPath: '' }).claude, 'ok', 'a configured binary by its path')
-  assert.equal(checkPaths(config, FONT, { claudeBin: join(base.dir, 'guide.md'), envPath: '' }).claude, 'missing', 'not executable')
+  assert.equal(checkPaths(config, FONT, { claudeBin: FAKE_CLAUDE, envPath: '', driver: 'claude' }).claude, 'ok', 'a configured binary by its path')
+  assert.equal(checkPaths(config, FONT, { claudeBin: join(base.dir, 'guide.md'), envPath: '', driver: 'claude' }).claude, 'missing', 'not executable')
+})
+
+test('a Codex host looks for codex on the PATH, not claude (spec 2026-12-15, G3)', () => {
+  using base = tempBase()
+  const config = hostOf({ ...rigIn(base.dir).config, vault: vaultIn(base.dir) })
+  const bin = join(base.dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'codex'), '#!/bin/sh\n')
+  chmodSync(join(bin, 'codex'), 0o755)
+  assert.equal(checkPaths(config, FONT, { claudeBin: undefined, envPath: bin, driver: 'codex' }).claude, 'ok')
+  assert.equal(checkPaths(config, FONT, { claudeBin: undefined, envPath: bin, driver: 'claude' }).claude, 'missing')
 })
 
 test('review 1a: a missing vault folder is one line, not one per file under it', () => {
   using base = tempBase()
   const config = hostOf({ ...rigIn(base.dir).config, vault: vaultIn(join(base.dir, 'gone')) })
-  const lines = pathWarnings(checkPaths(config, FONT, { claudeBin: FAKE_CLAUDE, envPath: '' }))
+  const lines = pathWarnings(checkPaths(config, FONT, { claudeBin: FAKE_CLAUDE, envPath: '', driver: 'claude' }))
   assert.deepEqual(
     lines.filter((line) => line.startsWith('Vault:')),
     ['Vault: the vault folder is missing'],

@@ -55,6 +55,8 @@ export interface TestHost {
 }
 
 export interface HostOptions {
+  /** The CLI this host runs (D8 of spec 2026-12-15); claude unless a test says otherwise. */
+  readonly driver?: 'claude' | 'codex'
   readonly name: string
   readonly projects: readonly HandoffProject[]
   readonly env: NodeJS.ProcessEnv
@@ -90,6 +92,7 @@ export async function makeHost(options: HostOptions): Promise<TestHost> {
     now,
     timers: testTimers,
     gitEnv: options.env,
+    driver: options.driver ?? 'claude',
   }
   return { name: options.name, host, home, index, lines, projects, stopped }
 }
@@ -107,7 +110,7 @@ export interface SessionOptions {
 export async function addSession(test: TestHost, options: SessionOptions): Promise<SessionMeta> {
   const id = uuidv7(Date.now())
   const project = test.projects.find((p) => p.id === options.siteId)
-  await test.host.store.create({ id, siteId: options.siteId, entryId: 'free', startedAt: new Date().toISOString(), sitePath: project?.path, agent: undefined, model: undefined, prompt: 'p' })
+  await test.host.store.create({ id, siteId: options.siteId, entryId: 'free', startedAt: new Date().toISOString(), sitePath: project?.path, agent: undefined, driver: undefined, model: undefined, prompt: 'p' })
   for (const event of options.events ?? [{ kind: 'message', role: 'user', text: 'hello' } as const]) await test.host.store.append(id, event)
   const meta = await test.host.store.patchMeta(id, (m) => ({ ...m, state: 'finished', endedAt: new Date().toISOString(), ...options.meta }))
   if (options.transcript !== undefined) {

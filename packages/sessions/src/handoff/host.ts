@@ -4,7 +4,7 @@
  * lines and the engine stays the one place that owns the store, the locks and the index.
  */
 
-import type { Logger, PeerCaller, Timers } from '@factotum/core'
+import type { DriverName, Logger, PeerCaller, Timers } from '@factotum/core'
 import type { SiteLocks } from '../locks.ts'
 import type { SessionPaths } from '../paths.ts'
 import type { SessionMeta, SessionStore } from '../store.ts'
@@ -37,4 +37,10 @@ export interface HandoffHost {
   readonly timers: Timers
   /** The environment git runs with. Tests point it at an empty global config. */
   readonly gitEnv?: NodeJS.ProcessEnv
+  /**
+   * The CLI this host runs (spec 2026-12-15-codex-como-motor, D8). With Codex the handoff is off — its
+   * conversations live in `~/.codex`, not in `~/.claude/projects`, which is what the handoff moves — and a
+   * conversation of the other CLI is never sent nor installed.
+   */
+  readonly driver: DriverName
 }

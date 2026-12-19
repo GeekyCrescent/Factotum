@@ -26,7 +26,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-import type { Logger, Timers } from '@factotum/core'
+import type { DriverChoice, Logger, Timers } from '@factotum/core'
 import type { z } from 'zod'
 
 import { buildCvPrompt, type CvPromptInput } from '../ai/prompts/cv.ts'
@@ -73,6 +73,8 @@ export interface ClaudeSettings {
   readonly effort: string | undefined
   /** The seam for `fake-claude`; absent = the real binary. */
   readonly bin?: string | undefined
+  /** The host's driver (spec 2026-12-15, D6): Codex goes by the shared call; absent or Claude, as before. */
+  readonly driver?: DriverChoice | undefined
 }
 
 export interface CvBuilderDeps extends PrintDeps, FixedRunDeps {
@@ -162,6 +164,7 @@ export async function runFixed<T>(
     signal: ctx.signal,
     timeoutMs: ctx.timeoutMs,
     log: deps.log,
+    driver: deps.claude.driver,
     ...(deps.claude.bin === undefined ? {} : { bin: deps.claude.bin }),
   })
 }
@@ -179,7 +182,8 @@ export function addUsage(a: RunUsage | null, b: RunUsage | null): RunUsage | nul
     cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
     cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
     outputTokens: a.outputTokens + b.outputTokens,
-    costUsd: a.costUsd + b.costUsd,
+    // Kept only while both runs report one: a sum with a missing cost would be a made-up number (D6).
+    ...(a.costUsd === undefined || b.costUsd === undefined ? {} : { costUsd: a.costUsd + b.costUsd }),
     ms: a.ms + b.ms,
     model: a.model ?? b.model,
   }

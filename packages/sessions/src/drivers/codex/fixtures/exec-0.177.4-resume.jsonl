@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a27be1-7efe-7be1-9ae3-9a4b5d8a0aec"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"This session was recorded with model `gpt-6.1-sol` but is resuming with `gpt-6.3-astra`. Consider switching back to `gpt-6.1-sol` as it may affect Codex performance."}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"«responde solo: uno»","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":33471,"cached_input_tokens":10240,"cache_write_input_tokens":0,"output_tokens":16,"reasoning_output_tokens":0}}

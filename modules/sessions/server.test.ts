@@ -162,12 +162,24 @@ test('start() builds the engine with the setup WHOLE, and reconciles before serv
     'uploadMaxBytes',
     // The models a launch may choose from, from the same schema.
     'models',
+    // The CLI that runs the turns, `ctx.driver` or claude (spec 2026-12-15-codex-como-motor, D2).
+    'driver',
   ].sort())
+  // A context without `driver` (every test-built one) is a claude host.
+  assert.deepEqual(setup.driver, { name: 'claude' })
   assert.equal(setup.stateDir, '/state/modules/sessions')
   // Three levels above `<root>/<env>/modules/sessions`; this fixture has no env level, so `/`.
   assert.equal(setup.factotumRoot, '/')
   assert.equal(setup.registry.file, '/state/modules/sessions/projects.json')
   assert.equal(reconciled, 1)
+})
+
+test('the host’s driver from the context crosses to the engine as it is (design D2)', async () => {
+  let setup: EngineSetup | undefined
+  const module = sessionsModule(async (given) => ((setup = given), fakeEngine()), () => 'http://host:7778')
+  const codex = { name: 'codex' as const, models: { haiku: 'gpt-5.6-luna' } }
+  await module.start!({ ...context(EMPTY), driver: codex })
+  assert.deepEqual(setup?.driver, codex)
 })
 
 test('the hookUrl crosses as a THUNK, unevaluated, because at step 12 there is no answer yet', async () => {
@@ -665,6 +677,23 @@ test('a pending ask reads as EXACTLY five fields, a null preview included, and i
     sessionId: 's1', toolName: 'Write', target: '/etc/hosts', preview: null, deadlineAt: '2026-09-19T11:00:00.000Z',
   })
   assert.deepEqual(response.headers, NO_STORE)
+})
+
+test('a Codex patch ask adds `also` and `op` to the body, and only when present (spec 2026-12-15, D5)', async () => {
+  const pending = { kind: 'pending' as const, sessionId: 's1', toolName: 'Write', target: '/etc/new.md', preview: null, deadlineAt: '2026-12-17T11:00:00.000Z' }
+  const also = [
+    { path: '/etc/gone', op: 'delete' as const, outside: true },
+    { path: '/w/in.md', op: 'add' as const, outside: false },
+  ]
+  const { table } = await started(fakeEngine({ inspect: async () => ({ ...pending, also, op: 'add' }) }))
+  const body = JSON.parse(JSON.stringify((await call(table, readRoute, reading('tok'))).body)) as Record<string, unknown>
+  assert.deepEqual(body['also'], also)
+  assert.equal(body['op'], 'add')
+  // A delete as the lead: said, with no preview.
+  const del = await started(fakeEngine({ inspect: async () => ({ ...pending, op: 'delete' }) }))
+  const delBody = JSON.parse(JSON.stringify((await call(del.table, readRoute, reading('tok'))).body)) as Record<string, unknown>
+  assert.equal(delBody['op'], 'delete')
+  assert.equal('also' in delBody, false)
 })
 
 test('a settled ask is 409 conflict, and an unknown token 404 — both uncached', async () => {

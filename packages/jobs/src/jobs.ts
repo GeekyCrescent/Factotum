@@ -48,6 +48,7 @@ import { unmatchedAnswer } from './facade/unmatched.ts'
 import { applyDeferredRepliesOnStart } from './send/deferred.ts'
 import { NO_LETTER_YET } from './state.ts'
 import { openDb, type Db } from './store/db.ts'
+import { checkModels } from '@factotum/sessions'
 import * as repo from './store/repo.ts'
 import { fail, ok, type Result, type Send, type SendKind } from './types.ts'
 
@@ -105,6 +106,17 @@ export async function createJobs(deps: JobsDeps): Promise<CreateJobsResult> {
     const host = config.relayTo
     return { ok: true, relay: { where: () => ({ mode: 'relay', host }), stop: async () => undefined } }
   }
+  // A relay never calls the CLI; a host does, with four models. Each through the host's driver (spec
+  // 2026-12-15-codex-como-motor, D3), BEFORE the base is opened: one with no equivalent switches jobs
+  // off like a bad config, naming it (criterion 14).
+  const { models } = config.claude
+  const checked = checkModels(deps.driver, [
+    { where: 'jobs.claude.models.write', model: models.write },
+    { where: 'jobs.claude.models.verify', model: models.verify },
+    { where: 'jobs.claude.models.classify', model: models.classify },
+    { where: 'jobs.claude.models.extract', model: models.extract },
+  ])
+  if (!checked.ok) return { ok: false, reason: checked.reason }
   const stored = await openStore(deps)
   if (!stored.ok) return { ok: false, reason: stored.error.reason }
   let composed: Composed
@@ -137,7 +149,7 @@ function compose(deps: JobsDeps, config: HostConfig, timeZone: string, db: Db): 
 
   // Step 3: what is on disk.
   const font = readFont()
-  const lookup = { claudeBin: deps.claudeBin, envPath: process.env.PATH ?? '' }
+  const lookup = { claudeBin: deps.claudeBin, envPath: process.env.PATH ?? '', driver: deps.driver.name }
   const disk = (): Health['paths'] => checkPaths(config, font, lookup)
   const paths = disk()
   const vault = vaultReader(config.vault)

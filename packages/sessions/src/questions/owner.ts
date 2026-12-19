@@ -17,7 +17,7 @@ import type { Callers } from '../callers.ts'
 import { isSessionId } from '../id.ts'
 import type { EventInput, OpenBatch, QuestionsAnswer, QuestionsInspect } from '../types.ts'
 import { createBatchTable, type BatchAnswerResult, type BatchOutcome, type PendingBatch, type SettledHow } from './batches.ts'
-import { NOT_RUNNING, resultFor, SHUTDOWN_TEXT, toolText, UNREACHABLE, type McpDeps, type ToolResult } from './mcp.ts'
+import { ANSWER_PREFIX, NOT_RUNNING, RELEASED_TEXT, resultFor, SHUTDOWN_TEXT, toolText, UNREACHABLE, type McpDeps, type ToolResult } from './mcp.ts'
 import { parseAnswers, sanitize, type Answer } from './shape.ts'
 
 export interface QuestionsDeps {
@@ -33,6 +33,14 @@ export interface QuestionsDeps {
   readonly timeoutMs: number
   /** Who made a call, shared with the services (spec 2026-10-02, D8). The gate notes; this takes and cleans. */
   readonly callers: Callers
+  /**
+   * How a call waits (spec 2026-12-15-codex-como-motor, D5c). `hold` (Claude, today): the call is held
+   * until the batch settles. `release` (Codex): the batch opens and the call returns AT ONCE — waiting
+   * costs Codex a model run a minute (§M A7) — and the owner's answer comes back through `onAnswered`.
+   */
+  readonly mode: 'hold' | 'release'
+  /** `release` only: a batch was answered; `text` is what the held call would have returned. Never throws. */
+  readonly onAnswered: (sessionId: string, text: string) => void
 }
 
 export interface Questions {
@@ -130,6 +138,23 @@ export function createQuestions(deps: QuestionsDeps): Questions {
       .catch((error: unknown) =>
         deps.log.warn(`a questions notice for session ${input.sessionId} could not be sent: ${error instanceof Error ? error.name : 'error'}`),
       )
+
+    if (deps.mode === 'release') {
+      // The batch stays open with the same deadline; its end is written when it comes, and an answer
+      // goes back to the agent as a new turn. Expired: written, and nothing resumes (D5c).
+      void outcome
+        .then(async (settled) => {
+          if (settled.kind !== 'answered' && settled.kind !== 'expired') return
+          // The answer goes to the agent FIRST: the owner was told it was taken, and a log line that
+          // could not be written must not keep it from arriving.
+          if (settled.kind === 'answered') deps.onAnswered(input.sessionId, `${ANSWER_PREFIX}\n${resultFor(settled, questions).content[0]?.text ?? ''}`)
+          await deps.append(input.sessionId, settledEvent(batch, settled))
+        })
+        .catch((error: unknown) =>
+          deps.log.warn(`questions of session ${input.sessionId} could not be settled: ${error instanceof Error ? error.message : 'error'}`),
+        )
+      return toolText(RELEASED_TEXT, false)
+    }
 
     const settled = await outcome
     // Cancelled and shutdown were written by whoever closed the batch, before the terminal state.

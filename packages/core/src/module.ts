@@ -14,6 +14,7 @@
 import type { Logger } from './log.ts'
 import type { NavEntry } from './nav.ts'
 import type { RouteTable } from './http.ts'
+import type { DriverChoice } from './driver.ts'
 import type { Environment } from './env.ts'
 
 /**
@@ -128,6 +129,19 @@ export interface ModuleContext<C = unknown> {
    * is never given a URL, a socket or another module's routes.
    */
   readonly peers: PeerCaller
+
+  /**
+   * Which CLI does the agent's work on this host (spec 2026-12-15-codex-como-motor, D2). THE NINTH
+   * FIELD, and DATA, not a capability: the root config's `driver`, already validated, which a module
+   * hands to its package's factory as it hands `allowOutside`. Its consumers are the five modules that
+   * call a CLI (sessions, inbox, tasks, jobs, mockups); a module never resolves it itself (it cannot
+   * import `@factotum/sessions`).
+   *
+   * OPTIONAL HERE so the tests that build a context by hand compile untouched; absent means
+   * `{ name: 'claude' }`. The registry always fills it. In the factories' setups it is REQUIRED, where
+   * forgetting it would silently run Claude on a Codex host.
+   */
+  readonly driver?: DriverChoice
 }
 
 /** A peer as a module sees it: its name, and whether the last probe found it. */
