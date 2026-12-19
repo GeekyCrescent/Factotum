@@ -11,8 +11,9 @@
  * And before every launch the same question is asked again WITH the state: anything but `trusted`
  * for every hook, and the session does not start (`driver.preflight`).
  *
- * `app-server` runs with an EMPTY `CODEX_HOME` of factotum's own: the hash does not depend on it (A6)
- * and the owner's `~/.codex` is never read for this, let alone written (guardrail 10).
+ * `app-server` runs with an EMPTY `CODEX_HOME` of factotum's own (`codex-home.ts`, in the sessions module's
+ * folder): the hash does not depend on it (A6) and the owner's `~/.codex` is never read for this, let alone
+ * written (guardrail 10).
  */
 
 import { appServerRequest, askAppServer, type AppServerOptions } from './app-server.ts'
@@ -84,18 +85,23 @@ export function askHooksList(flags: readonly string[], opts: AppServerOptions): 
  * The trust flags for `gateFlags`, cached per Codex version and definition, and checked: hashes first
  * (one `hooks/list` without state), then the same question WITH the state must say `trusted` for each.
  */
-export function createTrust(ask: (flags: readonly string[]) => Promise<TrustResult>) {
+export function createTrust(ask: (flags: readonly string[], codexHome: string) => Promise<TrustResult>) {
   const cache = new Map<string, readonly HookTrust[]>()
-  return async (version: string, gateFlags: readonly string[], expected: number): Promise<{ ok: true; flags: readonly string[] } | { ok: false; reason: string }> => {
+  return async (
+    version: string,
+    gateFlags: readonly string[],
+    expected: number,
+    codexHome: string,
+  ): Promise<{ ok: true; flags: readonly string[] } | { ok: false; reason: string }> => {
     const key = `${version}\u0000${gateFlags.join('\u0000')}`
     let hooks = cache.get(key)
     if (hooks === undefined) {
-      const listed = await ask(gateFlags)
+      const listed = await ask(gateFlags, codexHome)
       if (!listed.ok) return listed
       hooks = listed.hooks
     }
     const flags = stateFlags(hooks)
-    const checked = await ask([...gateFlags, ...flags])
+    const checked = await ask([...gateFlags, ...flags], codexHome)
     if (!checked.ok) return checked
     const trusted = allTrusted(checked.hooks, expected)
     if (!trusted.ok) {

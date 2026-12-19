@@ -836,7 +836,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const resolved = resolveModelFor(input.model ?? agentModel)
     if (!resolved.ok) return { outcome: 'rejected', reason: resolved.reason }
     // BEFORE THE LOCK: what the driver's gate needs and argv does not show (Codex: trusted hooks, A6).
-    const ready = gated(await driver.preflight({ cwd: site.path }))
+    const ready = gated(await driver.preflight({ cwd: site.path, stateDir: paths.root }))
     if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     const sessionId = uuidv7(setup.now().getTime())
@@ -976,7 +976,7 @@ export async function createEngine(setup: EngineSetup, deps: EngineDeps = {}): P
     const entry = findInvokable(catalog, meta.entryId)
     if (!entry.ok) return { outcome: 'rejected', reason: entry.reason }
 
-    const ready = gated(await driver.preflight({ cwd: site.path }))
+    const ready = gated(await driver.preflight({ cwd: site.path, stateDir: paths.root }))
     if (!ready.ok) return { outcome: 'rejected', reason: ready.reason }
 
     // The lock is ASKED FOR AGAIN. Holding it across a finished session would block the

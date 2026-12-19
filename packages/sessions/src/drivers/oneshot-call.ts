@@ -56,7 +56,7 @@ export async function runOneShotCall(choice: DriverChoice, input: OneShotInput, 
   if (!effort.ok) return { ok: false, kind: 'failed', reason: effort.reason }
   let spec: ReturnType<typeof driver.oneShot>
   try {
-    spec = driver.oneShot({ ...input, model: model.model, effort: effort.effort })
+    spec = driver.oneShot({ ...input, model: model.model, effort: effort.effort }, { cwd: options.cwd })
   } catch (error) {
     // Codex's own home could not be made (I1): the call does not run rather than load the owner's rules.
     const reason = error instanceof Error ? error.message : String(error)

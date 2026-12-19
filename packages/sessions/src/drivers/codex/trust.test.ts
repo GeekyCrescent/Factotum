@@ -63,25 +63,28 @@ test('allTrusted: every one trusted and the count right; else the reason names t
 test('createTrust: hashes once per version and definition, then checked WITH the state on every call', async () => {
   const asked: (readonly string[])[] = []
   const hooks = (status: string): TrustResult => ({ ok: true, hooks: [{ key: 'k', currentHash: 'sha256:1', trustStatus: status }] })
-  const trust = createTrust(async (flags) => {
+  const homes = new Set<string>()
+  const trust = createTrust(async (flags, codexHome) => {
     asked.push(flags)
+    homes.add(codexHome)
     return hooks(flags.some((f) => f.startsWith('hooks.state=')) ? 'trusted' : 'untrusted')
   })
-  const first = await trust('0.177.4', GATE, 1)
+  const first = await trust('0.177.4', GATE, 1, '/home')
   assert.deepEqual(first, { ok: true, flags: ['-c', 'hooks.state={"k"={trusted_hash="sha256:1"}}'] })
-  await trust('0.177.4', GATE, 1)
+  await trust('0.177.4', GATE, 1, '/home')
   assert.equal(asked.filter((f) => !f.some((x) => x.startsWith('hooks.state='))).length, 1, 'the hash is cached')
   assert.equal(asked.length, 3, 'the check runs every time')
-  await trust('0.178.0', GATE, 1)
+  await trust('0.178.0', GATE, 1, '/home')
   assert.equal(asked.length, 5, 'a new version hashes again')
+  assert.deepEqual([...homes], ['/home'], 'every question goes with the home it was given')
 })
 
 test('createTrust: a check that does not come back trusted is refused, and forgets the cache', async () => {
   const trust = createTrust(async () => ({ ok: true, hooks: [{ key: 'k', currentHash: 'h', trustStatus: 'modified' }] }))
-  const result = await trust('v', GATE, 1)
+  const result = await trust('v', GATE, 1, '/home')
   assert.equal(result.ok, false)
   const down = createTrust(async () => ({ ok: false, reason: 'codex app-server could not start: ENOENT' }))
-  assert.deepEqual(await down('v', GATE, 1), { ok: false, reason: 'codex app-server could not start: ENOENT' })
+  assert.deepEqual(await down('v', GATE, 1, '/home'), { ok: false, reason: 'codex app-server could not start: ENOENT' })
 })
 
 const hasCodex = (() => {
@@ -98,7 +101,7 @@ test('for real, with codex: untrusted without state, TRUSTED with the flags crea
   const ask = (flags: readonly string[]) => askHooksList(flags, { bin: 'codex', cwd: dir, codexHome: mkdtempSync(join(dir, 'home-')), timeoutMs: 20_000 })
   const plain = await ask(GATE)
   assert.equal(plain.ok && plain.hooks.every((h) => h.trustStatus === 'untrusted'), true, JSON.stringify(plain))
-  const trusted = await createTrust(ask)('real', GATE, 2)
+  const trusted = await createTrust(ask)('real', GATE, 2, dir)
   assert.equal(trusted.ok, true, JSON.stringify(trusted))
 })
 

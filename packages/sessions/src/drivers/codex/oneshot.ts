@@ -13,7 +13,7 @@
  * what is left (`exec`/`wait`, Codex's own core) cannot read a file outside the call's folder (measured).
  * The prompt by stdin, ALWAYS (where `ps` cannot see it), even the titler's.
  *
- * And a `CODEX_HOME` of its own (block I1, `oneshot-home.ts`): `--ignore-user-config` does not keep out the
+ * And a `CODEX_HOME` of its own (block I1, `codex-home.ts`): `--ignore-user-config` does not keep out the
  * owner's global `AGENTS.md`, which more than doubled the input tokens of every call (measured 2 195 → 5 183).
  */
 
@@ -169,7 +169,7 @@ function classifyWith(input: OneShotInput): (raw: RawOutcome) => OneShotOutcome 
 }
 
 export interface CodexOneShotOptions {
-  /** A `CODEX_HOME` of factotum's own (`oneshot-home.ts`), so the owner's global `AGENTS.md` stays out (I1). */
+  /** A `CODEX_HOME` of factotum’s own (`codex-home.ts`), so the owner's global `AGENTS.md` stays out (I1). */
   readonly codexHome?: string
 }
 

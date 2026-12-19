@@ -609,13 +609,20 @@ What is different, and why:
   read-only (409), and the handoff between hosts is off on a Codex host.
 - **One-shot calls have no tool at all** (no shell, no web search, no file reading), like Claude's with
   `--tools ''`, and cost no `$` in the logs: a ChatGPT plan has no price per call.
-- **One-shot calls run with a `CODEX_HOME` of their own**, a private folder under the system's temp
-  folder that holds only a symlink to your `auth.json`. Codex always loads `$CODEX_HOME/AGENTS.md`, and
-  no flag skips it: with a 20 KB global file, a classification went from about 2,200 input tokens to
-  5,200. Codex writes a refreshed login through the link, so your own `auth.json` stays the one in use.
-  If that folder ever holds a real `auth.json` instead of the link, one-shot calls stop and the log
-  names the file; it is never deleted, since it may hold the only copy of a refreshed login. A login kept
-  in the system keychain instead of `auth.json` is not seen there: one-shot calls fail as «not logged in».
+- **One-shot calls run with a `CODEX_HOME` of their own**: `codex-home/`, a private folder (700) in the
+  calling module's `run/` folder (the titler's in `sessions/titler/`), holding only a symlink to your
+  `auth.json`. Codex always loads `$CODEX_HOME/AGENTS.md`, and no flag skips it. With a 20 KB global
+  file, a classification went from about 5,200 input tokens to 2,200. Codex writes a refreshed login
+  through the link, so your own `auth.json` stays the one in use. A login kept in the system keychain
+  instead of `auth.json` is not seen there: one-shot calls fail as «not logged in».
+- **The gate's trust check** asks Codex with an empty home of its own, `codex-trust-home/` in the
+  sessions module's folder. It never reads `~/.codex`.
+- **Both homes are cleaned daily.** Codex writes its logs and caches into them. Once a home is a day old,
+  it moves to `<name>.prev` and a clean one takes its place. The `.prev` from the day before is deleted,
+  so there are never more than two of each, and nothing deleted can still be in use.
+- **A real `auth.json` in a home is never touched.** If a home (or its `.prev`) ever holds a real
+  `auth.json` instead of the link, it is never deleted or rotated, since it may hold the only copy of a
+  refreshed login. One-shot calls stop and the log names the file.
 
 ## When it goes wrong
 

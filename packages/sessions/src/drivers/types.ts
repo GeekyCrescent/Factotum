@@ -78,6 +78,13 @@ export interface GateFiles {
 export interface PreflightInput {
   /** The project's folder: where the CLI will run. */
   readonly cwd: string
+  /** The sessions module's own folder: Codex's trust check keeps its home there (`codex-trust-home`). */
+  readonly stateDir: string
+}
+
+/** Where a one-shot call runs: the module's `<stateDir>/run` (or the titler's folder). Codex keeps its home in it. */
+export interface OneShotWhere {
+  readonly cwd: string
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +166,8 @@ export interface Driver {
   /** `threadUsage`: what the thread had used before this turn (Codex reports running totals, A7b). */
   translator(threadUsage?: TokenCount): Translator
   gateFiles(input: GateFilesInput): GateFiles
-  oneShot(input: OneShotInput): OneShotSpec
+  /** Codex THROWS without `where`, or when its home there cannot be used: it never falls back to the owner's. */
+  oneShot(input: OneShotInput, where?: OneShotWhere): OneShotSpec
   /**
    * Before a launch or a reply, what the gate needs and argv does not show (D4). Claude: ok. Codex: its
    * hooks must be trusted, or they would be skipped in silence and the session run with no gate (A6).

@@ -41,7 +41,8 @@ test('codex: the model mapped, the files written into a folder of its own and re
   const [seen] = (await readFile(join(dir, '.fake-codex.oneshot'), 'utf8').catch(() => '')).split('\n').filter(Boolean)
   // The fake runs IN the call's folder, so its record went with it: the folder is gone, nothing is left.
   assert.equal(seen, undefined)
-  assert.deepEqual(await readdir(dir), [])
+  // Only Codex's own home stays (block I: fixed, cleaned daily); the call's folder is gone.
+  assert.deepEqual(await readdir(dir), ['codex-home'])
 })
 
 test('codex: what the CLI saw — the instructions and the schema — was written into the call’s own folder', async () => {
@@ -58,7 +59,7 @@ test('codex: what the CLI saw — the instructions and the schema — was writte
   assert.match(seen.instructions, /Answer only with the JSON/)
   assert.equal(seen.schema, '{"type":"object"}')
   assert.ok(seen.cwd.includes(`${dir.split('/').pop()}/oneshot-`), seen.cwd)
-  assert.deepEqual(await readdir(dir), [], 'and removed after')
+  assert.deepEqual(await readdir(dir), ['codex-home'], 'the call’s folder removed after; Codex’s home stays')
 })
 
 test('codex: an alias with no mapping never reaches the CLI; a limit pauses (kind limit), in our words', async () => {
@@ -115,21 +116,24 @@ test('block I1: when the home cannot be used (a real auth.json in it), the call 
   await writeFile(join(owner, 'auth.json'), '{"synthetic":true}', { mode: 0o600 })
   const firstLog = join(await cwd(), 'first.jsonl')
   const log = join(await cwd(), 'seen.jsonl')
+  // ONE module folder for both calls: its home is `<cwd>/codex-home`.
+  const run = await cwd()
   const warned: string[] = []
   const before = process.env['CODEX_HOME']
   process.env['CODEX_HOME'] = owner
   let home = ''
   try {
-    // A first call, to learn the driver's home; then a REAL file where the link was.
+    // A first call, to learn the home; then a REAL file where the link was.
     process.env['FAKE_CODEX_LOG'] = firstLog
-    assert.equal((await runOneShotCall(CODEX, INPUT, { cwd: await cwd(), timers, timeoutMs: 10_000, bin: FAKE })).ok, true)
+    assert.equal((await runOneShotCall(CODEX, INPUT, { cwd: run, timers, timeoutMs: 10_000, bin: FAKE })).ok, true)
     home = (JSON.parse((await readFile(firstLog, 'utf8')).trim()) as { codexHome: string }).codexHome
+    assert.equal(home, join(run, 'codex-home'), 'the home is inside the module’s folder, not in tmp')
     await rm(join(home, 'auth.json'))
     await writeFile(join(home, 'auth.json'), '{"refreshed":true}')
 
     process.env['FAKE_CODEX_LOG'] = log
     const outcome = await runOneShotCall(CODEX, INPUT, {
-      cwd: await cwd(),
+      cwd: run,
       timers,
       timeoutMs: 10_000,
       bin: FAKE,
